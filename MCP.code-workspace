@@ -1,0 +1,16 @@
+{
+  "folders": [
+    {
+      "name": "星绘空间 · MCP",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/node_modules": true,
+      "**/runtime": true,
+      "**/data": true
+    },
+    "files.encoding": "utf8"
+  }
+}

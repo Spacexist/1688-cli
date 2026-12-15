@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>星绘空间</title>
+  <link rel="icon" href="./icon.ico" type="image/x-icon">
+  <link rel="icon" href="./icons/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="./canvas.css?v=fc-canvas-18">
+  <link rel="stylesheet" href="./src/ali1688/publish.css">
+</head>
+<body>
+  <div id="canvasBoot" class="boot-overlay" role="status">
+    <div class="boot-card">
+      <div class="boot-spinner"></div>
+      <div id="canvasBootText">连接星绘空间…</div>
+    </div>
+  </div>
+
+  <div id="canvasApp" class="fc-app-shell" hidden>
+    <!-- Floating Top Capsule Bar (FLORA Style) -->
+    <header class="fc-top-chrome">
+      <div class="fc-top-left">
+        <a id="btnGoOverview" class="fc-pill fc-glass fc-overview-link" href="/overview" title="1688 经营总览">
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>总览</span>
+        </a>
+        <button id="btnBoardTitle" class="fc-pill fc-glass fc-board-pill" type="button" title="重命名画布">
+          <span class="fc-brand-dot"></span>
+          <span id="boardTitleText" class="fc-board-name">默认创作画布</span>
+          <span id="boardSyncBadge" class="fc-sync-dot" title="已同步"></span>
+        </button>
+
+        <div id="d3TitleBar" class="fc-pill fc-glass" hidden>
+          <input id="d3SchemeName" aria-label="方案名称" maxlength="80" placeholder="方案名称">
+          <button type="button" class="fc-mini-btn" id="d3Schemes">开发总表</button>
+        </div>
+        <div id="wsModeSwitch" class="fc-seg-mini fc-glass fc-ws-switch" role="tablist" aria-label="工作台模式">
+          <button type="button" class="active" data-ws-mode="canvas">创作画布</button>
+          <button type="button" data-ws-mode="dev3d">3D 开发台</button>
+        </div>
+
+        <button id="btnToggleProductIsland" class="fc-pill fc-glass fc-prod-pill" type="button" title="展开/收起商品岛">
+          <span id="topProdThumb" class="fc-prod-pill-thumb">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+          </span>
+          <span id="topProdTitle" class="fc-prod-pill-title">未命名商品</span>
+          <span id="topProdCnt" class="fc-prod-pill-cnt">0图·1SKU</span>
+        </button>
+      </div>
+
+      <div class="fc-top-right">
+        <button id="btnTop1688Shops" class="fc-pill fc-glass fc-ali-top-pill" type="button" title="1688 多店铺会话与模板">
+          <span id="top1688Dot" class="fc-ali-dot"></span>
+          <span id="top1688ShopsTxt">1688 店铺</span>
+        </button>
+        <label class="fc-ico-pill fc-glass" title="上传图片">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
+          <input id="inputUploadImages" type="file" accept="image/*" multiple hidden>
+        </label>
+        <button id="btnExportZip" class="fc-ico-pill fc-glass" type="button" title="导出图片 ZIP">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button id="btnToggleTheme" class="fc-ico-pill fc-glass" type="button" title="切换主题">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="btnTopCredits" class="fc-pill fc-glass fc-credits-pill" type="button" title="积分与额度">
+          <svg class="ico ico-xs" style="color:var(--accent-copper)" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <strong id="topCreditsVal" class="fc-mono">—</strong>
+        </button>
+        <button id="topUserPill" class="fc-avatar-pill fc-glass" type="button" title="账号">
+          <span id="topAvatar">S</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 48px FLORA Slim Left Rail (Crisp 1.75px Linear SVGs, ZERO Mask Node) -->
+    <nav class="fc-flora-rail fc-glass-hi" aria-label="画布工具条">
+      <button class="fc-rail-btn" data-pop-tab="products" type="button" title="商品列表">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+        <span id="railProdBadge" class="fc-rail-badge" hidden>0</span>
+      </button>
+      <button class="fc-rail-btn" data-pop-tab="templates" type="button" title="套版库">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+      </button>
+      <button class="fc-rail-btn" data-pop-tab="scenes" type="button" title="场景库">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+      </button>
+      <button class="fc-rail-btn" data-pop-tab="boards" type="button" title="画布列表">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m12 2 9 4.5-9 4.5-9-4.5L12 2Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 17.5 9 4.5 9-4.5"/></svg>
+      </button>
+
+      <span class="fc-rail-sep"></span>
+
+      <button class="fc-rail-btn" data-pop-tab="ali1688" type="button" title="1688 采货">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 9h16l-1.4 11H5.4L4 9Z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/><path d="M9.5 14h5"/></svg>
+        <span id="rail1688Dot" class="fc-rail-dot" hidden></span>
+      </button>
+      <button class="fc-rail-btn" data-pop-tab="ali1688_publish" type="button" title="1688 多店分别上传">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span id="rail1688PubBadge" class="fc-rail-badge is-sky" hidden>0</span>
+      </button>
+      <button class="fc-rail-btn" data-pop-tab="ali1688_traffic" type="button" title="多店流量管理">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span id="rail1688TrafficDot" class="fc-rail-dot is-warn" hidden></span>
+      </button>
+
+      <span class="fc-rail-sep"></span>
+
+      <button class="fc-rail-btn ac" data-add-node="prompt" type="button" title="生图节点">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+      </button>
+      <button class="fc-rail-btn ac2" data-add-node="template" type="button" title="套版节点">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+      </button>
+      <button class="fc-rail-btn ok" data-add-node="copywriting" type="button" title="文案节点">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h8"/><path d="m16 15 2 2 4-4"/></svg>
+      </button>
+    </nav>
+
+    <!-- Elastic Spring Pop-Out Glass Panel -->
+    <aside id="fcPopPanel" class="fc-pop-panel fc-glass-hi spring-left" hidden>
+      <!-- 1. Products Pop-Out (ZERO Scoring) -->
+      <div id="sidePanelProducts" class="fc-pop-view">
+        <div class="fc-pop-head">
+          <div class="fc-search-wrap">
+            <svg class="ico ico-sm fc-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="prodRailSearch" class="fc-field-inp fc-search-in" type="search" placeholder="搜索商品…">
+          </div>
+          <button id="btnNewProductDraft" class="fc-grad-btn fc-sq-btn" type="button" title="新建商品">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button id="btnPinPopout" class="fc-chip-btn fc-sq-btn" type="button" title="固定">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+          </button>
+        </div>
+        <div id="prodRailFilters" class="fc-pop-filters"></div>
+        <div id="prodRailList" class="fc-pop-list"></div>
+      </div>
+
+      <!-- 2. Templates Pop-Out -->
+      <div id="sidePanelTemplates" class="fc-pop-view" hidden>
+        <div class="fc-pop-head">
+          <div class="fc-seg-mini">
+            <button class="active" data-pop-tpl-kind="cover" type="button">主图</button>
+            <button data-pop-tpl-kind="sku" type="button">SKU</button>
+          </div>
+          <button id="btnOpenTemplates" class="fc-chip-btn fc-txt-btn" type="button">模板库</button>
+          <button class="fc-chip-btn fc-sq-btn" data-close-pop="1" type="button" title="关闭">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="popTplShops" class="fc-pop-filters"></div>
+        <div id="popTplGrid" class="fc-pop-grid"></div>
+      </div>
+
+      <!-- 3. Scenes Pop-Out -->
+      <div id="sidePanelScenes" class="fc-pop-view" hidden>
+        <div class="fc-pop-head">
+          <div class="fc-search-wrap">
+            <svg class="ico ico-sm fc-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="sceneSearchInput" class="fc-field-inp fc-search-in" type="search" placeholder="搜索场景…">
+          </div>
+          <button class="fc-chip-btn fc-sq-btn" data-close-pop="1" type="button" title="关闭">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="sceneFilterChips" class="fc-pop-filters"></div>
+        <div id="sceneAssetGrid" class="fc-pop-grid"></div>
+      </div>
+
+      <!-- 4. Boards Pop-Out -->
+      <div id="sidePanelBoards" class="fc-pop-view" hidden>
+        <div class="fc-pop-head">
+          <button id="btnNewBoard" class="fc-grad-btn fc-new-board-pill" type="button">+ 新建画布</button>
+          <button class="fc-chip-btn fc-sq-btn" data-close-pop="1" type="button" title="关闭">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="boardsList" class="fc-pop-list"></div>
+      </div>
+
+      <!-- 5. 1688 Trilogy Pop-Outs (Scheme A Sourcing / Multi-Shop Publish / Multi-Shop Traffic) -->
+      <div id="sidePanelAli1688" class="fc-pop-view" hidden></div>
+      <div id="sidePanelAli1688Publish" class="fc-pop-view" hidden></div>
+      <div id="sidePanelAli1688Traffic" class="fc-pop-view" hidden></div>
+    </aside>
+
+    <!-- Floating Multi-Shop Session / QR / Cookie / Template Config Popover -->
+    <div id="ali1688ShopPopover" class="fc-ali-shop-pop fc-glass-hi" hidden></div>
+
+    <!-- Full-Viewport Infinite Free Canvas Stage -->
+    <main id="canvasStageWrap" class="fc-stage">
+      <!-- Floating Hint / 409 Conflict Pill -->
+      <div id="canvasHintPill" class="fc-conflict-bar fc-glass-hi is-hidden">
+        <span id="canvasHintText" class="fc-hint-text is-empty"></span>
+      </div>
+
+      <!-- World Transform Container -->
+      <div id="canvasWorld" class="fc-world">
+        <div id="canvasGroupsLayer"></div>
+        <svg id="canvasWires" class="fc-wires"></svg>
+        <div id="canvasNodesLayer"></div>
+      </div>
+
+      <!-- Draggable & Resizable Single-Page Floating Product Island -->
+      <section id="productDrawerWrap" class="fc-island fc-glass-hi" hidden></section>
+
+      <!-- Selection Marquee -->
+      <div id="canvasMarquee" class="fc-marquee"></div>
+
+      <!-- Multi-Select Action Bar -->
+      <div id="canvasMultiBar" class="fc-multi-bar"></div>
+
+      <!-- Bottom-Center ExistSpace Floating Pill Dock (ZERO Mask Node) -->
+      <div class="fc-bottom-dock">
+        <button class="fc-dock-btn primary" data-add-node="prompt" type="button">
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          <span>+ 提示词</span>
+        </button>
+        <button class="fc-dock-btn" data-add-node="template" type="button">
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg>
+          <span>+ 模板</span>
+        </button>
+        <button class="fc-dock-btn emerald" data-add-node="copywriting" type="button">
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h8"/><path d="m16 15 2 2 4-4"/></svg>
+          <span>+ 文案</span>
+        </button>
+        <span class="fc-sep-v"></span>
+        <button id="btnCanvasUndo" class="fc-dock-btn ico-only" type="button" title="撤销 (Ctrl+Z)" disabled>
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+        </button>
+        <button id="btnCanvasRedo" class="fc-dock-btn ico-only" type="button" title="重做 (Ctrl+Y)" disabled>
+          <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+        </button>
+        <span class="fc-sep-v"></span>
+        <button id="btnZoomOut" class="fc-dock-btn ico-only" type="button" title="缩小">−</button>
+        <button id="btnZoomReset" class="fc-dock-zoom" type="button" title="重置缩放">100%</button>
+        <button id="btnZoomIn" class="fc-dock-btn ico-only" type="button" title="放大">+</button>
+        <button id="btnFitView" class="fc-dock-btn" type="button" title="适配全部视野 (0)">适配视野</button>
+      </div>
+
+      <!-- Bottom-Right Queue Pill + 126x82 Minimap -->
+      <div class="fc-hud-br">
+        <button id="btnAli1688QueuePill" class="fc-queue-pill fc-glass fc-ali-qpill" type="button" hidden title="查看 1688 多店发品队列">
+          <span id="ali1688QueueDot" class="fc-pulse-dot"></span>
+          <span id="ali1688QueueText"></span>
+        </button>
+        <div class="fc-queue-wrap">
+          <button id="btnConcurrencyPill" class="fc-queue-pill fc-glass" type="button" title="并发队列">
+            <span class="fc-pulse-dot"></span>
+            <span id="concurrencyText" class="fc-mono">0 / 10</span>
+          </button>
+          <div id="concurrencyPopover" class="fc-popover fc-concurrency-popover"></div>
+        </div>
+        <div id="canvasMinimap" class="fc-minimap is-hidden" aria-label="画布小地图"></div>
+      </div>
+
+      <!-- ExistSpace Context Menu + Inline SKU Picker Sub-Popover -->
+      <div id="canvasContextMenu" class="fc-ctx-menu" role="menu"></div>
+      <div id="canvasSkuPicker" class="fc-sku-picker fc-glass-hi" role="menu"></div>
+    </main>
+
+    <!-- 3D Product Development Studio (FLORA Symmetric Glass Atelier + Three.js) -->
+    <section id="dev3dWorkspace" class="fc-dev3d-shell" hidden aria-label="3D 产品开发台">
+      <canvas id="dev3dGlCanvas" class="fc-d3-canvas"></canvas>
+
+      <aside id="dev3dLeftPanel" class="fc-glass-hi fc-d3-panel fc-d3-panel-left" aria-label="配件拼装与开发总表"></aside>
+
+      <aside id="dev3dRightPanel" class="fc-glass-hi fc-d3-panel fc-d3-panel-right" aria-label="成本核算与出图"></aside>
+
+      <div class="fc-glass-hi fc-d3-dock" role="toolbar" aria-label="视角与出图控制">
+        <button type="button" class="fc-chip-btn" data-dev3d-cam="front">正视</button>
+        <button type="button" class="fc-chip-btn" data-dev3d-cam="iso">45°</button>
+        <button type="button" class="fc-chip-btn" data-dev3d-cam="side">侧视</button>
+        <span class="fc-d3-sep"></span>
+        <button type="button" class="fc-chip-btn active" data-env="theme">暗棚</button>
+        <button type="button" class="fc-chip-btn" data-env="white">白底</button>
+        <button type="button" class="fc-chip-btn" data-dev3d-cam="reset">重置视角</button>
+      </div>
+    </section>
+
+    <!-- Global Hover Magnifier Preview -->
+    <div id="fcHoverPreview" class="fc-hover-box fc-glass-hi" hidden>
+      <img id="fcHoverImg" src="" alt="" draggable="false" referrerpolicy="no-referrer">
+      <div id="fcHoverCap" class="fc-hover-cap"></div>
+    </div>
+  </div>
+
+  <!-- Template Library Drawer -->
+  <div id="templateDrawer" class="fc-drawer-backdrop" hidden>
+    <section class="fc-drawer" aria-label="套版模板库">
+      <header class="fc-modal-head">
+        <h3>套版模板库</h3>
+        <button class="fc-ico-btn" data-close-drawer="templateDrawer" type="button" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div id="templateDrawerBody" class="fc-drawer-body"></div>
+    </section>
+  </div>
+
+  <!-- Direct Darkroom Retouch Modal (ExistSpace Frameless Floating Style) -->
+  <div id="maskModal" class="fc-modal-backdrop fc-darkroom-backdrop" hidden>
+    <section id="maskModalBody" class="fc-darkroom" aria-label="暗房精修"></section>
+  </div>
+
+  <!-- Lightbox Preview & Split Compare Modal -->
+  <div id="lightboxModal" class="fc-modal-backdrop" hidden>
+    <div id="lightboxBody" class="fc-lightbox"></div>
+  </div>
+
+  <!-- Admin-Only Reasoning & Plan JSON Debug Modal (ExistSpace Parity) -->
+  <div id="planDebugModal" class="fc-modal-backdrop" hidden>
+    <section class="fc-plan-debug-modal fc-glass-hi" role="dialog" aria-modal="true" aria-label="管理员推理与规划详情">
+      <header class="fc-modal-head">
+        <div>
+          <h3>推理过程与规划 JSON</h3>
+          <small id="planDebugSub" class="fc-plan-debug-sub"></small>
+        </div>
+        <button id="btnClosePlanDebug" class="fc-ico-btn" type="button" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div id="planDebugBody" class="fc-plan-debug-body"></div>
+    </section>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastStack" class="fc-toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./src/canvas/main.js?v=fc-canvas-18"></script>
+</body>
+</html>

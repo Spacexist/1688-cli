@@ -1,0 +1,828 @@
+{
+  "version": 1,
+  "stores": [
+    "恒光",
+    "夜兰",
+    "芙宁娜1",
+    "晴光",
+    "正樾"
+  ],
+  "coverMaterials": [
+    "钛钢双头外螺纹",
+    "铜+钛外螺纹",
+    "铜+钛内螺纹正常牙",
+    "钛钢直杆耳扣",
+    "铜+钛内螺纹加长牙"
+  ],
+  "skuMaterials": [
+    "钛钢双头外螺纹",
+    "钛钢单头外螺纹",
+    "铜+钛外螺纹",
+    "铜+钛内螺纹正常牙",
+    "钛钢直杆耳扣（无吊坠）",
+    "钛钢直杆耳扣（有吊坠）",
+    "弯杆耳扣（有吊坠）",
+    "弯杆耳扣（无吊坠）",
+    "铜+钛内螺纹加长牙"
+  ],
+  "mainTemplates": [
+    {
+      "id": "hengguang-titanium-straight-hoop",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣",
+      "name": "恒光钛钢直杆耳扣主图",
+      "blank": "/assets/cover-templates/hengguang-titanium-straight-hoop-blank.png",
+      "example": "/assets/cover-templates/hengguang-titanium-straight-hoop-example.jpg",
+      "photoFraction": 0.8347222222222223,
+      "photoLayout": {
+        "fit": "cover"
+      },
+      "aiPrompt": ""
+    },
+    {
+      "id": "hengguang-titanium-double-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "钛钢双头外螺纹",
+      "name": "恒光钛钢双头外螺纹主图",
+      "blank": "/assets/cover-templates/hengguang-titanium-double-thread-blank.png",
+      "example": "/assets/cover-templates/hengguang-titanium-double-thread-example.jpg",
+      "photoFraction": 0.8361111111111111,
+      "photoLayout": {
+        "fit": "cover"
+      },
+      "aiPrompt": ""
+    },
+    {
+      "id": "hengguang-copper-titanium-external-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛外螺纹",
+      "name": "恒光铜+钛外螺纹主图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-external-thread-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-external-thread-example.jpg",
+      "photoFraction": 0.8381944444444445,
+      "photoLayout": {
+        "fit": "cover"
+      },
+      "aiPrompt": ""
+    },
+    {
+      "id": "hengguang-copper-titanium-standard-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "恒光铜+钛内螺纹正常牙主图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-standard-thread-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 0.8966666666666666,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "contrastText": [
+          {
+            "x": 78,
+            "y": 135,
+            "width": 186,
+            "height": 39
+          },
+          {
+            "x": 39,
+            "y": 177,
+            "width": 263,
+            "height": 40
+          }
+        ]
+      },
+      "aiPrompt": "参考模板示例中商品的大小和位置。保留商品原图的款式、数量、颜色、材质和镶嵌细节。商品居中，边缘和右下角留出空间，供工作台叠加固定版式。"
+    },
+    {
+      "id": "hengguang-copper-titanium-extended-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "恒光铜+钛内螺纹加长牙主图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-extended-thread-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 0.8965277777777778,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "contrastText": [
+          {
+            "x": 372,
+            "y": 59,
+            "width": 157,
+            "height": 73
+          },
+          {
+            "x": 54,
+            "y": 165,
+            "width": 222,
+            "height": 47
+          },
+          {
+            "x": 316,
+            "y": 165,
+            "width": 140,
+            "height": 47
+          },
+          {
+            "x": 486,
+            "y": 165,
+            "width": 118,
+            "height": 47
+          }
+        ]
+      },
+      "aiPrompt": "参考模板示例中商品的大小、位置和留白，保留商品原图的款式、数量、颜色、材质和镶嵌细节。画面边缘以及右下角留出空间，供工作台叠加固定版式。"
+    },
+    {
+      "id": "funina1-copper-titanium-extended-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "芙宁娜1铜+钛内螺纹加长牙主图",
+      "blank": "/assets/cover-templates/funina1-copper-titanium-extended-thread-blank.jpg",
+      "example": "/assets/cover-templates/funina1-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnFraction": 0.6923611111111111,
+        "mark": "/assets/cover-templates/funina1-copper-titanium-extended-thread-mark.png",
+        "markX": 63,
+        "markY": 68,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      },
+      "aiPrompt": "延展商品原图的背景，铺满左侧竖版图片区。饰品按原比例和原有视觉大小居中呈现，四周留出空间，完整保留款式、数量、颜色和镶嵌细节。"
+    },
+    {
+      "id": "funina1-copper-titanium-standard-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "芙宁娜1铜+钛内螺纹正常牙主图",
+      "blank": "/assets/cover-templates/funina1-copper-titanium-standard-thread-blank.png",
+      "example": "/assets/cover-templates/funina1-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnFraction": 0.6923611111111111,
+        "fit": "cover",
+        "overlay": true,
+        "aiRatio": "3:4",
+        "placementHint": "左上两行规格字自动切换黑白。商品图等比放入左侧，右侧为固定说明。",
+        "contrastText": [
+          {
+            "x": 99,
+            "y": 164,
+            "width": 180,
+            "height": 38
+          },
+          {
+            "x": 61,
+            "y": 205,
+            "width": 254,
+            "height": 39
+          }
+        ]
+      },
+      "aiPrompt": "参考示例中饰品摆放的大小和位置。保留商品原图的款式、数量、颜色、材质和镶嵌细节，构图时为左上标识留出空间。"
+    },
+    {
+      "id": "qingguang-copper-titanium-extended-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "正樾铜+钛内螺纹加长牙主图",
+      "blank": "/assets/cover-templates/qingguang-copper-titanium-extended-thread-blank.jpg",
+      "example": "/assets/cover-templates/qingguang-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnStartFraction": 0.41805555555555557,
+        "columnFraction": 0.5819444444444445,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      },
+      "aiPrompt": "沿用参考图的商品构图和布光。延展商品原图的背景，铺满右侧竖版图片区。饰品按原比例居中呈现，保留款式、数量、颜色和镶嵌细节。"
+    },
+    {
+      "id": "qingguang-copper-titanium-standard-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "正樾铜+钛内螺纹正常牙主图",
+      "blank": "/assets/cover-templates/qingguang-copper-titanium-standard-thread-blank.jpg",
+      "example": "/assets/cover-templates/qingguang-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnStartFraction": 0.41805555555555557,
+        "columnFraction": 0.5819444444444445,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      },
+      "aiPrompt": "参考成图示例中商品的位置、大小和布光。右侧竖版图片区保留商品原图的款式、数量、颜色、材质和镶嵌细节。"
+    },
+    {
+      "id": "yelan-copper-titanium-extended-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "夜兰铜+钛内螺纹加长牙主图",
+      "blank": "/assets/cover-templates/yelan-copper-titanium-extended-thread-blank.png",
+      "example": "/assets/cover-templates/yelan-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 0.8055555555555556,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "placementHint": "左下角叠加加长牙说明，商品适合放在画面中间偏右。"
+      },
+      "aiPrompt": "参考示例的商品构图，保留商品原图的款式、数量、颜色、材质和镶嵌细节。商品居中偏右，左下角留出空间，供工作台叠加加长牙说明。"
+    },
+    {
+      "id": "yelan-copper-titanium-standard-thread",
+      "kind": "cover",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "夜兰铜+钛内螺纹正常牙主图",
+      "blank": "/assets/cover-templates/yelan-copper-titanium-standard-thread-blank.png",
+      "example": "/assets/cover-templates/yelan-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 0.8055555555555556,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "placementHint": "左下角叠加正常牙结构图，商品适合放在画面中间偏右。"
+      },
+      "aiPrompt": "参考示例的商品构图与留白，保留商品原图的款式、数量、颜色、材质和镶嵌细节。商品居中偏右，左下角留出空间供工作台叠加正常牙结构图。"
+    }
+  ],
+  "skuTemplates": [
+    {
+      "id": "hengguang-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayout": "extended-thread",
+      "skuExample": {
+        "style": "B24201b",
+        "size": "10 × 11"
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "恒光铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayout": "hengguang-standard-thread",
+      "skuExample": {
+        "style": "T001002",
+        "size": "9*12.4",
+        "photo": "/assets/cover-templates/hengguang-copper-titanium-standard-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "夜兰铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/assets/cover-templates/yelan-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayout": "yelan-standard-thread",
+      "skuExample": {
+        "style": "T020901",
+        "size": "8.8 × 8",
+        "photo": "/assets/cover-templates/yelan-copper-titanium-standard-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "夜兰铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/assets/cover-templates/yelan-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayout": "yelan-extended-thread",
+      "skuExample": {
+        "style": "T042901",
+        "color": "代白金",
+        "size": "6.7*10.4",
+        "photo": "/assets/cover-templates/yelan-copper-titanium-extended-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "芙宁娜1铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/assets/cover-templates/funingna1-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayout": "funingna1-extended-thread",
+      "skuExample": {
+        "style": "T012901",
+        "color": "白色",
+        "size": "6.6*6.6",
+        "photo": "/assets/cover-templates/funingna1-copper-titanium-extended-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "芙宁娜1铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/assets/cover-templates/funingna1-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayout": "funingna1-standard-thread",
+      "skuExample": {
+        "style": "T005501",
+        "size": "3.8*11.9",
+        "photo": "/assets/cover-templates/funingna1-copper-titanium-standard-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "zhengyue-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "正樾铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/assets/cover-templates/zhengyue-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/assets/cover-templates/zhengyue-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayout": "zhengyue-extended-thread",
+      "skuExample": {
+        "style": "T006101",
+        "color": "白色",
+        "size": "11.7*5.4"
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "正樾铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/assets/cover-templates/qingguang-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayout": "qingguang-standard-thread",
+      "skuExample": {
+        "style": "T006701",
+        "color": "白色",
+        "size": "11.7*5.4",
+        "photo": "/assets/cover-templates/qingguang-copper-titanium-standard-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "铜+钛外螺纹",
+      "name": "正樾铜+钛外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/qingguang-copper-titanium-external-thread-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayout": "qingguang-copper-external-thread",
+      "skuExample": {
+        "style": "F0021302",
+        "color": "粉色",
+        "size": "7.4*14.8",
+        "photo": "/assets/cover-templates/qingguang-copper-titanium-external-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "铜+钛外螺纹",
+      "name": "芙宁娜1铜+钛外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/funingna1-copper-titanium-external-thread-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayout": "funingna1-copper-external-thread",
+      "skuExample": {
+        "style": "F0021302",
+        "color": "粉色",
+        "size": "7.4*14.8",
+        "photo": "/assets/cover-templates/funingna1-copper-titanium-external-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-titanium-external-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "钛钢外螺纹",
+      "name": "夜兰钛钢外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/yelan-titanium-external-thread-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-titanium-external-thread-sku-example.jpg",
+      "skuLayout": "yelan-titanium-external-thread",
+      "skuExample": {
+        "style": "B178201b",
+        "color": "黑色",
+        "size": "6.7*10.4",
+        "photo": "/assets/cover-templates/yelan-titanium-external-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "铜+钛外螺纹",
+      "name": "夜兰铜+钛外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/yelan-copper-titanium-external-thread-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayout": "yelan-copper-external-thread",
+      "skuExample": {
+        "style": "F0021601",
+        "color": "浅紫",
+        "size": "9.6*20.2",
+        "photo": "/assets/cover-templates/yelan-copper-titanium-external-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "夜兰钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/yelan-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "yelan-straight-hoop-no-charm",
+      "skuExample": {
+        "style": "B155203b",
+        "color": "浅紫",
+        "size": "10",
+        "photo": "/assets/cover-templates/yelan-titanium-straight-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "夜兰钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/yelan-titanium-straight-hoop-charm-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayout": "yelan-straight-hoop-charm",
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6",
+        "photo": "/assets/cover-templates/yelan-titanium-straight-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "夜兰弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/yelan-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "yelan-curved-hoop-no-charm",
+      "skuExample": {
+        "style": "B163301b",
+        "color": "代白金",
+        "size": "12",
+        "photo": "/assets/cover-templates/yelan-curved-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "yelan-curved-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "夜兰",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "夜兰弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/yelan-curved-hoop-charm-sku-blank.png",
+      "example": "/assets/cover-templates/yelan-curved-hoop-charm-sku-example.jpg",
+      "skuLayout": "yelan-curved-hoop-charm",
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.8",
+        "photo": "/assets/cover-templates/yelan-curved-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "qingguang-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "正樾弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/qingguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "qingguang-curved-hoop-no-charm",
+      "skuExample": {
+        "style": "B154601b",
+        "color": "枪黑+深紫",
+        "size": "8",
+        "photo": "/assets/cover-templates/qingguang-curved-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "qingguang-curved-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "正樾弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/qingguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-curved-hoop-charm-sku-example.jpg",
+      "skuLayout": "qingguang-curved-hoop-charm",
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金+橄榄绿",
+        "size": "8",
+        "charmSize": "12.6*15.3",
+        "photo": "/assets/cover-templates/funingna1-curved-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "qingguang-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "正樾钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/qingguang-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "qingguang-straight-hoop-no-charm",
+      "skuExample": {
+        "style": "B161201b",
+        "color": "粉蓝紫黄",
+        "size": "10",
+        "photo": "/assets/cover-templates/qingguang-titanium-straight-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "qingguang-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "正樾钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/qingguang-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/qingguang-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayout": "qingguang-straight-hoop-charm",
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6",
+        "photo": "/assets/cover-templates/yelan-titanium-straight-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "hengguang-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "恒光弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "hengguang-curved-hoop-no-charm",
+      "skuExample": {
+        "style": "B163301b",
+        "color": "代白金",
+        "size": "12",
+        "photo": "/assets/cover-templates/hengguang-curved-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "hengguang-curved-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "恒光弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-curved-hoop-charm-sku-example.jpg",
+      "skuLayout": "hengguang-curved-hoop-charm",
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.3",
+        "photo": "/assets/cover-templates/hengguang-curved-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "芙宁娜1弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/funingna1-curved-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "funingna1-curved-hoop-no-charm",
+      "skuExample": {
+        "style": "B35603b",
+        "color": "浅紫",
+        "size": "12",
+        "photo": "/assets/cover-templates/funingna1-curved-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-curved-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "芙宁娜1弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/funingna1-curved-hoop-charm-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-curved-hoop-charm-sku-example.jpg",
+      "skuLayout": "funingna1-curved-hoop-charm",
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金+橄榄绿",
+        "size": "8",
+        "charmSize": "12.6*15.3",
+        "photo": "/assets/cover-templates/funingna1-curved-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "芙宁娜1钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/funingna1-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "funingna1-straight-hoop-no-charm",
+      "skuExample": {
+        "style": "B160901b",
+        "color": "黑色滴油",
+        "size": "10",
+        "photo": "/assets/cover-templates/funingna1-titanium-straight-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "芙宁娜1钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/funingna1-titanium-straight-hoop-charm-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayout": "funingna1-straight-hoop-charm",
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6",
+        "photo": "/assets/cover-templates/yelan-titanium-straight-hoop-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "hengguang-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "恒光钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/assets/cover-templates/hengguang-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayout": "hengguang-straight-hoop-no-charm",
+      "skuExample": {
+        "style": "B155201b",
+        "color": "白色",
+        "size": "10",
+        "photo": "/assets/cover-templates/hengguang-straight-hoop-no-charm-sku-product.jpg"
+      }
+    },
+    {
+      "id": "hengguang-straight-hoop-charm-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "恒光钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/assets/cover-templates/hengguang-straight-hoop-no-charm-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-straight-hoop-charm-sku-example.jpg",
+      "skuLayout": "hengguang-straight-hoop-charm",
+      "skuExample": null
+    },
+    {
+      "id": "hengguang-titanium-double-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "钛钢双头外螺纹",
+      "name": "恒光钛钢双头外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/hengguang-titanium-double-thread-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-titanium-double-thread-sku-example.jpg",
+      "skuLayout": "hengguang-double-thread",
+      "skuExample": {
+        "style": "B178401b",
+        "color": "咖啡金",
+        "size": "9.6*20.2",
+        "photo": "/assets/cover-templates/hengguang-titanium-double-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "zhengyue-titanium-double-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "正樾",
+      "material": "钛钢双头外螺纹",
+      "name": "正樾钛钢双头外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/zhengyue-titanium-double-thread-sku-blank.png",
+      "example": "/assets/cover-templates/zhengyue-titanium-double-thread-sku-example.jpg",
+      "skuLayout": "zhengyue-double-thread",
+      "skuExample": {
+        "style": "B143601b",
+        "color": "白色",
+        "size": "7.2*13.3"
+      }
+    },
+    {
+      "id": "funingna1-titanium-double-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "钛钢双头外螺纹",
+      "name": "芙宁娜1钛钢双头外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/funingna1-titanium-double-thread-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-titanium-double-thread-sku-example.jpg",
+      "skuLayout": "funingna1-double-thread",
+      "skuExample": {
+        "style": "B178001b",
+        "color": "浅钛金+橄榄绿",
+        "size": "5.9*7.3",
+        "photo": "/assets/cover-templates/funingna1-titanium-double-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "funingna1-titanium-single-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "芙宁娜1",
+      "material": "钛钢单头外螺纹",
+      "name": "芙宁娜1钛钢单头外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/funingna1-titanium-double-thread-sku-blank.png",
+      "example": "/assets/cover-templates/funingna1-titanium-single-thread-sku-example.jpg",
+      "skuLayout": "funingna1-single-thread",
+      "skuExample": {
+        "style": "B125101b",
+        "color": "咖啡金",
+        "size": "8.7*8.7",
+        "photo": "/assets/cover-templates/funingna1-titanium-single-thread-sku-product.jpg"
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "platform": "1688",
+      "shop": "恒光",
+      "material": "铜+钛外螺纹",
+      "name": "恒光铜+钛外螺纹 SKU 图",
+      "blank": "/assets/cover-templates/hengguang-copper-titanium-external-thread-sku-blank.png",
+      "example": "/assets/cover-templates/hengguang-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayout": "hengguang-copper-external-thread",
+      "skuExample": {
+        "style": "F0021601",
+        "color": "浅紫",
+        "size": "9.6*20.2",
+        "photo": "/assets/cover-templates/hengguang-copper-titanium-external-thread-sku-product.jpg"
+      }
+    }
+  ]
+}

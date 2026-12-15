@@ -1,0 +1,62 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 3000,
+    "corsOrigins": ["http://127.0.0.1:3000", "http://localhost:3000", "chrome-extension://*"]
+  },
+  "cloudAuth": {
+    "workerUrl": "https://bundle-1688-temu-auth.changkaishen7788.workers.dev"
+  },
+  "storage": {
+    "cacheDirectory": "../cache",
+    "imageDirectory": "../cache/image",
+    "historyDirectory": "../cache/history",
+    "historyLimit": 200
+  },
+  "baseurl": "https://api.tuba.ink",
+  "endpoint": "/v1/images/edits",
+  "generation_endpoint": "/v1/images/generations",
+  "generation_size": "1024x1024",
+  "image_timeout_ms": 600000,
+  "quality": "high",
+  "model": "gpt-image-2",
+  "edit_prompt": "",
+  "mask_prompt": "请只修改透明遮罩区域内的内容，遮罩外的人物、主体、背景、光影、构图、文字和清晰度必须保持不变。",
+  "mask_cutout_prompt": "第一张输入图是完整原图，第二张输入图是用户画笔抠出的局部区域。请以完整原图作为上下文，只修改第二张图中非透明抠图对应的位置；透明区域不代表要补全，不要扩散到抠图外。保持边缘干净清晰，不要羽化。",
+  "image_queue": {
+    "concurrency": 1000,
+    "per_account_concurrency": 10,
+    "submit_interval_ms": 0
+  },
+  "exchange_rates": {
+    "base_currency": "CNY",
+    "updated_at": "2026-08-10",
+    "update_time": "2026-08-10",
+    "source": "ECB daily rates with local fallback",
+    "request_url": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+    "request_timeout_ms": 5000,
+    "refresh_interval_ms": 86400000,
+    "live_update": true,
+    "rates": {
+      "CNY": 1,
+      "USD": 6.744,
+      "JPY": 0.0425,
+      "CAD": 4.838,
+      "EUR": 7.7931,
+      "GBP": 9.108,
+      "HKD": 0.8596,
+      "KRW": 0.00476,
+      "AUD": 4.764,
+      "SGD": 5.27
+    }
+  },
+  "price": { "1024x1024": 0.02 },
+  "apikey": "",
+  "kimi": {
+    "baseurl": "https://api.moonshot.cn",
+    "endpoint": "/v1/chat/completions",
+    "model": "kimi-k2.6",
+    "timeout_ms": 600000,
+    "apikey": ""
+  }
+}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SpaceXist 星格控台 · Admin Control Plane</title>
+  <link rel="icon" href="/icon.ico" type="image/x-icon" />
+  <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32" />
+  <link rel="stylesheet" href="/spacexist/admin.css" />
+  <link rel="stylesheet" href="/spacexist/studio-theme.css" />
+  <script src="/shared/http-client.js"></script>
+</head>
+<body>
+  <section id="sxLoginScreen" class="sx-login-screen">
+    <div class="sx-login-card">
+      <div class="sx-login-brand">
+        <div class="sx-brand-mark">星</div>
+        <div>
+          <h1>星格控台 · 管理后台</h1>
+          <p>星绘空间账号、1688 矩阵、AI 模型渠道与 MCP 助手总控中心</p>
+        </div>
+      </div>
+      <div id="sxLoginError" class="sx-login-error hidden"></div>
+      <form id="sxLoginForm">
+        <div class="sx-field">
+          <label for="sxLoginUsername">管理员账号</label>
+          <input id="sxLoginUsername" class="sx-input sx-input-full" type="text" autocomplete="username" placeholder="请输入管理员用户名" required />
+        </div>
+        <div class="sx-field">
+          <label for="sxLoginPassword">登录密码</label>
+          <input id="sxLoginPassword" class="sx-input sx-input-full" type="password" autocomplete="current-password" placeholder="请输入登录密码" required />
+        </div>
+        <button id="sxLoginBtn" type="submit" class="sx-btn sx-btn-primary" style="width:100%;padding:10px 14px;font-size:13px;margin-top:4px;">进入总控台</button>
+      </form>
+      <p id="sxLoginHint" style="margin-top:14px;font-size:11px;color:var(--muted);text-align:center;">
+        仅限管理员账号登录 · 与客户工作台账号完全隔离
+      </p>
+    </div>
+  </section>
+
+  <div id="sxAppShell" class="sx-app hidden">
+    <aside id="sxSidebar" class="sx-sidebar">
+      <div class="sx-brand">
+        <div class="sx-brand-mark sx-brand-mark-sm">星</div>
+        <div class="sx-brand-text">
+          <b>SpaceXist 星格控台</b>
+          <small>ADMIN CONTROL PLANE</small>
+        </div>
+      </div>
+      <nav id="sxNav" class="sx-nav-scroll"></nav>
+      <div class="sx-sidebar-foot">
+        <div class="sx-admin-card">
+          <div class="sx-admin-meta">
+            <div class="sx-avatar" id="sxAdminAvatar">A</div>
+            <div style="min-width:0;">
+              <div id="sxAdminName" style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</div>
+              <div id="sxAdminRole" style="font-size:10.5px;color:var(--muted);" class="mono">admin</div>
+            </div>
+          </div>
+          <button id="sxLogoutBtn" type="button" class="sx-btn sx-btn-xs">退出</button>
+        </div>
+        <a href="/" class="sx-btn sx-btn-sm" style="width:100%;">前往客户端工作台 ↗</a>
+      </div>
+    </aside>
+
+    <div class="sx-main">
+      <header id="sxTopbar" class="sx-topbar">
+        <div class="sx-top-title">
+          <h1 id="sxPageTitle">控制台总览</h1>
+          <p id="sxPageSub">一眼看清客户账号、1688 店铺矩阵、AI 生图与 MCP 运行状态</p>
+        </div>
+        <div class="sx-top-actions">
+          <div id="sxHeartbeatBar" class="sx-hb-bar">
+            <button type="button" class="sx-hb-pill" data-act="go-view" data-view="channels" data-sub="pool" title="点击管理上游生图与文案模型渠道">
+              <span class="sx-dot" id="sxHbChannelDot"></span>
+              <span id="sxHbChannelText" class="mono">AI 渠道: —</span>
+            </button>
+            <button type="button" class="sx-hb-pill" data-act="go-view" data-view="security" data-sub="traffic" title="点击查看访问流量与 IP 黑名单">
+              <span class="sx-dot" id="sxHbSecurityDot"></span>
+              <span id="sxHbSecurityText" class="mono">安全状态: 正常</span>
+            </button>
+          </div>
+          <button id="sxCmdBtn" type="button" class="sx-btn sx-btn-sm" title="全局命令面板 (Ctrl+K)">
+            <span>⌘ 搜索</span>
+            <span class="sx-kbd">Ctrl+K</span>
+          </button>
+          <button id="sxThemeBtn" type="button" class="sx-btn sx-btn-sm" data-theme-toggle="true" title="切换暗夜 Obsidian / 白昼 Alabaster">
+            暗夜 Obsidian
+          </button>
+          <button id="sxRefreshBtn" type="button" class="sx-btn sx-btn-sm">↻ 刷新</button>
+          <button id="sxCreateUserQuickBtn" type="button" class="sx-btn sx-btn-sm sx-btn-primary">+ 开通新账号</button>
+        </div>
+      </header>
+
+      <main class="sx-viewport">
+        <div id="sxSubTabs"></div>
+        <div id="sxViewBody"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="sxDrawerMask" class="sx-drawer-mask">
+    <div id="sxDrawer" class="sx-drawer" role="dialog" aria-modal="true">
+      <div class="sx-drawer-head">
+        <div>
+          <h2 id="sxDrawerTitle">详情</h2>
+          <p id="sxDrawerSub"></p>
+        </div>
+        <button id="sxDrawerClose" type="button" class="sx-btn sx-btn-sm">✕ 关闭</button>
+      </div>
+      <div id="sxDrawerBody" class="sx-drawer-body"></div>
+    </div>
+  </div>
+
+  <div id="sxModalMask" class="sx-modal-mask">
+    <div id="sxModal" class="sx-modal" role="dialog" aria-modal="true">
+      <div class="sx-modal-head">
+        <div>
+          <h3 id="sxModalTitle">操作</h3>
+          <p id="sxModalSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></p>
+        </div>
+        <button id="sxModalClose" type="button" class="sx-btn sx-btn-xs">✕</button>
+      </div>
+      <div id="sxModalBody" class="sx-modal-body"></div>
+    </div>
+  </div>
+
+  <div id="sxCmdMask" class="sx-cmd-mask">
+    <div id="sxCmdBox" class="sx-cmd-box">
+      <input id="sxCmdInput" class="sx-cmd-input" type="text" placeholder="搜索页面、功能或客户账号（如 1688、MCP 令牌、积分、AI 渠道、开通账号）..." />
+      <div id="sxCmdList" class="sx-cmd-list"></div>
+    </div>
+  </div>
+
+  <div id="sxToasts" class="sx-toasts"></div>
+  <script type="module" src="/spacexist/admin.js"></script>
+</body>
+</html>

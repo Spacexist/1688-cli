@@ -1,0 +1,33 @@
+# 星绘空间 MCP
+
+一句话安排商品运营，前端查看进度、审核素材、核对交付。
+
+**[产品与工程规则](rule.md)** · [离线控制台原型](design/StarSpace.html) · [MCP 工具索引](docs/mcp-tools.md) · [1688 接入](docs/1688-mcp-operator.md) · [验证方式](AGENTS.md)
+
+## 项目起点
+
+独立仓库，迁入原项目 `feature/1688-competitor-watch` 的 `b64ddf1` 基线和后续本机 MCP 改动，包含卖家工作台、竞对跟踪、画布、商品、权限、计费和回执模块。保留原项目 Apache 2.0 许可。未迁移历史数据库、用户凭据、店铺会话或部署配置。旧的技术标识保留用于接口兼容。
+
+## 本机使用
+
+- 直接打开 [StarSpace.html](design/StarSpace.html) 评审总览、三图审核及移动端。所有数据为演示，页面不会发品。
+- 使用 Node 24，版本范围见 [服务端依赖](server/package.json)。全新检出后运行 `npm ci --prefix server`，再按 [开发入口](AGENTS.md) 测试。
+- 本机开发可在独立 PowerShell 会话使用以下命令。仅在回环地址启动，使用新项目自己的数据目录。正式环境需配置独立密钥和存储。
+
+```powershell
+$env:APP_RUNTIME_MODE = "desktop"
+$env:HOST = "127.0.0.1"
+$env:PORT = "3018"
+$env:STORAGE_ROOT = Join-Path (Get-Location) "data"
+node server/src/server.js
+```
+
+| 入口 | 用途 |
+|---|---|
+| `POST /mcp` | 需授权的 HTTP MCP 服务 |
+| `node tools/starspace-mcp.cjs` | 配置本机工作台和受限令牌后使用的 stdio 服务 |
+| `/overview` | 现有经营工作台 |
+| `/canvas` | 手动创作和精修 |
+| `/spacexist` | 管理端 |
+
+本地调试不需要登录真实店铺。接入平台时另行配置 [店铺辅助进程](docs/1688-seller.md)。新版三图审核、在线模板和真实发布的完成边界详见 [规则第七节](rule.md)。

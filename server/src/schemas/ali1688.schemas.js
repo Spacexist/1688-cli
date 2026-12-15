@@ -1,0 +1,143 @@
+const z = require("zod");
+
+const publishConfigSchema = z.object({
+  template_shop: z.string().trim().max(40).optional(),
+  send_address: z.string().trim().max(120).optional(),
+  freight_template: z.string().trim().max(120).optional(),
+  user_category: z.string().trim().max(80).optional(),
+  album_name: z.string().trim().max(80).optional(),
+  album_id: z.string().trim().max(60).optional(),
+  album_used: z.number().int().min(0).max(500).optional(),
+  album_capacity: z.number().int().min(1).max(2000).optional(),
+  default_cat_id: z.string().trim().max(40).optional(),
+  accent_color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional()
+});
+
+const upsertShopSchema = z.object({
+  shop_key: z.string().trim().regex(/^[a-z0-9_-]{2,40}$/, "店铺标识仅支持 2-40 位小写字母、数字、下划线或短横线").optional(),
+  name: z.string().trim().min(1, "请输入店铺名称").max(60),
+  port: z.number().int().min(1024).max(65535).optional(),
+  mcp_url: z.string().trim().url().max(300).optional(),
+  auth_token: z.string().max(200).optional(),
+  proxy_url: z.string().trim().max(300).optional(),
+  fp_seed: z.number().int().min(0).max(2147483647).optional(),
+  publish_config: publishConfigSchema.optional()
+});
+
+const scrapeCompanySchema = z.object({
+  shop_id: z.number().int().positive().optional(),
+  company_url: z.string().trim().min(4, "请输入 1688 店铺或公司主页 URL").max(1000),
+  max_pages: z.number().int().min(1).max(5).optional(),
+  max_products: z.number().int().min(1).max(100).optional(),
+  include_details: z.boolean().optional(),
+  detail_limit: z.number().int().min(1).max(10).optional(),
+  ingest_to_pool: z.boolean().optional()
+});
+
+const importCookiesSchema = z.object({
+  cookies: z.union([
+    z.string().trim().min(3, "请粘贴有效的 Cookie 内容").max(200000),
+    z.array(z.record(z.string(), z.unknown())).min(1, "Cookie JSON 数组不能为空").max(500)
+  ]),
+  verify: z.boolean().optional()
+});
+
+const minOrderSchema = z.number().int().positive().max(2147483647).optional();
+const publishBatchSchema = z.object({
+  mode: z.enum(["draft", "live"]).default("draft"),
+  confirm: z.boolean().optional(),
+  items: z.array(z.object({
+    product_platform: z.enum(["temu", "tiktok", "shein", "1688"]).default("temu"),
+    version: z.number().int().positive().optional(),
+    product_platform_id: z.string().trim().min(1).max(120),
+    product_name: z.string().trim().max(200).optional(),
+    cat_id: z.string().trim().max(40).optional(),
+    cargo_number: z.string().trim().max(80).optional(),
+    min_order: minOrderSchema,
+    shop_ids: z.array(z.number().int().positive()).min(1, "至少选择 1 个目标店铺").max(20)
+  })).min(1, "至少选择 1 款商品").max(50)
+});
+
+const trafficItemSchema = z.object({
+  offer_id: z.string().trim().max(80).optional(),
+  product_platform: z.string().trim().max(20).optional(),
+  product_platform_id: z.string().trim().max(120).optional(),
+  title: z.string().trim().min(1).max(200),
+  image_url: z.string().trim().max(2000).optional(),
+  uv: z.number().int().min(0).default(0),
+  ctr: z.number().min(0).max(100).default(0),
+  pay_count: z.number().int().min(0).default(0),
+  uv_delta_pct: z.number().min(-1000).max(10000).optional()
+});
+
+const ingestTrafficSchema = z.object({
+  snapshots: z.array(z.object({
+    shop_id: z.number().int().positive(),
+    stat_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式需为 YYYY-MM-DD"),
+    uv: z.number().int().min(0).default(0),
+    pv: z.number().int().min(0).default(0),
+    ctr: z.number().min(0).max(100).default(0),
+    inquiry_count: z.number().int().min(0).default(0),
+    order_count: z.number().int().min(0).default(0),
+    gmv: z.number().min(0).default(0),
+    items: z.array(trafficItemSchema).max(100).optional()
+  })).min(1).max(180)
+});
+
+const syncTrafficSchema = z.object({
+  days: z.number().int().min(1).max(30).default(7)
+});
+
+const competitorQuerySchema = z.object({
+  view: z.enum(["latest", "new", "history"]).optional(),
+  days: z.coerce.number().int().min(1).max(365).optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional()
+});
+
+const scrapeTemplateSchema = z.object({
+  interval_hours: z.union([z.literal(0), z.literal(1), z.literal(6), z.literal(12), z.literal(24)]).optional(),
+  name: z.string().trim().min(1, "请输入模板名称").max(80),
+  category: z.string().trim().max(40).optional(),
+  company_url: z.string().trim().min(4, "请输入 1688 竞对店铺 URL").max(1000),
+  shop_id: z.number().int().positive().nullable().optional(),
+  max_pages: z.number().int().min(1).max(5).optional(),
+  max_products: z.number().int().min(1).max(100).optional(),
+  include_details: z.boolean().optional(),
+  detail_limit: z.number().int().min(1).max(10).optional(),
+  ingest_to_pool: z.boolean().optional(),
+  auto_publish_shop_ids: z.array(z.number().int().positive()).max(20).optional(),
+  notes: z.string().trim().max(400).optional()
+});
+
+const updateScrapeTemplateSchema = scrapeTemplateSchema.partial();
+
+const runBatchTemplatesSchema = z.object({
+  template_ids: z.array(z.number().int().positive()).min(1, "请至少选择 1 个采集模板").max(20),
+  shop_id: z.number().int().positive().nullable().optional()
+});
+
+const offerIdSchema = z.string().regex(/^[1-9]\d{0,23}$/);
+const batchIdSchema = z.string().regex(/^pub1688_[a-f0-9]{16}$/);
+const sellerOfferParams = z.object({ shopId: z.coerce.number().int().positive(), offerId: offerIdSchema });
+const deliveryParams = z.object({ batchId: batchIdSchema });
+const sellerShopSchema = z.object({ shopId: z.coerce.number().int().positive() });
+const sellerQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  filter: z.enum(["all", "stock", "unseen", "unconverted", "suggestions"]).default("all"),
+  query: z.string().trim().max(100).default("")
+});
+
+module.exports = {
+  sellerShopSchema, sellerQuerySchema, sellerOfferParams, offerIdSchema, batchIdSchema, deliveryParams,
+  publishConfigSchema,
+  upsertShopSchema,
+  scrapeCompanySchema,
+  importCookiesSchema,
+  publishBatchSchema,
+  minOrderSchema,
+  ingestTrafficSchema,
+  syncTrafficSchema,
+  competitorQuerySchema, scrapeTemplateSchema,
+  updateScrapeTemplateSchema,
+  runBatchTemplatesSchema
+};

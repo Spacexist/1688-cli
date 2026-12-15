@@ -1,0 +1,29 @@
+{
+  "name": "starspace-mcp-server",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test:critical": "node --test tests/seller-delivery.test.cjs tests/overview-http.test.cjs tests/dev3d.test.cjs tests/ali1688-integration.test.cjs tests/ali1688-seller.test.cjs tests/modular-mcp-account.test.cjs",
+    "check:architecture": "node ../scripts/check-architecture.cjs",
+    "sync:shared": "node ../scripts/sync-shared.cjs",
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "init:admin": "node ../scripts/init_admin.mjs"
+  },
+  "dependencies": {
+    "archiver": "8.0.0",
+    "cors": "2.8.6",
+    "express": "5.3.0",
+    "vue": "3.5.46",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=24.22.3 <25"
+  },
+  "overrides": {
+    "readdir-glob": {
+      "minimatch": "11.0.9"
+    }
+  }
+}

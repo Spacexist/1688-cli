@@ -1,0 +1,531 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { createApp } = require("../src/app");
+const { attachGracefulShutdown } = require("../src/server-lifecycle");
+const { makeTestConfig } = require("./temporary-config.cjs");
+const { Ali1688McpClient } = require("../src/services/ali1688-mcp.client");
+
+const listen = async server => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  return "http://127.0.0.1:" + server.address().port;
+};
+
+async function setup(t) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "starspace-business-"));
+  const calls = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAGUlEQVR4nO3BMQEAAADCoPVP7WENoAAAAG4MIAABt9NlCQAAAABJRU5ErkJggg==", "base64");
+  const sha = createHash("sha256").update(png).digest("hex");
+  const sidecar = http.createServer(async (req, res) => {
+    if (req.url === "/api/v1/login/status") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ data: { is_logged_in: true, username: "test" } }));
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const msg = new Response(Buffer.concat(chunks), { headers: req.headers });
+    const form = req.headers["content-type"]?.startsWith("multipart/") && await msg.formData();
+    const body = form ? JSON.parse(form.get("payload")) : await msg.json();
+    const image = form && Buffer.from(await form.get(sha).arrayBuffer());
+    calls.push({ path: req.url, body, image });
+    const reply = (data, status = 200) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(status === 200 ? { success: true, data } : data));
+    };
+    if (req.url === "/api/v1/company/scrape") return reply({
+      company: { company_name: "Fixture", shop_url: body.company_url },
+      products: [{ offer_id: "77889900", title: "银戒指", image_url: "https://img.alicdn.com/example.png",
+        sku_rows: [{ sku_id: "variant", subSku1: "银", price: "83.23", stock: "31" }] }]
+    });
+    if (req.url !== "/api/v1/offer/publish") return reply({}, 404);
+    if (body.product.title === "reject") return reply({ code: "PUBLISH_FORM_INVALID" }, 422);
+    if (body.product.title === "mismatch") return reply({ task_id: "wrong", draft_id: "345" });
+    if (body.product.title === "uncertain") return reply({}, 502);
+    reply({ task_id: body.task_id, ...(body.mode === "live" ? { offer_id: "123", status: "pending_review" } : { draft_id: "456" }) });
+  });
+  const target = await listen(sidecar);
+  const client = new Ali1688McpClient({ fetchImpl: async (url, init) => {
+    const fixture = process.env.STARSPACE_TEST_SHOP;
+    const route = new URL(url).pathname;
+    if (fixture && route === "/api/v1/offer/publish") {
+      assert.match(fixture, /^http:\/\/127\.0\.0\.1:\d+$/);
+      const body = JSON.parse(init.body.get("payload"));
+      const image = Buffer.from(await init.body.get(sha).arrayBuffer());
+      calls.push({ path: route, body, image });
+      return fetch(fixture + route, { ...init, headers: { Authorization: "Bearer test-key" }, redirect: "error" });
+    }
+    return fetch(target + route, init);
+  } });
+  const app = createApp({ config: makeTestConfig(tmp), autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
+  const server = http.createServer(app);
+  const lifecycle = attachGracefulShutdown(server, app, { signals: new EventEmitter(), timeoutMs: 2000 });
+  const base = await listen(server);
+  t.after(async () => {
+    await lifecycle.shutdown();
+    await new Promise(resolve => sidecar.close(resolve));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  const wait = async () => {
+    const svc = app.locals.ali1688;
+    for (let i = 0; i < 200 && (svc.hasActiveWork() || svc.shopPublishQueues.size); i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(svc.runningJobs.size + svc.shopPublishQueues.size, 0);
+  };
+  async function actor(username, scopes = ["*"]) {
+    const password = "Temporary1!";
+    await app.locals.authService.createUserWithTenantAsync({ username, password, planCode: "pro", tenantName: username });
+    const login = await fetch(base + "/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, device_fingerprint: "fp-" + username }) });
+    const auth = { Authorization: "Bearer " + (await login.json()).data.access_token };
+    const api = async (path, body, status = 200, method = body ? "POST" : "GET") => {
+      const resp = await fetch(base + "/api/v1/" + path, { method, headers: { ...auth, "Content-Type": "application/json" },
+        body: body && JSON.stringify(body) });
+      const result = await resp.json();
+      assert.equal(resp.status, status, path + " " + JSON.stringify(result.error));
+      return result.data || result.error;
+    };
+    const shop = (await api("1688/shops", { name: username })).shop.id;
+    const key = (await api("auth/api-tokens", { name: "test", scopes }, 201)).plaintext_key;
+    const mcp = async (name, args, error = false) => {
+      const res = await fetch(base + "/mcp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+      const { result } = await res.json();
+      assert.equal(result.isError, error, JSON.stringify(result.structuredContent));
+      return result.structuredContent;
+    };
+    const upload = async () => {
+      const res = await fetch(base + "/api/v1/cache/assets", { method: "POST", headers: { ...auth,
+        "Content-Type": "image/png", "X-Image-Sha256": sha, "X-Image-Bytes": String(png.length) }, body: png });
+      assert.equal(res.status, 200);
+      return (await res.json()).data.image_url;
+    };
+    return { api, mcp, shop, upload, bridgeEnv: { STARSPACE_URL: base, STARSPACE_TOKEN: key, STARSPACE_ASSET_DIR: tmp } };
+  }
+  return { app, actor, calls, wait, png };
+}
+
+test("Local MCP product folder and template snapshot prepare a versioned product without a shop submission", async t => {
+  const { actor, calls, png } = await setup(t);
+  const a = await actor("folder_owner");
+  const root = a.bridgeEnv.STARSPACE_ASSET_DIR;
+  const snapshot = path.join(root, "templates.json");
+  fs.writeFileSync(snapshot, JSON.stringify({ category_id: "1037271", groups: [{ name: "基础", category_id: "1037271", templates: [
+    { subject: "铜钛", comps: { title: "F136 外螺纹", catProp: { material: { text: "G23" } } } }
+  ] }, { type: "description-smartdesign", category_id: "0", templates: [{ subject: "详情", comps: {} }] }] }));
+  fs.writeFileSync(path.join(root, "耳钉.png"), png);
+  fs.writeFileSync(path.join(root, "商品资料.json"), JSON.stringify({
+    cargo_number: "F-00221", product_name: "耳钉", category_id: "1037271", min_order: 2,
+    gallery: ["耳钉.png"], sku: [{ sku_price: 4.24, sku_stock: 1, sku_image: "耳钉.png" }]
+  }));
+  const { makeBridge } = require("../../tools/starspace-mcp.cjs");
+  const bridge = makeBridge({ ...a.bridgeEnv, STARSPACE_TEMPLATE_FILE: snapshot });
+  const call = async (name, args) => (await bridge({ jsonrpc: "2.0", id: 3, method: "tools/call",
+    params: { name, arguments: args } })).result.structuredContent;
+  const templates = await call("local_list_publish_templates", { category_id: "1037271" });
+  assert.match(templates.templates[0].warnings[0], /F136.*G23/);
+  assert.equal(templates.templates.length, 2);
+  assert.deepEqual((await call("local_list_publish_templates", { category_id: "777" })).templates, []);
+  const prepare = expected_version => call("local_prepare_product", { shop_ids: [a.shop], expected_version });
+  const initial = await prepare(0);
+  assert.equal(initial.saved, true, JSON.stringify(initial));
+  assert.equal(initial.attached, 1);
+  assert.equal(initial.preflight.can_queue_draft, true);
+  assert.equal(initial.preflight.can_queue_live, false);
+  assert.equal((await prepare(0)).code, "PRODUCT_VERSION_CONFLICT");
+  assert.equal((await prepare(1)).targets.products[0].version, 2);
+  assert.equal(calls.length, 0);
+});
+
+test("MCP-only operator attaches originals, patches canvas, preflights and recovers one draft", async t => {
+  const { actor, calls, app, wait, png } = await setup(t);
+  const a = await actor("operator_one");
+  const b = await actor("operator_two", ["mcp:invoke", "ali1688:read"]);
+  const { makeBridge } = require("../../tools/starspace-mcp.cjs");
+  const bridge = makeBridge(a.bridgeEnv);
+  const run = (name, args) => bridge({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const tools = (await bridge(list)).result.tools;
+  for (const name of ["local_attach_image", "canvas_patch_board", "ali1688_prepare_publish", "ali1688_publish_batch"]) {
+    assert.ok(tools.find(tool => tool.name === name)?.inputSchema.required.length);
+  }
+  assert.ok(!(await makeBridge(b.bridgeEnv)(list)).result.tools.some(t => t.name === "local_attach_image"));
+  const { spawn } = require("node:child_process");
+  const proc = spawn(process.execPath, [require.resolve("../../tools/starspace-mcp.cjs")], { env: { ...process.env, ...a.bridgeEnv } });
+  let stdout = "";
+  proc.stdout.on("data", data => { stdout += data; });
+  proc.stdin.end(JSON.stringify(list) + "\n");
+  assert.equal(await new Promise(resolve => proc.once("close", resolve)), 0);
+  assert.equal(JSON.parse(stdout).result.tools.length, tools.length);
+  fs.writeFileSync(path.join(a.bridgeEnv.STARSPACE_ASSET_DIR, "耳钉.png"), png);
+  assert.equal((await run("local_attach_image", { file: "../secret.png" })).result.isError, true);
+  const attached = (await run("local_attach_image", { file: "耳钉.png" })).result.structuredContent;
+  assert.equal(attached.bytes, png.length, JSON.stringify(attached));
+  const { board } = await a.mcp("canvas_create_board", { title: "耳钉" });
+  const key = { board_id: board.id, version: board.version };
+  const edit = { ...key, add: [{ id: "img", type: "image", img: attached.image_url, x: 80, y: 90 },
+    { id: "prompt", type: "prompt", prompt: "耳钉", x: 330, y: 90 }], connect: [{ from: "img", to: "prompt" }] };
+  const patched = await a.mcp("canvas_patch_board", edit);
+  assert.equal(patched.edges, 1);
+  assert.equal((await a.mcp("canvas_patch_board", edit, true)).code, "CANVAS_VERSION_CONFLICT");
+  await a.mcp("canvas_patch_board", { ...key, version: patched.version, connect: [{ from: "prompt", to: "img" }] }, true);
+  await a.mcp("canvas_patch_board", { ...key, version: patched.version, update: [{ id: "prompt", x: 400 }] });
+  const graph = (await a.mcp("canvas_get_board", { board_id: board.id })).graph;
+  assert.deepEqual(graph.nodes.map(n => n.x), [80, 400]);
+  const { shop } = await a.mcp("ali1688_create_shop", { name: "测试店" });
+  await b.mcp("ali1688_update_shop_config", { shop_id: shop.id, patch: { freight_template: "X" } }, true);
+  const config = await a.mcp("ali1688_update_shop_config", { shop_id: shop.id, patch: { freight_template: "中通" } });
+  assert.equal(config.shop.publish_config.freight_template, "中通");
+  app.locals.ali1688.mcpClient.getLoginQrcode = async () => ({ img: "data:image/png;base64," + png.toString("base64"), timeout: "4m" });
+  const qr = (await run("ali1688_get_login_qr", { shop_id: shop.id })).result;
+  assert.equal(qr.content[1].type, "image");
+  assert.ok(!qr.structuredContent.img);
+  const product = (await a.mcp("canvas_save_product_draft", { platform: "1688", product_name: "耳钉",
+    main_image_url: attached.image_url, sku: [{ sku_price: "4.24", sku_stock: 1 }] })).product;
+  const targets = { shop_ids: [shop.id], products: [{ platform: "1688", platform_id: product.platform_id,
+    version: product.version, min_order: 2, cargo_number: "F-00221" }] };
+  const check = await a.mcp("ali1688_prepare_publish", targets);
+  assert.equal(check.can_queue_draft, true);
+  assert.equal(check.can_queue_live, false);
+  assert.equal(check.items[0].live_only_blockers[0].code, "ALI1688_INSUFFICIENT_STOCK");
+  assert.equal(calls.length, 0);
+  const submission = { ...targets, request_key: "same-draft" };
+  const sent = await a.mcp("ali1688_publish_batch", { ...submission, wait_seconds: 5 });
+  assert.equal(sent.delivery.counts.drafts, 1);
+  assert.match(sent.delivery.items[0].draft_url, /offerDraftId=456$/);
+  assert.equal(sent.delivery.items[0].url, null);
+  await wait();
+  const repeated = await a.mcp("ali1688_publish_batch", submission);
+  assert.equal(repeated.batch_id, sent.batch_id);
+  assert.equal(repeated.replayed, true);
+  assert.equal(repeated.tasks[0].draft_id, "456");
+  const mismatch = await a.mcp("ali1688_publish_batch", { ...submission, shop_ids: [a.shop] }, true);
+  assert.equal(mismatch.code, "ALI1688_REQUEST_CONFLICT");
+  const done = await a.mcp("ali1688_reconcile_publish_batch", { batch_id: sent.batch_id });
+  assert.equal(done.counts.drafts, 1);
+  assert.equal(done.checks.length, 0);
+  assert.deepEqual(calls[0].image, png);
+  assert.equal(calls.length, 1);
+});
+
+test("competitor MCP and overview share schedules, incremental receipts and per-tenant history", async t => {
+  const { app, actor, wait } = await setup(t);
+  const a = await actor("watch_one"), b = await actor("watch_two");
+  const reader = await actor("watch_reader", ["mcp:invoke","ali1688:read"]);
+  const input = { name: "竞对", shop_id: a.shop, company_url: "sample.1688.com", interval_hours: 1 };
+  assert.equal((await reader.mcp("ali1688_add_competitor", input, true)).code, "SCOPE_INSUFFICIENT");
+  await a.mcp("ali1688_add_competitor", { ...input, shop_id: null }, true);
+  assert.equal((await a.mcp("ali1688_list_competitors", {})).competitors.length, 0);
+  const { competitor: first } = await a.mcp("ali1688_add_competitor", input);
+  const id = first.id;
+  assert.equal(first.interval_hours, 1);
+  assert.equal((await a.api("1688/scrape-templates")).templates[0].id, id);
+  assert.deepEqual((await b.mcp("ali1688_list_competitors", {})).competitors, []);
+  await b.mcp("ali1688_remove_competitor", { id }, true);
+  await b.mcp("ali1688_update_competitor", { id, patch: {name:"no"} }, true);
+  const { competitor } = await a.mcp("ali1688_update_competitor", { id, patch: {name:"耳饰上新"} });
+  assert.equal(competitor.company_url, first.company_url);
+  const service = app.locals.ali1688;
+  const now = Date.parse(competitor.next_at);
+  const tick = ts => service.checkDueCompetitor(app.locals.authService, ts);
+  const date = days => new Date(Date.now()+8*3600000-86400000*days).toISOString().slice(0,10);
+  const item = (offer_id, days) => ({ offer_id, title: "耳饰"+offer_id, gmt_create: days===null ? "" : date(days) });
+  let rows = [item("1001",6),item("1002",7),item("1001",6)];
+  service.mcpClient.scrapeCompany = async () => ({
+    company: { shop_url: first.company_url, company_name: "竞对" }, products: rows
+  });
+  assert.equal(await tick(now-1),null);
+  const initial = await tick(now);
+  assert.ok(initial?.job);
+  assert.equal(await tick(now),null);
+  await wait();
+  const job = (await a.mcp("ali1688_get_scrape_job", { job_id: initial.job.id })).job;
+  await b.mcp("ali1688_get_scrape_job", { job_id: initial.job.id }, true);
+  assert.equal(job.progress.scheduled,true);
+  assert.equal(job.progress.baseline,true);
+  assert.equal(job.progress.ingested_count,2);
+  const company_id = job.company_id;
+  const history = q => a.mcp("ali1688_get_company_products", { company_id,...q });
+  const firstItem = job.products[0];
+  const product = { platform:"1688", platform_id:firstItem.platform_id };
+  await a.mcp("canvas_save_product_draft", { ...product, version:firstItem.version, product_name:"保留人工改名" });
+  rows = [item("1001",6),item("1003",0),item("1004",null)];
+  const { jobs } = await a.mcp("ali1688_check_competitors", { template_ids:[id,id] });
+  assert.equal(jobs.length,1);
+  await wait();
+  const second = (await a.api("1688/scrape-jobs/"+jobs[0].id)).job;
+  assert.equal(second.progress.new_count,2);
+  assert.equal(second.progress.skipped_count,1);
+  assert.equal((await a.mcp("products_get_detail", product)).product.product_name,"保留人工改名");
+  assert.equal((await history({view:"history"})).total,4);
+  assert.equal((await history({view:"new"})).total,2);
+  assert.equal((await history({days:1})).total,1);
+  assert.equal((await history({days:7})).total,2);
+  assert.equal((await history({days:30})).total,3);
+  assert.equal((await history({days:30})).unknown_dates,1);
+  await b.mcp("ali1688_get_company_products", { company_id,view:"history" },true);
+  const path = "1688/companies/"+company_id+"/products";
+  assert.equal((await a.api(path+"?days=7")).total,2);
+  await a.api(path+"?days=0",null,400);
+  await a.mcp("ali1688_remove_competitor",{id});
+  assert.equal(await tick(now+7200000),null);
+  assert.equal((await history({view:"history"})).total,4);
+  assert.equal((await a.mcp("products_get_detail",product)).product.product_name,"保留人工改名");
+});
+
+test("web competitor watch checks device revocation before scheduled execution", async t => {
+  const { app, actor, wait } = await setup(t);
+  const { api,shop } = await actor("watch_web");
+  const {template} = await api("1688/scrape-templates", {
+    shop_id:shop, company_url:"test.1688.com", name:"test", interval_hours:6, ingest_to_pool:false
+  },201);
+  const tick = now => app.locals.ali1688.checkDueCompetitor(app.locals.authService, now);
+  assert.ok((await tick(Date.parse(template.next_at)))?.job);
+  await wait();
+  const w = app.locals.db.prepare("SELECT * FROM ali1688_competitor_watch WHERE template_id=?").get(template.id);
+  const {device} = JSON.parse(w.actor_json);
+  app.locals.db.prepare("UPDATE user_devices SET revoked_at=? WHERE id=?").run(new Date().toISOString(),device);
+  assert.equal(await tick(Date.parse(w.next_at)),null);
+  assert.equal(app.locals.db.prepare("SELECT COUNT(*) n FROM ali1688_scrape_jobs").get().n,1);
+});
+
+test("competitor frontend renders interval settings, date ranges and cancellation", async () => {
+  const { store } = await import("../../web/src/overview/store.js");
+  const {renderScrapeTemplateModal,renderSourcingView} = await import("../../web/src/overview/views-sourcing.js");
+  const tpl = {id:2, name:"耳饰", company_url:"https://sample.1688.com/", interval_hours:6};
+  store.scrapeTemplates=[tpl];
+  store.activeCompany={ id:1, company_name:"耳饰" };
+  store.companies=[store.activeCompany];
+  assert.match(renderScrapeTemplateModal(tpl),/value="6" selected/);
+  const view=renderSourcingView();
+  for(const term of ["取消关注","本次新增","近 7 天","近 30 天","全部历史","每 6 小时"]) assert.ok(view.includes(term),term);
+});
+
+test("MCP job pagination keeps the authenticated tenant, maps scrape options and honours preview", async t => {
+  const { actor, wait, calls } = await setup(t);
+  const a = await actor("first_owner"), b = await actor("other_owner");
+  for (const u of [a,b,b]) {
+    await u.mcp("ali1688_scrape_company", { shop_id: u.shop, company_url: "https://sample.1688.com/",
+      limit: 1, include_detail: true, import_to_products: false });
+    await wait();
+  }
+  assert.equal(calls[0].body.max_products, 1);
+  assert.equal(calls[0].body.include_details, true);
+  assert.equal((await a.mcp("products_list_summary", {})).records.length, 0);
+  for (const limit of [1, 2, 30]) {
+    const result = await a.mcp("ali1688_list_scrape_jobs", { limit });
+    assert.deepEqual(result.jobs.map(j => j.shop_id), [a.shop]);
+  }
+  assert.equal((await b.mcp("ali1688_list_scrape_jobs", { limit: 1 })).jobs.length, 1);
+  assert.equal((await b.mcp("ali1688_list_scrape_jobs", {})).jobs.length, 2);
+});
+
+test("MCP and HTTP share lossless draft edits, explicit zero, empty arrays and atomic version checks", async t => {
+  const { actor, app } = await setup(t);
+  const { api, mcp } = await actor("draft_owner");
+  const product = { platform: "1688", product_name: "Ring", sku: [{ sku_price: "83.23", sku_stock: 31, SubSku1: "款式:银" }],
+    attributes_json: [{ name: "材质", value: "银" }], listing_json: { description: "details", bullet_points: ["A"] } };
+  const first = (await mcp("canvas_save_product_draft", product)).product;
+  const id = { platform: "1688", platform_id: first.platform_id };
+  const read = async () => (await api("products/1688/" + id.platform_id)).product;
+  const patch = { ...id, version: first.version, product_name: "New" };
+  const second = (await mcp("canvas_save_product_draft", patch)).product;
+  assert.equal(second.product_name, "New");
+  assert.equal(second.sku[0].sku_price, "83.23");
+  assert.equal(second.sku[0].sku_stock, 31);
+  assert.deepEqual(second.attributes_json, product.attributes_json);
+  assert.equal(second.listing_json.description, "details");
+  assert.equal((await mcp("canvas_save_product_draft", { ...patch, wrongSKU: [] }, true)).code, "CAPABILITY_VALIDATION_ERROR");
+  await api("canvas/products/save", patch, 409);
+  await api("canvas/products/save", { ...id, product_name: "old" }, 409);
+  const zero = (await api("canvas/products/save", { ...id, version: 2, sku: [{ sku_price: "2.50", sku_stock: 0 }], attributes_json: [] })).product;
+  assert.equal(zero.sku[0].sku_stock, 0);
+  assert.deepEqual(zero.attributes_json, []);
+  const cleared = await mcp("canvas_save_product_draft", { ...id, version: 3, sku: [] });
+  assert.deepEqual(cleared.product.sku, []);
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const images = app.locals.images;
+  const cache = images.cacheEditableRecordImages.bind(images);
+  images.cacheEditableRecordImages = async record => {
+    if (record.product_name === "late") { started.resolve(); await gate.promise; }
+    return cache(record);
+  };
+  const late = api("canvas/products/save", { ...id, version: 4, product_name: "late" }, 409);
+  await started.promise;
+  await api("canvas/products/save", { ...id, version: 4, product_name: "winner" });
+  gate.resolve();
+  await late;
+  assert.equal((await read()).product_name, "winner");
+  await api("products/1688/" + id.platform_id, null, 200, "DELETE");
+  await api("canvas/products/save", { ...id, version: 5, product_name: "late" }, 409);
+  await api("products/1688/" + id.platform_id, undefined, 404);
+});
+
+test("Company scrape → stored ID → product edit → multipart draft → confirmed live receipt", async t => {
+  const { app, actor, calls, wait, png } = await setup(t);
+  const { api, mcp, shop, upload } = await actor("seller_owner");
+  const scrape = () => mcp("ali1688_scrape_company", { shop_id: shop, company_url: "https://example.1688.com/" });
+  await scrape();
+  await wait();
+  const job = (await mcp("ali1688_list_scrape_jobs", {})).jobs[0];
+  assert.equal(job.progress.ingested_count, 1);
+  const pid = job.products[0].platform_id;
+  assert.ok(pid && pid !== job.products[0].offer_id);
+  await scrape();
+  await wait();
+  const list = await api("workbench?view=summary&limit=50");
+  assert.equal(list.summary.total, 1);
+  assert.equal(String(list.records[0].platform_id), pid);
+  assert.equal(list.records[0].sku_count, 1);
+  assert.equal(list.records[0].gallery_count, 1);
+  const id = { platform: "1688", platform_id: pid };
+  const image = await upload();
+  const edited = (await api("canvas/products/save", { ...id, version: list.records[0].version,
+    product_name: "Edited", attributes_json: [{ name: "材质", value: "925银" }], gallery_image_urls: [image], listing_json: { description: "shop details" } })).product;
+  await api("canvas/products/save", { platform: "temu", product_name: "Other" }, 201);
+  await api("canvas/products/save", { platform: "1688", product_name: "Other 1688" }, 201);
+  const page = await mcp("products_list_summary", { platform: "1688", limit: 1, page: 2 });
+  assert.equal(String(page.records[0].platform_id), pid);
+  assert.equal(page.pagination.total, 2);
+  const args = { products: [{ ...id, version: edited.version }], shop_ids: [shop] };
+  const draft = await mcp("ali1688_publish_batch", args);
+  await wait();
+  const last = async () => (await api("1688/publish-tasks")).tasks[0];
+  assert.equal((await last()).draft_id, "456");
+  const sent = calls.at(-1);
+  assert.equal(sent.body.task_id, draft.tasks[0].id);
+  assert.equal(sent.body.product.listing_json.description, "shop details");
+  assert.equal(sent.body.product.sku[0].sku_price, "83.23");
+  assert.equal(Number(sent.body.product.sku[0].sku_stock), 31);
+  assert.deepEqual(sent.image, png);
+  assert.ok(!JSON.stringify(await last()).includes(png.toString("base64")));
+  const live = { ...args, mode: "publish" };
+  assert.equal((await mcp("ali1688_publish_batch", live, true)).code, "EXTERNAL_ACTION_CONFIRMATION_REQUIRED");
+  const items = [{ product_platform: "1688", product_platform_id: pid, shop_ids: [shop] }];
+  await api("1688/publish/batch", { mode: "live", items }, 403);
+  await api("1688/publish/batch", { mode: "draft", items }, 409);
+  await upload();
+  const receipt = await mcp("ali1688_publish_batch", { ...live, confirm: true });
+  await wait();
+  assert.equal((await last()).offer_id, "123");
+  assert.equal(calls.at(-1).body.mode, "live");
+  assert.equal(calls.at(-1).body.confirm, true);
+  assert.equal((await last()).status, "submitted");
+  if (process.env.STARSPACE_TEST_SHOP) {
+    app.locals.ali1688.sellerFetcher = require("./seller-cdp-fixture.cjs");
+    const sync = await mcp("ali1688_sync_seller", { shop_id: shop });
+    assert.equal(sync.verified, 1);
+    const result = await mcp("ali1688_get_publish_delivery", { batch_id: receipt.batch_id });
+    assert.equal(result.items[0].verified, true);
+    assert.equal(result.items[0].url, "https://detail.1688.com/offer/123.html");
+  }
+});
+
+test("Publication retries use corrected data and never replay unknown results", async t => {
+  const { actor, calls, wait } = await setup(t);
+  const { api, mcp, shop } = await actor("publish_owner");
+  const save = async (title, id) => (await api("canvas/products/save", {
+    platform: "1688", product_name: title, ...(id ? { platform_id: id, version: 1 } : {})
+  }, id ? 200 : 201)).product;
+  const last = async () => (await api("1688/publish-tasks")).tasks[0];
+  for (const title of ["reject", "mismatch", "uncertain"]) {
+    const p = await save(title);
+    const items = [{ product_platform: "1688", product_platform_id: p.platform_id, shop_ids: [shop], min_order: 2 }];
+    await api("1688/publish/batch", { items }, 202);
+    await wait();
+    const task = await last();
+    const retry = "1688/publish-tasks/" + task.id + "/retry";
+    if (title === "reject") {
+      assert.equal(task.status, "failed");
+      await save("fixed", p.platform_id);
+      const input = { mode: "publish", version: 2, task_id: task.id };
+      assert.equal((await mcp("ali1688_retry_publish_task", input, true)).code, "EXTERNAL_ACTION_CONFIRMATION_REQUIRED");
+      assert.equal((await mcp("ali1688_retry_publish_task", { ...input, confirm: true }, true)).code, "ALI1688_MODE_MISMATCH");
+      await mcp("ali1688_retry_publish_task", { ...input, mode: "draft" });
+      await wait();
+      assert.equal(calls.at(-1).body.product.title, "fixed");
+      assert.equal(calls.at(-1).body.product.min_order, 2);
+      assert.equal((await last()).status, "draft");
+    } else {
+      assert.equal(task.status, "unconfirmed");
+      await api(retry, {}, 409);
+    }
+  }
+  assert.equal(calls.length, 4);
+});
+
+test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID listing check", async t => {
+  const { app, actor, wait, calls } = await setup(t);
+  const a = await actor("seller_one");
+  const b = await actor("seller_two", ["mcp:invoke", "ali1688:read"]);
+  const c = await actor("seller_three", ["mcp:invoke", "ali1688:traffic"]);
+  const other = (await a.api("1688/shops", { name: "second shop" })).shop.id;
+  let id = "123", status = "上架中";
+  app.locals.ali1688.sellerFetcher = async () => ({
+    groups: { shipping: 2, valid: 18 },
+    items: [{ offer_id: id, product: { title: "样品", list_filter: "all", status, stock: 2 }, metrics: { exposure: 0 } }]
+  });
+  const sync = shop_id => a.mcp("ali1688_sync_seller", { shop_id });
+  for (const u of [b,c]) {
+    assert.equal((await u.mcp("ali1688_sync_seller", { shop_id: u.shop }, true)).code, "SCOPE_INSUFFICIENT");
+  }
+  await sync(a.shop);
+  const p = (await a.mcp("canvas_save_product_draft", { platform: "1688", product_name: "样品",
+    sku: [{ sku_price: "11.80", sku_stock: 3 }], main_image_url: await a.upload() })).product;
+  const args = { products: [{ platform: "1688", platform_id: p.platform_id, version: p.version, min_order: 2 }],
+    shop_ids: [a.shop], mode: "publish", confirm: true };
+  const short = await a.mcp("ali1688_publish_batch", { ...args, products: [{ ...args.products[0], min_order: 4 }] }, true);
+  assert.equal(short.code, "ALI1688_INSUFFICIENT_STOCK");
+  let checks = 0;
+  const fetchPage = app.locals.ali1688.sellerFetcher;
+  app.locals.ali1688.sellerFetcher = async () => { checks++; throw new Error("shop offline"); };
+  const { batch_id } = await a.mcp("ali1688_publish_batch", { ...args, verify_after_submit: true });
+  await wait();
+  assert.equal(checks, 1);
+  assert.equal(calls.at(-1).body.product.min_order, 2);
+  const offline = await a.mcp("ali1688_reconcile_publish_batch", { batch_id });
+  assert.equal(offline.checks[0].synced, false);
+  assert.equal(offline.counts.verified, 0);
+  assert.equal(calls.length, 1);
+  app.locals.ali1688.sellerFetcher = fetchPage;
+  const delivery = () => a.mcp("ali1688_get_publish_delivery", { batch_id });
+  const pending = await delivery();
+  assert.equal(pending.items[0].status, "submitted");
+  assert.equal(pending.items[0].url, null);
+  assert.equal(pending.counts.pending, 1);
+  assert.equal((await a.mcp("ali1688_publish_batch", args, true)).code, "ALI1688_PUBLISH_ACTIVE");
+  assert.equal((await b.mcp("ali1688_get_publish_delivery", { batch_id }, true)).code, "PUBLISH_BATCH_MISSING");
+  const path = "1688/publish-batches/" + batch_id + "/delivery";
+  await b.api(path, null, 404);
+  await b.api("1688/shops/" + a.shop + "/offers/123", null, 404);
+  await sync(other);
+  assert.equal((await delivery()).counts.verified, 0);
+  id = "1234";
+  await sync(a.shop);
+  assert.equal((await delivery()).counts.verified, 0);
+  id = "123"; status = "审核中";
+  assert.equal((await sync(a.shop)).verified, 0);
+  const read = () => a.mcp("ali1688_get_seller_offer", { shop_id: a.shop, offer_id: id });
+  assert.equal((await read()).item.status, "审核中");
+  assert.equal((await a.mcp("ali1688_list_seller_offers", { shop_id: a.shop, filter: "unseen" })).total, 2);
+  assert.equal((await a.mcp("ali1688_seller_overview", {})).shops.length, 2);
+  assert.equal((await b.mcp("ali1688_seller_overview", {})).shops.length, 0);
+  status = "上架中";
+  const verified = await a.mcp("ali1688_reconcile_publish_batch", { batch_id });
+  assert.equal(verified.counts.verified, 1);
+  assert.equal(verified.checks.length, 1);
+  assert.deepEqual((await a.mcp("ali1688_reconcile_publish_batch", { batch_id })).checks, []);
+  assert.equal((await sync(a.shop)).verified, 0);
+  const done = await delivery();
+  assert.deepEqual(await a.api(path), done);
+  assert.deepEqual(await a.api("1688/shops/" + a.shop + "/offers/123"), await read());
+  assert.equal(done.items[0].url, "https://detail.1688.com/offer/123.html");
+  assert.equal(done.counts.verified, 1);
+  assert.ok(!JSON.stringify(done).includes("shop_config"));
+  assert.equal(calls.length, 1);
+});

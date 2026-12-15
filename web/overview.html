@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>星绘空间 · 经营总览</title>
+  <link rel="icon" href="./icon.ico" type="image/x-icon">
+  <link rel="icon" href="./icons/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="./overview.css?v=ov-5">
+  <link rel="stylesheet" href="./src/ali1688/publish.css">
+  <link rel="stylesheet" href="./src/overview/seller.css">
+</head>
+<body>
+  <div id="ovBoot" class="ov-boot" role="status">
+    <div class="ov-boot-card">
+      <div class="ov-spinner"></div>
+      <div id="ovBootText">正在加载星绘空间…</div>
+    </div>
+  </div>
+
+  <div id="ovApp" class="ov-shell is-collapsed" hidden>
+    <!-- Floating FLORA Slim Glass Rail (52px collapsed / 184px expanded) -->
+    <aside id="ovSidebar" class="ov-sidebar" aria-label="主导航">
+      <div class="ov-side-brand">
+        <a class="ov-brand-link" href="/overview" title="星绘空间">
+          <span class="ov-brand-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          </span>
+          <div class="ov-brand-txt">
+            <strong>星绘空间</strong>
+            <span id="ovPlanBadge" class="ov-plan-badge">1688 经营台</span>
+          </div>
+        </a>
+      </div>
+
+      <nav class="ov-nav" id="ovNav">
+        <div class="ov-nav-group">
+          <button class="ov-nav-item active" data-nav="dashboard" type="button" title="总览">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="ov-nav-text">总览</span>
+          </button>
+          <button class="ov-nav-item" data-nav="seller" type="button" title="卖家工作台" aria-label="卖家工作台">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M3 10l2-7h14l2 7a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM5 13v8h14v-8M9 21v-5h6v5"/></svg>
+            <span class="ov-nav-text">卖家工作台</span>
+          </button>
+          <button class="ov-nav-item" data-nav="products" type="button" title="商品库">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+            <span class="ov-nav-text">商品库</span>
+            <span id="navBadgeProducts" class="ov-nav-badge" hidden>0</span>
+          </button>
+          <button class="ov-nav-item" data-nav="sourcing" type="button" title="竞对采品">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M4 9h16l-1.4 11H5.4L4 9Z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/><path d="M9.5 14h5"/></svg>
+            <span class="ov-nav-text">竞对采品</span>
+            <span id="navBadgeTemplates" class="ov-nav-badge" hidden>0</span>
+          </button>
+          <button class="ov-nav-item" data-nav="publish" type="button" title="1688 矩阵">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span class="ov-nav-text">1688 矩阵</span>
+            <span id="navBadgePublish" class="ov-nav-badge is-warn" hidden>0</span>
+          </button>
+          <button class="ov-nav-item" data-nav="traffic" type="button" title="流量诊断">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            <span class="ov-nav-text">流量诊断</span>
+            <span id="navBadgeTraffic" class="ov-nav-badge is-warn" hidden>0</span>
+          </button>
+        </div>
+
+        <span class="ov-rail-sep" aria-hidden="true"></span>
+
+        <div class="ov-nav-group">
+          <a class="ov-nav-item ov-nav-ext" href="/canvas" title="自由画布">
+            <svg class="ico" viewBox="0 0 24 24"><path d="m12 2 9 4.5-9 4.5-9-4.5L12 2Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 17.5 9 4.5 9-4.5"/></svg>
+            <span class="ov-nav-text">自由画布</span>
+            <svg class="ico ico-xs ov-nav-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>
+          </a>
+          <a class="ov-nav-item ov-nav-ext" href="/canvas?mode=dev3d" title="3D 开发台">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/></svg>
+            <span class="ov-nav-text">3D 开发台</span>
+            <svg class="ico ico-xs ov-nav-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>
+          </a>
+        </div>
+      </nav>
+
+      <div class="ov-side-foot">
+        <button id="btnCollapseSide" class="ov-rail-foot-btn" type="button" title="展开导航">
+          <svg class="ico ico-sm ov-collapse-ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+        <button id="btnOvTheme" class="ov-rail-foot-btn" type="button" title="切换主题">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="ovUserBtn" class="ov-avatar-btn" type="button" title="账号安全">
+          <span id="ovUserChar">S</span>
+        </button>
+      </div>
+    </aside>
+
+    <div id="ovSideBackdrop" class="ov-side-backdrop" hidden></div>
+
+    <!-- Main Content Column -->
+    <div class="ov-workspace">
+      <header class="ov-topbar">
+        <div class="ov-top-left">
+          <button id="btnMobileMenu" class="ov-ico-btn ov-mobile-only" type="button" aria-label="打开导航">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+          </button>
+          <div class="ov-title-pill">
+            <span class="ov-title-dot" aria-hidden="true"></span>
+            <h1 id="ovPageTitle">经营总览</h1>
+          </div>
+          <div class="ov-global-search">
+            <svg class="ico ico-sm ov-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="ovGlobalSearch" type="search" placeholder="搜索商品或画布…">
+          </div>
+        </div>
+
+        <div class="ov-top-right">
+          <button id="ovShopPill" class="ov-pill" type="button" title="1688 店铺在线态">
+            <span id="ovShopDot" class="ov-dot"></span>
+            <span id="ovShopTxt">接入 1688 店铺</span>
+          </button>
+          <button type="button" class="ov-pill" id="btnOvSyncAll" hidden>
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>同步生意参谋</span>
+          </button>
+          <button id="btnOvRefresh" class="ov-ico-btn" type="button" title="刷新数据">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+          <a class="ov-btn-primary ov-cta-pill" href="/canvas" aria-label="进入画布">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+            <span>进入画布</span>
+          </a>
+        </div>
+      </header>
+
+      <main id="ovMain" class="ov-main"></main>
+    </div>
+  </div>
+
+  <!-- Slide-Over Detail Drawer / Modal Host -->
+  <div id="ovModalHost" class="ov-modal-backdrop" hidden>
+    <section id="ovModalBox" class="ov-modal" role="dialog" aria-modal="true"></section>
+  </div>
+
+  <div id="ovDrawerHost" class="ov-drawer-backdrop" hidden>
+    <aside id="ovDrawerBox" class="ov-drawer" aria-label="详情面板"></aside>
+  </div>
+
+  <div id="ovToastStack" class="ov-toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./src/overview/main.js?v=ov-7"></script>
+</body>
+</html>

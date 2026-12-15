@@ -1,0 +1,60 @@
+/* Multi-Shop Publish Matrix */
+.fc-ali-pub-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+}
+.fc-ali-pub-scroll > * { flex-shrink: 0; }
+.fc-ali-pub-card {
+  padding: 9px; border-radius: 12px; background: var(--bg-subtle); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.fc-ali-pub-card.is-focus { border-color: var(--accent-copper); box-shadow: 0 0 0 1px rgba(229, 131, 82, 0.35); }
+.fc-ali-pub-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fc-ali-pub-thumb { width: 38px; height: 38px; border-radius: 8px; overflow: hidden; background: var(--bg-input); border: 1px solid var(--border); flex-shrink: 0; display: grid; place-items: center; }
+.fc-ali-pub-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fc-ali-pub-pills { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 6px; border-top: 1px solid var(--border); }
+.fc-ali-target-pill {
+  height: 24px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: var(--text-3); font-size: 10.5px;
+  display: inline-flex; align-items: center; gap: 5px; transition: all 0.12s;
+}
+.fc-ali-target-pill.on { background: var(--bg-card-hover); border-color: var(--border-strong); color: var(--text-1); font-weight: 600; }
+.fc-ali-target-pill.st-running { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); color: var(--info); font-family: var(--font-mono); }
+.fc-ali-target-pill.st-live { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); font-family: var(--font-mono); }
+.fc-ali-target-pill.st-draft { background: rgba(139, 124, 246, 0.16); border-color: rgba(139, 124, 246, 0.45); color: var(--accent-iris); font-family: var(--font-mono); }
+.fc-ali-target-pill.st-paused { background: var(--warn-bg); border-color: rgba(245, 158, 11, 0.5); color: var(--warn); font-weight: 650; }
+.fc-ali-target-pill.st-failed { background: var(--danger-bg); border-color: var(--danger-bd); color: var(--danger); }
+
+.ov-card.ov-publisher { padding: 0; overflow: hidden; align-self: start; }
+.ov-publisher .fc-ali-pub-scroll { max-height: min(48vh, 480px); flex: 0 1 auto; }
+.pub-panel { display:flex; flex-direction:column; min-height:0; flex:1; font-size:12px; color:var(--text-1); }
+.pub-panel button { cursor:pointer; }
+.pub-panel button:disabled { opacity:.58; cursor:default; }
+.pub-panel button:focus-visible, .pub-fields input:focus-visible { outline:2px solid var(--accent-copper); outline-offset:-2px; }
+.pub-head, .pub-foot, .pub-scopes, .pub-modes, .pub-fields { display:flex; align-items:center; gap:6px; }
+.pub-head { padding:12px 12px 9px; }
+.pub-head strong { margin-right:auto; font-size:13px; }
+.pub-head button, .pub-scopes button, .pub-panel [data-ali-open-shop-pop] {
+  border:1px solid var(--border); border-radius:8px; background:var(--bg-subtle);
+  display:inline-flex; align-items:center; gap:5px; justify-content:center; color:var(--text-2);
+  min-height:26px; font-size:11px; padding:4px 8px;
+}
+.pub-scopes { padding:0 12px 10px; overflow-x:auto; border-bottom:1px solid var(--border); flex-shrink:0; }
+.pub-scopes button { border-radius:999px; white-space:nowrap; }
+.pub-scopes button[aria-pressed=true], .pub-run { color:#fff; background:var(--accent-grad); border-color:transparent; }
+.pub-templates { border-bottom:1px solid var(--border); padding:8px 12px; font-size:11px; line-height:1.8; max-height:110px; overflow-y:auto; color:var(--text-2); }
+.pub-dot { display:inline-block; width:6px; height:6px; flex:none; border-radius:50%; background:var(--text-3); }
+.pub-dot.online { background:var(--ok); }
+.pub-info { flex:1; min-width:0; }
+.pub-info strong { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pub-fields { margin-top:5px; flex-wrap:wrap; font-size:11px; color:var(--text-3); }
+.pub-fields input { width:82px; min-width:0; height:24px; font-size:11px; background:var(--bg-input); border:1px solid var(--border); border-radius:6px; padding:3px 6px; color:var(--text-1); }
+.pub-panel .fc-ali-target-pill { min-height:26px; height:auto; font-size:11px; padding:4px 9px; overflow-wrap:anywhere; }
+.pub-panel .fc-ali-target-pill.on { border-color:var(--accent-copper); background:var(--accent-grad-soft); color:var(--text-1); }
+.pub-panel .fc-ali-pub-thumb { font-size:10px; color:var(--text-3); }
+.pub-foot { padding:10px 12px; flex-wrap:wrap; border-top:1px solid var(--border); gap:10px; }
+.pub-modes { padding:3px; border:1px solid var(--border); border-radius:10px; background:var(--bg-input); gap:2px; }
+.pub-modes button { color:var(--text-2); background:none; border:0; border-radius:7px; font-size:11px; padding:6px 10px; }
+.pub-modes button[aria-pressed=true] { color:var(--text-1); background:var(--bg-surface-solid); box-shadow:var(--shadow-sm); font-weight:650; }
+.pub-modes button[data-pub-mode=live][aria-pressed=true] { color:var(--accent-copper); }
+.pub-run { flex:1 1 155px; min-height:34px; padding:7px; font-weight:650; border:0; font-size:12px; border-radius:9px; }
+.fc-ali-target-pill.st-unconfirmed { color:var(--warn); border-color:var(--warn-bd); }

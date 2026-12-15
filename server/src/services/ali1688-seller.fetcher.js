@@ -1,0 +1,84 @@
+const { resolveShopProfileDir, readActiveCdpUrl, connectCdp } = require("./ali1688-traffic.fetcher");
+const { sellerRequest, parseSellerBody, SellerSnapshot } = require("./ali1688-seller-data");
+const { setTimeout: delay } = require("node:timers/promises");
+
+const PAGES = [
+  "https://work.1688.com/home/seller.htm",
+  "https://air.1688.com/app/ctf-page/trade-order-pc-air/seller-order-list.html",
+  "https://offer.1688.com/app/pages-group/manage-home/index.html",
+  "https://p4p.1688.com/main.html"
+];
+
+// Observe only the shop's own page loads. No request replay, form submission or interaction with existing tabs.
+async function readSellerPage(cdp, url, snapshot) {
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", background: true });
+  const pending = new Map();
+  const reads = [];
+  try {
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    const send = (method, params) => cdp.send(method, params, sessionId, 5500);
+    let loaded = false;
+    let lastActivity = Date.now();
+    cdp.onEvent = event => {
+      if (event.sessionId !== sessionId) return;
+      const { method, params: p } = event;
+      if (method === "Page.loadEventFired") loaded = true;
+      if (method === "Network.requestWillBeSent") {
+        const request = sellerRequest(p.request.url, p.request.postData);
+        pending.delete(p.requestId);
+        if (request) pending.set(p.requestId, request);
+      }
+      const req = pending.get(p.requestId);
+      if (!req) return;
+      lastActivity = Date.now();
+      if (method === "Network.responseReceived" && p.response.status !== 200) pending.delete(p.requestId);
+      if (method === "Network.loadingFailed") pending.delete(p.requestId);
+      if (method !== "Network.loadingFinished") return;
+      pending.delete(p.requestId);
+      if (p.encodedDataLength > 3000000 || reads.length >= 100) return;
+      reads.push(send("Network.getResponseBody", { requestId: p.requestId }).then(({ body, base64Encoded }) => {
+        const raw = base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body;
+        snapshot.accept(req, parseSellerBody(raw));
+      }).catch(() => {}));
+    };
+    await send("Page.enable");
+    await send("Network.enable", { maxResourceBufferSize: 3000000, maxTotalBufferSize: 12000000 });
+    await send("Page.navigate", { url });
+    for (let i = 0; i < 36; i++) {
+      await delay(250);
+      if (loaded && reads.length && !pending.size && Date.now() - lastActivity > 1800) break;
+    }
+    cdp.onEvent = null;
+    await Promise.all(reads);
+  } finally {
+    cdp.onEvent = null;
+    await cdp.send("Target.closeTarget", { targetId }, undefined, 3000).catch(() => {});
+  }
+}
+
+async function fetchSeller({ shop, runtimeDirectory, mcpClient }) {
+  const status = await mcpClient.checkLoginStatus(shop);
+  if (!status?.is_logged_in || (shop.login_username && shop.login_username !== status.username)) {
+    throw Object.assign(new Error("店铺登录已失效或账号不匹配，请先在多店矩阵核对。"), { statusCode: 409, code: "SELLER_LOGIN_REQUIRED" });
+  }
+  const endpoint = await readActiveCdpUrl(resolveShopProfileDir(shop, runtimeDirectory));
+  if (!endpoint) throw Object.assign(new Error("未找到店铺浏览器，请先在多店矩阵登录。"), { statusCode: 503 });
+  const cdp = await connectCdp(endpoint);
+  const snapshot = new SellerSnapshot();
+  try {
+    for (const url of PAGES) {
+      try { await readSellerPage(cdp, url, snapshot); }
+      catch { /* A failed page must not discard successful, independent groups. */ }
+    }
+    const result = snapshot.finish();
+    const end = await mcpClient.checkLoginStatus(shop);
+    if (!end?.is_logged_in || end.username !== status.username) {
+      throw Object.assign(new Error("同步期间店铺会话已变化，未保存本次结果。"), { statusCode: 409, code: "SELLER_SESSION_CHANGED" });
+    }
+    return result;
+  } finally {
+    cdp.close();
+  }
+}
+
+module.exports = { fetchSeller, readSellerPage };
