@@ -1,0 +1,35 @@
+[Unit]
+Description=StarSpace Studio CLI and API
+After=network.target
+ConditionPathExists=/srv/starspace/current/server/src/server.js
+
+[Service]
+Type=simple
+User=starspace-studio
+Group=starspace-studio
+WorkingDirectory=/srv/starspace/current
+EnvironmentFile=/etc/starspace-studio/server.env
+ExecStart=/usr/local/bin/starspace-node server/src/server.js
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=50
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/starspace-studio/data /var/lib/starspace-studio/private-images
+InaccessiblePaths=-/var/lib/starspace -/opt/starspace -/var/lib/starspace-studio/snapshots
+MemoryHigh=1800M
+MemoryMax=2400M
+LimitNOFILE=65536
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
