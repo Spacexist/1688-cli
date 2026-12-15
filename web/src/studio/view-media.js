@@ -84,9 +84,8 @@ export function renderMainStage(container, state) {
     <div class="studio-viewport">
       <div class="stage-top-hud">
         <div class="stage-hud-group">
-          <span>主图 ${gallery.length ? state.stageIndex + 1 : 0} / ${gallery.length}</span>
-          <span style="color:var(--text-3);">·</span>
-          <span style="color:var(--accent-copper-2);">${state.compareEnabled ? "拖动滑块对比原图" : "单击大图放大预览"}</span>
+          <span>${gallery.length ? `${state.stageIndex + 1} / ${gallery.length}` : "0 / 0"}</span>
+          ${state.compareEnabled ? `<span style="color:var(--text-3);">·</span><span style="color:var(--accent-copper-2);">拖动滑块对比原图</span>` : ""}
         </div>
         <div style="display:flex;align-items:center;gap:6px;pointer-events:none;">
           ${versionHud}

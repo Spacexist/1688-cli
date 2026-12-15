@@ -237,7 +237,10 @@ function renderQueue() {
           ? `<span class="badge danger">待重做 ${item.open_revisions || 1}</span>`
           : item.studio_status === "approved"
             ? `<span class="badge ok">已定稿</span>`
-            : `<span class="badge neutral">待精编</span>`;
+            : "";
+        const subMeta = item.sku_count > 0
+          ? `<span>${item.sku_count} SKU</span>`
+          : `<span class="prod-sub-mono">${esc(item.cargo_number || item.platform_id)}</span>`;
         return `
           <div class="prod-card ${active ? "active" : ""}" role="button" tabindex="0"
             data-act="select-product" data-platform="${esc(item.platform)}" data-id="${esc(item.platform_id)}">
@@ -247,9 +250,9 @@ function renderQueue() {
             </div>
             <div class="prod-meta">
               <div class="prod-title">${esc(item.product_name || item.platform_id)}</div>
-              <div class="prod-badges">
+              <div class="prod-subline">
                 ${statusBadge}
-                <span class="badge neutral">${item.sku_count || 0} SKU</span>
+                ${subMeta}
               </div>
             </div>
             <button class="prod-del" type="button" title="移除商品" data-act="delete-product" data-platform="${esc(item.platform)}" data-id="${esc(item.platform_id)}">${CLOSE_X_SVG}</button>
@@ -270,23 +273,23 @@ function renderSideFooter() {
   const v = state.workspace.product.version;
   const disabled = state.saving ? "disabled" : "";
   footer.innerHTML = `
-    <div class="review-bar-left">
-      <div class="sync-pill">
-        <b class="${state.dirty ? "is-dirty" : "is-clean"}">${state.dirty ? "有未保存的修改" : `✓ 已同步 v${v}`}</b>
-      </div>
+    <div class="dock-sync-row">
+      <span>服务器同步</span>
+      <b class="${state.dirty ? "is-dirty" : "is-clean"}">${state.dirty ? "● 有未保存修改" : `✓ 已同步 · v${v}`}</b>
     </div>
-    <div class="review-bar-right">
-      <button type="button" class="mini-btn bar-btn" data-act="save-only" title="保存草稿 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
-      <button type="button" class="mini-btn bar-btn ok" data-act="submit-upload" ${disabled}>终检定稿上传</button>
-      <button type="button" class="cta-btn" data-act="submit-approve" ${disabled}>
-        ${state.saving ? "提交中…" : `确认并提交服务器 (v${state.dirty ? v + 1 : v})`}
-      </button>
+    <button type="button" class="cta-btn" data-act="submit-approve" ${disabled}>
+      ${state.saving ? "提交中…" : "确认并提交服务器"}
+    </button>
+    <div class="dock-sub-actions">
+      <button type="button" class="mini-btn" data-act="save-only" title="保存草稿 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
+      <button type="button" class="mini-btn ok" data-act="submit-upload" ${disabled}>终检定稿</button>
     </div>
   `;
 }
 
 function renderWorkspace() {
   renderAgentBadge();
+  $("workspaceGrid").classList.toggle("no-product", !state.workspace);
   notes.render();
   renderSideFooter();
   if (!state.workspace || !state.draft) {
@@ -985,8 +988,8 @@ function bindEvents() {
       if (el.dataset.field === "product_name") {
         const cnt = $("stTitleCharCount");
         if (cnt) {
+          cnt.hidden = el.value.length <= 60;
           cnt.textContent = `${el.value.length} 字`;
-          cnt.className = `badge ${el.value.length > 60 ? "warn" : "neutral"}`;
         }
       }
       const cell = el.closest(".fact-cell");
@@ -1182,7 +1185,6 @@ async function bootstrap() {
   const uname = String(profile?.user?.username || "Studio");
   $("stUserChar").textContent = uname.slice(0, 1).toUpperCase();
   $("stUsername").textContent = uname;
-  if (profile?.tenant?.plan_name) $("stPlanTag").textContent = profile.tenant.plan_name;
 
   api = createStudioApi({
     getTenantId: () => state.tenantId,

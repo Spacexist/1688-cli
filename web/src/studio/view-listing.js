@@ -1,4 +1,4 @@
-/** Clean Top Header (Title + Category only) & Bottom Attributes KV + Basic Facts card (no bullets/keywords/description). */
+/** Minimal Top Header (Title + Category only) & Bottom Attributes KV + Basic Facts card. */
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG } from "./state.js";
 
@@ -14,13 +14,11 @@ export function renderHeaderSection(container, state) {
     <div class="prod-title-row">
       <span class="plat-pill ${plat === "tiktok" ? "tt" : ""}">${esc(platLabel)}</span>
       <input class="title-edit-input" type="text" data-field="product_name" value="${esc(title)}" placeholder="输入商品标题（建议 30~60 字）">
-      <span class="badge ${title.length > 60 ? "warn" : "neutral"}" id="stTitleCharCount">${title.length} 字</span>
-      <span class="badge neutral">v${esc(state.workspace.product.version || 1)}</span>
+      <span class="badge warn" id="stTitleCharCount" ${title.length > 60 ? "" : "hidden"}>${title.length} 字</span>
     </div>
     ${titleRisk.length ? `<div class="alert-strip">⚠ ${esc(titleRisk.map(i => i.message).join("；"))}</div>` : ""}
     <div class="cat-edit-row">
       <input class="cat-edit-input" type="text" data-field="product_category" value="${esc(d.product_category || "")}" placeholder="未提供商品分类（如：饰品 > 耳饰 > 耳骨钉）">
-      <span class="prod-id-mono">${esc(d.platform_id)}</span>
     </div>
   `;
 }
