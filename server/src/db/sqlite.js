@@ -844,8 +844,61 @@ const DEFAULT_ANNOUNCEMENT_SETTINGS = {
 const DEFAULT_IMAGE_QUEUE_SETTINGS = {
   server_max_concurrency: 1000,
   per_account_max_concurrency: 100,
-  submit_interval_ms: 0
+  submit_interval_ms: 640
 };
+
+/** Recover version floors only from retained evidence of a prior product at this key. */
+function backfillDeletedProductVersions(db, archiveDb) {
+  const remember = db.prepare(`INSERT INTO deleted_product_versions(tenant_id,platform,platform_id,last_version)
+    SELECT id,?,?,? FROM tenants WHERE id=?
+    ON CONFLICT(tenant_id,platform,platform_id) DO UPDATE SET last_version=MAX(last_version,excluded.last_version)`);
+  if (archiveDb) {
+    // The private archive lives in a separate database and survives a workspace wipe.
+    for (const row of archiveDb.prepare(`SELECT tenant_id,platform,workspace_platform_id,product_version
+      FROM permanent_products WHERE workspace_deleted=1 AND workspace_platform_id<>''`).iterate()) {
+      remember.run(row.platform, row.workspace_platform_id, row.product_version, row.tenant_id);
+    }
+  } else {
+    db.exec(`INSERT INTO deleted_product_versions(tenant_id,platform,platform_id,last_version)
+      SELECT tenant_id,platform,platform_id,MAX(base_version) FROM studio_revisions
+      WHERE archived_at IS NOT NULL GROUP BY tenant_id,platform,platform_id`);
+    const history = db.prepare(`SELECT tenant_id,module,snapshot_json FROM product_history
+      WHERE module IN ('delete','clear_platform','import','restore_chunked') AND json_valid(snapshot_json)`);
+    for (const row of history.iterate()) {
+      const record = JSON.parse(row.snapshot_json)?.record;
+      const items = row.module === "delete" ? [record] : record?.records;
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        const id = item?.platform_id || item?.main_id;
+        const version = Number(item?.version || 1);
+        if (id && Number.isSafeInteger(version) && version > 0) {
+          remember.run(String(item.platform || "temu").toLowerCase(), String(id), version, row.tenant_id);
+        }
+      }
+    }
+  }
+  // A pre-upgrade recreation may already be using an old version. Retain its row,
+  // note and original image references, but require a fresh read before editing it.
+  const collisions = db.prepare(`SELECT p.id,d.last_version FROM products p JOIN deleted_product_versions d
+    USING (tenant_id,platform,platform_id) WHERE p.version<=d.last_version AND json_valid(p.payload_json)`).all();
+  if (!collisions.length) return;
+  const { ImageAssetRepository } = require("../repositories/image-asset.repository");
+  const assets = new ImageAssetRepository({ db });
+  const advance = db.prepare(`UPDATE products SET version=?,payload_json=json_set(payload_json,'$.version',CAST(? AS INTEGER))
+    WHERE id=? RETURNING tenant_id,platform,platform_id,payload_json`);
+  for (const { id, last_version } of collisions) {
+    const row = advance.get(last_version + 1, last_version + 1, id);
+    assets.indexProduct(JSON.parse(row.payload_json), row.platform, row.platform_id, row.tenant_id);
+  }
+}
+
+function migrateArchivedProductVersions(db, archiveDb) {
+  runInTransaction(db, () => {
+    const first = db.prepare(`INSERT OR IGNORE INTO system_settings(key,value_json,updated_at)
+      VALUES('archived_product_versions_v1','true',?)`).run(new Date().toISOString());
+    if (first.changes) backfillDeletedProductVersions(db, archiveDb);
+  });
+}
 
 /** Idempotently migrate schema without changing balances or established model policies. */
 function migrateSchemaColumns(db) {
@@ -869,6 +922,24 @@ function migrateSchemaColumns(db) {
       );
     `);
   }
+  // Live rows carry their own version. This floor outlives all forms of product deletion,
+  // including full-workspace clears that intentionally remove the undo history.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deleted_product_versions'").get()) {
+    db.exec(`CREATE TABLE deleted_product_versions (
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      platform TEXT NOT NULL, platform_id TEXT NOT NULL, last_version INTEGER NOT NULL,
+      PRIMARY KEY(tenant_id,platform,platform_id)
+    ) WITHOUT ROWID`);
+    db.exec("DELETE FROM system_settings WHERE key='archived_product_versions_v1'");
+    backfillDeletedProductVersions(db);
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS remember_deleted_product_version AFTER DELETE ON products
+    WHEN EXISTS (SELECT 1 FROM tenants WHERE id=OLD.tenant_id)
+    BEGIN
+      INSERT INTO deleted_product_versions(tenant_id,platform,platform_id,last_version)
+      VALUES(OLD.tenant_id,OLD.platform,OLD.platform_id,MAX(1,OLD.version))
+      ON CONFLICT(tenant_id,platform,platform_id) DO UPDATE SET last_version=MAX(last_version,excluded.last_version);
+    END;`);
   // Single deletion, bulk replacement and workspace clear all remove product rows.
   // Keep the audit trail but never attach old decisions to a reused product key.
   db.exec(`
@@ -1153,11 +1224,13 @@ function seedDefaultSystemSettings(db) {
   ins.run("announcement", JSON.stringify(DEFAULT_ANNOUNCEMENT_SETTINGS), now);
   const queueDefaults = JSON.stringify(DEFAULT_IMAGE_QUEUE_SETTINGS);
   ins.run("image_queue_policy", queueDefaults, now);
-  // Only the untouched seed has exactly these three fields. Admin saves also write
-  // the legacy aliases, including when the operator deliberately chooses 10.
-  const oldSeed = JSON.stringify({ server_max_concurrency: 1000, per_account_max_concurrency: 10, submit_interval_ms: 0 });
-  db.prepare("UPDATE system_settings SET value_json = ?, updated_at = ? WHERE key = 'image_queue_policy' AND value_json = ?")
-    .run(queueDefaults, now, oldSeed);
+  // Only migrate the two unmodified seeds. Admin saves have legacy aliases
+  // too, so an explicitly selected zero interval survives a restart.
+  const automaticSeed = perAccount => JSON.stringify({
+    server_max_concurrency: 1000, per_account_max_concurrency: perAccount, submit_interval_ms: 0
+  });
+  db.prepare("UPDATE system_settings SET value_json = ?, updated_at = ? WHERE key = 'image_queue_policy' AND value_json IN (?, ?)")
+    .run(queueDefaults, now, automaticSeed(10), automaticSeed(100));
 }
 
 /** Open or create the multi-tenant SQLite database and seed base subscription plans. */
@@ -1294,6 +1367,7 @@ function runInTransaction(db, callback) {
 
 module.exports = {
   openSqliteDatabase: openSqliteDatabase,
+  migrateArchivedProductVersions,
   seedDefaultPlans: seedDefaultPlans,
   runInTransaction: runInTransaction,
   afterTransactionCommit,

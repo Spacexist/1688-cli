@@ -161,4 +161,4 @@ function applyImageChanges(draft, input, existing, pipeline, step, now) {
   }
 }
 
-module.exports = { normalizeAttributes, productFields, applyImageChanges, invalid };
+module.exports = { normalizeAttributes, productFields, applyImageChanges, invalid, stageKeys };

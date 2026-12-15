@@ -115,3 +115,83 @@ test("Studio and MCP apply queue status and cargo filters before paging, includi
     await assert.rejects(call("products_delete_one",{...key,version:2}),{code:"PRODUCT_VERSION_CONFLICT"});
     assert.equal(studio.getWorkspace("1688","P-103").product.version,1);
   }));
+
+test("review accepts only a real stage edit and listing history follows committed versions", t =>
+  fixture(t, async ({ studio, sample, image }) => {
+    const stage = (step, data) => studio.recordStageOutput("1688", "A", step, data);
+    const current = () => studio.getWorkspace("1688", "A");
+    const request = async step => (await studio.submitDecision("1688", "A", {
+      version: current().product.version, step, decision: "changes_requested", summary: "请修改"
+    })).revision.id;
+    const listing = await request("listing");
+    for (const revision_id of [listing, undefined]) {
+      await assert.rejects(stage("listing", {
+        revision_id, product_name: " " + sample.product_name + " ", summary: "已提交"
+      }), { code: "STUDIO_EMPTY_STAGE" });
+      assert.equal(current().product.version, 1);
+      assert.equal(current().open_revisions[0].id, listing);
+    }
+    await stage("listing", { revision_id: listing, product_name: "新款" });
+    assert.equal(current().open_revisions.length, 0);
+    const images = await request("images");
+    await assert.rejects(stage("images", { gallery_image_urls: [image] }), { code: "STUDIO_EMPTY_STAGE" });
+    assert.equal(current().open_revisions[0].id, images);
+    const expected = [];
+    for (let i = 0; i < 9; i++) {
+      if (i === 6) await stage("sku", { sku: [{ sku_id: "green", sku_stock: 1 }] });
+      const title = "修订文案" + i;
+      const result = await stage("listing", { product_name: title });
+      expected.push(["v" + result.product.version, title]);
+    }
+    const actual = current().pipeline.stages.listing.candidates.map(row => [row.label, row.title]);
+    assert.deepEqual(actual, expected.slice(-5));
+    assert.equal(current().open_revisions[0].id, images);
+  }));
+
+test("SKU label drift blocks finalization until removed or recomposed, including legacy templates", t =>
+  fixture(t, async ({ studio, sample, image, images }) => {
+    const current = () => studio.getWorkspace("1688", "A");
+    const stage = (step, input = {}) => studio.recordStageOutput("1688", "A", step, input);
+    const sku = fields => [{ sku_id: "green", ...fields }];
+    const approve = product_patch => studio.submitDecision("1688", "A", {
+      version: current().product.version, step: "upload", decision: "approved", product_patch
+    });
+    await stage("sku", { sku: sku({ SubSku1: "颜色:青绿", SubSku2: "尺寸:6mm" }) });
+    await stage("compose");
+    const stock = await stage("sku", { sku: sku({ sku_stock: 12, sku_price: "7.25" }) });
+    assert.equal(stock.validation.ready_for_upload, true);
+    await stage("upload");
+    const version = current().product.version;
+    const blocked = { code: "STUDIO_UPLOAD_BLOCKED" };
+    const differentPhoto = images.forTenant().put(createCanvas(80, 90).encodeSync("png")).image_url;
+    await assert.rejects(approve({ sku: sku({ sku_image_url: differentPhoto }) }), blocked);
+    await assert.rejects(approve({ sku: sku({ SubSku1: "颜色:粉色" }) }), blocked);
+    assert.equal(current().product.version, version);
+    assert.equal(current().studio_status, "approved");
+
+    // Simulate a render produced before the server persisted the printed fields.
+    const pipeline = studio.repository.getPipeline("1688", "A");
+    for (const item of Object.values(pipeline.media_lineage)) delete item.printed;
+    studio.repository.savePipeline("1688", "A", pipeline);
+    const changed = await stage("sku", { sku: sku({ SubSku2: "尺寸:20mm" }) });
+    assert.equal(changed.pipeline.stages.compose.status, "stale");
+    assert.equal(changed.validation.ready_for_upload, false);
+    assert.ok(changed.validation.issues.some(i => i.code === "STUDIO_COMPOSE_STALE"));
+    await assert.rejects(stage("upload", { force: true }), blocked);
+    await studio.submitDecision("1688", "A", {
+      version: changed.product.version, step: "all", decision: "approved"
+    });
+    await assert.rejects(approve(), blocked);
+    await stage("compose");
+    assert.equal(current().validation.ready_for_upload, true);
+    await stage("upload");
+    const dirty = await studio.saveProduct("1688", "A", {
+      version: current().product.version, sku: sku({ SubSku2: "尺寸:8mm" })
+    });
+    assert.equal(dirty.pipeline.stages.compose.status, "stale");
+    const clean = await studio.saveProduct("1688", "A", {
+      version: dirty.product.version, sku: sample.sku, gallery_image_urls: [image], detail_image_urls: [image]
+    });
+    assert.equal(clean.validation.ready_for_upload, true);
+    assert.equal(clean.pipeline.stages.compose.status, "pending_review");
+  }));

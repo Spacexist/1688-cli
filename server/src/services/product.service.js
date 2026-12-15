@@ -17,6 +17,7 @@ class ProductService {
     this.riskWords = settings.riskWords || null;
     this.permanentProducts = settings.permanentProducts || null;
     this.operations = settings.operations || null;
+    if (this.permanentProducts?.db) this.repository.products.migrateArchivedVersions(this.permanentProducts.db);
   }
 
   /** Safely persist one product's minimal JSON into the append/upsert-only permanent DB. */
@@ -828,9 +829,16 @@ class ProductService {
           version: Number(current.version || 1) + 1
         });
       } else {
-        target = Object.assign({}, prepared, { version: 1 });
+        // Input version 0 requires absence. The first published version belongs to this
+        // incarnation and is allocated inside the same transaction that verified absence.
+        const version = service.repository.products.deletedVersion(platform, platformId) + 1;
+        target = Object.assign({}, prepared, { version });
       }
-      if (assemblyReceipt) target._scene_assembly = assemblyReceipt;
+      if (assemblyReceipt) {
+        // Scene assembly returns this same receipt on the first call and on replay.
+        assemblyReceipt.version = target.version;
+        target._scene_assembly = assemblyReceipt;
+      }
       const productVm = service.viewModels.normalizeRecord(target);
       // A rejected inline approval must roll back the pending draft and undo record together.
       if (validateBeforeSave) validateBeforeSave(productVm, previous);
@@ -1165,6 +1173,9 @@ class ProductService {
         const missingError = new Error("原商品已经不存在，无法返回。");
         missingError.statusCode = 404;
         throw missingError;
+      }
+      if (Number(record.version || 1) <= service.repository.products.deletedVersion(record.platform, record.platform_id)) {
+        throw appError("商品已删除并重建，无法撤销旧商品的操作。", 409, "PRODUCT_VERSION_CONFLICT");
       }
       record.version = Number(found.record.version || 1) + 1;
       payload.records[found.index] = record;

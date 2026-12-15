@@ -107,6 +107,7 @@ class ProviderService {
   constructor(options) {
     const settings = options || {};
     this.readConfig = settings.readConfig;
+    this.readApiPolicy = settings.readApiPolicy || (() => this.readConfig?.()?.api_policy || {});
     this.images = settings.images;
     this.imageTaskQueue = settings.imageTaskQueue;
     this.asyncImages = settings.asyncImages || new TubaAsyncImageService();
@@ -648,10 +649,11 @@ class ProviderService {
 
         const startedAt = Date.now();
         try {
-          const apiPolicy = typeof this.readConfig === "function" ? this.getConfig().api_policy || {} : {};
+          const apiPolicy = this.readApiPolicy();
           generatedSource = await this.asyncImages.generate({
             deferImageValidation: true,
             onResultReadLease(release) { resultReadLeases.push(release); },
+            readApiPolicy: this.readApiPolicy,
             pollIntervalMs: apiPolicy.provider_poll_ms,
             maxPollIntervalMs: apiPolicy.provider_poll_max_ms,
             submitRpm: apiPolicy.provider_submit_rpm,
@@ -713,7 +715,7 @@ class ProviderService {
           if (Number(error.statusCode) === 400 || Number(error.statusCode) === 422) {
             throw error;
           }
-          if (lastProviderTaskId || ["PROVIDER_SUBMISSION_UNKNOWN", "PROVIDER_TIMEOUT", "PROVIDER_TASK_ID_CONFLICT"].includes(error.code)
+          if (lastProviderTaskId || ["PROVIDER_SUBMISSION_UNKNOWN", "PROVIDER_SUBMISSION_NOT_SENT", "PROVIDER_TIMEOUT", "PROVIDER_TASK_ID_CONFLICT"].includes(error.code)
             || /^PROVIDER_HTTP_(?:408|5\d\d)$/.test(error.code || "")) {
             throw error;
           }

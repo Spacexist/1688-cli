@@ -948,7 +948,7 @@ export function registerChannelsFeatures(adminContext) {
       const imgPol = (s.imageConcurrencyData && s.imageConcurrencyData.policy) || {
         server_max_concurrency: q.server_max_concurrency || q.concurrency || 1000,
         per_account_max_concurrency: q.per_account_concurrency || 100,
-        submit_interval_ms: q.submit_interval_ms !== undefined ? q.submit_interval_ms : 0
+        submit_interval_ms: q.submit_interval_ms ?? 640
       };
       const tasks = (s.imageTasksData && Array.isArray(s.imageTasksData.tasks) && s.imageTasksData.tasks) || [];
       const stats = (s.imageTasksData && s.imageTasksData.summary_stats) || {
@@ -1017,7 +1017,7 @@ export function registerChannelsFeatures(adminContext) {
             </div>
             <div class="sx-field" style="margin-bottom:0;">
               <label>任务提交最小间隔 (ms)</label>
-              <input id="sxChImgConcInterval" class="sx-input sx-input-full mono" type="number" min="0" max="60000" value="${Number(imgPol.submit_interval_ms || 0)}" />
+              <input id="sxChImgConcInterval" class="sx-input sx-input-full mono" type="number" min="0" max="10000" value="${Number(imgPol.submit_interval_ms ?? 640)}" />
             </div>
           </div>
         </div>

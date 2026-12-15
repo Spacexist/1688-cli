@@ -20,7 +20,7 @@ class TenantImageCacheProxy {
     this.useXAccelRedirect = Boolean(settings.useXAccelRedirect);
     this.cpuPool = settings.cpuPool || null;
     this.assets = settings.assets || null;
-    this.resultDownloads = new ConcurrencyController({ getConcurrency: () => 4, getPerAccountConcurrency: () => 2 });
+    this.resultDownloads = new ConcurrencyController({ getConcurrency: () => 20, getPerAccountConcurrency: () => 10 });
     this.resultDownloadSequence = 0;
     this.closed = false;
     this.publicBasePrefix = "/api/v1/cache/image";

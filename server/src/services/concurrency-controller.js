@@ -29,7 +29,7 @@ class ConcurrencyController {
     this.activeCount = 0;
     this.activeCountByKey = new Map();
     this.taskSequence = 0;
-    this.nextStartAt = 0;
+    this.lastStartMs = null;
     this.startDelayTimer = null;
   }
 
@@ -138,11 +138,18 @@ class ConcurrencyController {
       cancelled += 1;
       this.notifyChange("cancelled", task);
     }
+    if (!this.pendingTasks.length && this.startDelayTimer) {
+      clearTimeout(this.startDelayTimer);
+      this.startDelayTimer = null;
+    }
     return cancelled;
   }
 
   /** Re-evaluate waiting tasks immediately after dynamic concurrency settings change. */
   triggerPump() {
+    // Recalculate from the most recent start if an admin changes the gap mid-wait.
+    if (this.startDelayTimer) clearTimeout(this.startDelayTimer);
+    this.startDelayTimer = null;
     this.pump();
   }
 
@@ -159,7 +166,8 @@ class ConcurrencyController {
         return;
       }
       const intervalMs = this.getStartIntervalMs();
-      const waitMs = intervalMs ? Math.max(0, this.nextStartAt - Date.now()) : 0;
+      const waitMs = intervalMs && this.lastStartMs !== null
+        ? Math.max(0, this.lastStartMs + intervalMs - Date.now()) : 0;
       if (waitMs > 0) {
         const controller = this;
         this.startDelayTimer = setTimeout(/** Resume queue draining after the configured start gap. */ function resumeDelayedStart() {
@@ -176,10 +184,8 @@ class ConcurrencyController {
       task.state = "running";
       task.started_at = new Date().toISOString();
       this.activeTasks.push(task);
+      this.lastStartMs = Date.now();
       this.notifyChange("started", task);
-      if (intervalMs) {
-        this.nextStartAt = Date.now() + intervalMs;
-      }
       this.startTask(task);
     }
   }

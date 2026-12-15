@@ -1,5 +1,6 @@
 const { requireTenantId } = require("../db/tenant-context");
-const { runInTransaction } = require("../db/sqlite");
+const { runInTransaction, migrateArchivedProductVersions } = require("../db/sqlite");
+const { appError } = require("../kernel/errors");
 const { ImageAssetRepository } = require("./image-asset.repository");
 const { assertImageMetadataOnly, serializeProductMetadata } = require("../storage/image-metadata");
 const ProductContract = require("../../../shared/product-contract");
@@ -53,6 +54,16 @@ class ProductRepository {
   constructor(options) {
     this.db = options.db;
     this.assets = new ImageAssetRepository(options);
+  }
+
+  migrateArchivedVersions(archiveDb) {
+    migrateArchivedProductVersions(this.db, archiveDb);
+  }
+
+  deletedVersion(platform, platformId, explicitTenantId) {
+    const row = this.db.prepare("SELECT last_version FROM deleted_product_versions WHERE tenant_id=? AND platform=? AND platform_id=?")
+      .get(requireTenantId(explicitTenantId), String(platform), String(platformId));
+    return row?.last_version || 0;
   }
 
   find(identity, explicitTenantId) {
@@ -203,11 +214,38 @@ class ProductRepository {
     const tenantId = requireTenantId(explicitTenantId);
     const platform = String(record.platform || "temu").toLowerCase();
     const platformId = String(record.platform_id || record.main_id || (sortOrder === undefined ? "" : sortOrder + 1));
-    const previous = this.db.prepare("SELECT payload_json, sort_order FROM products WHERE tenant_id = ? AND platform = ? AND platform_id = ?")
+    const previous = this.db.prepare("SELECT payload_json, version, sort_order FROM products WHERE tenant_id = ? AND platform = ? AND platform_id = ?")
       .get(tenantId, platform, platformId);
-    const payload = serializeProductMetadata(record);
     const order = sortOrder === undefined ? Number(previous?.sort_order || 0) : sortOrder;
-    if (previous && previous.payload_json === payload && Number(previous.sort_order) === order) return false;
+    // Keep unmodified legacy payloads intact, including records without an explicit version.
+    let payload = serializeProductMetadata(record);
+    if (previous?.payload_json === payload) {
+      if (Number(previous.sort_order) === order) return false;
+      this.db.prepare("UPDATE products SET sort_order=?,updated_at=? WHERE tenant_id=? AND platform=? AND platform_id=?")
+        .run(order, now, tenantId, platform, platformId);
+      return true;
+    }
+    // Imports and collection can bring an older version. Compare at the live version
+    // so a repeated snapshot is a no-op, but different content gets a new version.
+    const proposed = Number(record.version ?? 1);
+    if (!Number.isSafeInteger(proposed) || proposed < 0) {
+      throw appError("商品版本号无效。", 400, "PRODUCT_VERSION_INVALID");
+    }
+    const floor = previous ? previous.version : this.deletedVersion(platform, platformId, tenantId) + 1;
+    const version = Math.max(proposed, floor);
+    if (record.version !== version) {
+      record.version = version;
+      if (record.collected_json?.version === proposed) record.collected_json.version = version;
+      payload = serializeProductMetadata(record);
+    }
+    if (previous && record.version === previous.version) {
+      if (previous.payload_json !== payload) {
+        record.version++;
+        if (record.collected_json?.version === previous.version) record.collected_json.version = record.version;
+        payload = serializeProductMetadata(record);
+      } else if (Number(previous.sort_order) === order) return false;
+    }
+    if (!Number.isSafeInteger(record.version)) throw appError("商品版本号已达上限。", 409, "PRODUCT_VERSION_INVALID");
     this.db.prepare(
       "INSERT INTO products (tenant_id, platform, platform_id, product_id, temu_main_id, payload_json, version, sort_order, created_at, updated_at) "
       + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tenant_id, platform, platform_id) DO UPDATE SET "
@@ -222,6 +260,7 @@ class ProductRepository {
 
   /** Batch import uses a snapshot, but only changed or removed rows are written. */
   synchronize(records, explicitTenantId, now) {
+    if (!this.db.isTransaction) return runInTransaction(this.db, () => this.synchronize(records, explicitTenantId, now));
     const tenantId = requireTenantId(explicitTenantId), kept = new Set();
     records.forEach((record, index) => {
       if (!record || typeof record !== "object") return;

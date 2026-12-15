@@ -339,7 +339,8 @@ test("Pure-HTTP Studio 6-step CLI, dark /studio workbench, attributes KV conflic
   assert.equal(missing.error.code, "PRODUCT_NOT_FOUND");
   await runCli(["init", "--id", id, "--title", "新建商品"], cliEnv);
   const recreated = await runCli(["status", "--id", id], cliEnv);
-  assert.equal(recreated.data.product.version, 1);
+  // Reusing an external ID must not make any pre-deletion write valid again.
+  assert.ok(recreated.data.product.version > updated.data.product.version);
   assert.equal(recreated.data.studio_status, "pending");
   assert.deepEqual(recreated.data.revisions, []);
   assert.deepEqual(recreated.data.pipeline.media_lineage, {});

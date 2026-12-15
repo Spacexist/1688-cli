@@ -5,7 +5,7 @@ const { createCanvas, GlobalFonts, loadImage } = require("@napi-rs/canvas");
 const { appError } = require("../kernel/errors");
 const { requireTenantId } = require("../db/tenant-context");
 const { productDraftSchema } = require("../schemas/product-draft.schema");
-const { renderLayout } = require("./scene-layout");
+const { withSceneRenderer } = require("./scene-layout");
 const { inspectImage } = require("./image-content");
 
 const RING_FONT = ["Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Arial"]
@@ -21,6 +21,23 @@ function stripLocalQuery(url) {
 function cleanUrlList(list) {
   if (!Array.isArray(list)) return [];
   return list.map(stripLocalQuery).filter(url => /^(?:https?:\/\/|\/api\/v1\/cache\/image\/)/i.test(url));
+}
+
+// Compare identities within a single product. Keep the actual URL for reads:
+// a re-upload and an earlier result have separate lifetimes in transient storage.
+function mediaKey(url, tenantId = requireTenantId()) {
+  const value = stripLocalQuery(url);
+  const prefix = "/api/v1/cache/image/" + tenantId + "/ephemeral/";
+  if (!value.startsWith(prefix)) return value;
+  return prefix + value.slice(prefix.length).replace(/^input-([a-f0-9]{64})$/, "result-$1");
+}
+
+function skuLabel(row, i) {
+  const name = String(row.SubSku1 || "").replace(/^[^:：]+[:：]\s*/, "").trim() || "款式" + (i + 1);
+  const size = String(row.SubSku2 || "").replace(/^[^:：]+[:：]\s*/, "").trim()
+    || (row.sku_length ? row.sku_length + "cm" : "标准");
+  const number = String(i + 1).padStart(2, "0");
+  return { sku_id: row.sku_id, name, size, number };
 }
 
 function formatRingInches(text) {
@@ -151,21 +168,36 @@ function validateMedia(images, product) {
   return issues;
 }
 
-function selectSource(row, fallback, lineage) {
+function selectSource(row, fallback, lineage, key) {
   // SKU order can change between runs. Only an unambiguous single SKU can inherit the cover.
   const selected = stripLocalQuery(row.sku_image_url) || cleanUrlList(row.sku_image_urls)[0] || fallback;
   if (!selected) {
     throw appError("请为 SKU " + row.sku_id + " 绑定可套版的图片。", 409, "STUDIO_COMPOSE_SOURCE_MISSING", { sku_id: row.sku_id });
   }
-  const prior = lineage[selected];
-  // A generated photo is already the selected image. Only unwrap our own template outputs.
-  // Old compositions stored the clean input in the version list instead of source_url.
-  const source = prior?.composed
-    ? stripLocalQuery(prior.source_url || prior.versions?.find(v => v.status === "source")?.url || prior.original_url)
-    : selected;
-  if (!source) throw appError("套版缺少干净母版，请重新选择成图。", 409, "IMAGE_SOURCE_MISSING");
-  const supplemental = cleanUrlList(row.sku_image_urls).filter(url => url !== selected && url !== source);
-  return { selected, source, supplemental };
+  // Unwrap only templates recorded on this product. Historical re-uploads may
+  // already contain multiple frames. An ordinary generated photo remains selected.
+  const seen = new Set();
+  let source = selected;
+  let prior;
+  for (;;) {
+    const identity = key(source);
+    if (!source || seen.has(identity)) {
+      throw appError("套版缺少干净母版，请重新选择成图。", 409, "IMAGE_SOURCE_MISSING");
+    }
+    seen.add(identity);
+    const record = lineage[identity]?.composed ? lineage[identity] : lineage[source];
+    if (!record?.composed) break;
+    prior = record;
+    source = stripLocalQuery(record.source_url || record.versions?.find(v => v.status === "source")?.url || record.original_url);
+  }
+  // Provenance may have been attached to either URL before the first composition.
+  const identity = key(source);
+  const input = identity.replace(/\/result-([a-f0-9]{64})$/, "/input-$1");
+  const traces = [lineage[source], lineage[identity], key(input) === identity && lineage[input], prior, lineage[selected]];
+  const original = traces.map(t => t?.original_url).find(url => url && key(url) !== identity) || source;
+  const reference = traces.find(t => t?.reference_url)?.reference_url || "";
+  const supplemental = cleanUrlList(row.sku_image_urls).filter(url => !seen.has(key(url)));
+  return { source, original, reference, supplemental };
 }
 
 function checkCompositionSize(inputs, gallery, details) {
@@ -199,9 +231,13 @@ async function composeProduct(platform, platformId, input = {}, requestId, valid
   const skus = product.sku?.length ? product.sku : [{ sku_id: "SKU-01", SubSku1: "款式:主推款", SubSku2: "尺寸:标准" }];
   const gallery = cleanUrlList(product.gallery_image_urls);
   const fallback = skus.length === 1 ? stripLocalQuery(product.main_image_url) || gallery[0] : "";
-  const inputs = skus.map(row => selectSource(row, fallback, lineage));
-  const bases = new Set(inputs.map(item => item.source));
-  const extras = urls => urls.filter(url => !bases.has(url) && !lineage[url]?.composed);
+  const key = url => mediaKey(url, tenantId);
+  const inputs = skus.map(row => selectSource(row, fallback, lineage, key));
+  const bases = new Set(inputs.map(item => key(item.source)));
+  const extras = urls => urls.filter(url => {
+    const identity = key(url);
+    return !bases.has(identity) && !lineage[identity]?.composed && !lineage[url]?.composed;
+  });
   const extraGallery = extras(gallery);
   const extraDetails = extras(cleanUrlList(product.detail_image_urls));
   checkCompositionSize(inputs, extraGallery, extraDetails);
@@ -210,31 +246,44 @@ async function composeProduct(platform, platformId, input = {}, requestId, valid
   const nextSkus = [];
   const outputs = {};
   const now = new Date().toISOString();
+  const ensureOpen = () => {
+    if (this.images.closed) throw appError("图片服务已关闭。", 503, "IMAGE_CPU_CLOSED");
+  };
   for (let i = 0; i < skus.length; i += 1) {
     const row = skus[i];
-    const { selected, source, supplemental } = inputs[i];
-    const photo = await normalizeSquarePhoto(readStudioImage(this.images, source));
-    const name = String(row.SubSku1 || "").replace(/^[^:：]+[:：]\s*/, "").trim() || "款式" + (i + 1);
-    const size = String(row.SubSku2 || "").replace(/^[^:：]+[:：]\s*/, "").trim()
-      || (row.sku_length ? row.sku_length + "cm" : "标准");
-    const number = String(i + 1).padStart(2, "0");
-    const rendered = {};
-    for (const kind of ["main", "sku", "detail"]) {
-      let png = await renderLayout({
-        kind, photo, title: series, name: name.slice(0, 8), number, size: size.slice(0, 10), frame
-      });
-      if (showRing && kind !== "detail") {
-        png = await overlayDimensionRing(png, ringSizeText || size, input.ring_options || {});
+    const { source, original, reference, supplemental } = inputs[i];
+    const { name, size, number } = skuLabel(row, i);
+    // Queue one SKU at a time. Pin the original version before enqueueing and
+    // recheck on admission. The final database write also enforces that version.
+    const buffers = await withSceneRenderer(async draw => {
+      ensureOpen();
+      this._assertVersion(this.products.getProduct(platform, platformId), product.version);
+      const photo = await normalizeSquarePhoto(readStudioImage(this.images, source));
+      const result = {};
+      for (const kind of ["main", "sku", "detail"]) {
+        const png = await draw({ kind, photo, title: series, name: name.slice(0, 8), number, size: size.slice(0, 10), frame });
+        result[kind] = showRing && kind !== "detail"
+          ? await overlayDimensionRing(png, ringSizeText || size, input.ring_options || {})
+          : png;
       }
+      return result;
+    });
+    const rendered = {};
+    for (const [kind, png] of Object.entries(buffers)) {
+      ensureOpen();
       const stored = await this.images.forTenant().put(png, {}, true);
       const url = stripLocalQuery(stored.image_url);
       rendered[kind] = url;
       outputs[url] = {
         source_url: source,
-        original_url: lineage[source]?.original_url || lineage[selected]?.original_url || source,
-        reference_url: lineage[source]?.reference_url || lineage[selected]?.reference_url || "",
+        original_url: original,
+        reference_url: reference,
         result_url: url,
         composed: true,
+        printed: {
+          sku_id: row.sku_id, name: name.slice(0, 8), number, size: size.slice(0, 10),
+          ...(showRing && !ringSizeText && kind !== "detail" && { ring_size: size })
+        },
         template_id: templateId,
         frame,
         versions: [
@@ -247,12 +296,13 @@ async function composeProduct(platform, platformId, input = {}, requestId, valid
     nextDetails.push(rendered.detail);
     nextSkus.push({
       ...row, sku_image_url: rendered.sku,
-      sku_image_urls: [rendered.sku, ...supplemental.filter(url => url !== rendered.sku)]
+      sku_image_urls: [rendered.sku, ...supplemental.filter(url => key(url) !== key(rendered.sku))]
     });
   }
   nextGallery.push(...extraGallery);
   nextDetails.push(...extraDetails);
 
+  ensureOpen();
   if (input.apply !== false) {
     const saved = await this.products.upsertCanvasProduct({
       platform,
@@ -305,4 +355,4 @@ async function composeProduct(platform, platformId, input = {}, requestId, valid
   };
 }
 
-module.exports = { composeProduct, validateMedia, stripLocalQuery, cleanUrlList, formatRingInches };
+module.exports = { composeProduct, validateMedia, stripLocalQuery, cleanUrlList, mediaKey, skuLabel, formatRingInches };

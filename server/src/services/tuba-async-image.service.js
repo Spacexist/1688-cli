@@ -4,7 +4,10 @@ const { retryAfterMs } = require("../../../shared/http-client");
 const { createHash } = require("node:crypto");
 
 const PROVIDER_TIMEOUT_MS = 600000;
-const POLL_INTERVAL_MS = 4000;
+const { DEFAULTS: API_DEFAULTS } = require("../../../shared/api-policy");
+const PRE_TLS_BACKOFF_MS = [500, 1500];
+const PRE_TLS_MESSAGE = "Client network socket disconnected before secure TLS connection was established";
+const MAX_ASYNC_REQUESTS_PER_ORIGIN = 16;
 const MAX_BASE64_IMAGE_CHARS = 24 * 1024 * 1024;
 const ALLOWED_PROTOCOL_MODES = new Set(["auto", "openai_sync", "tuba_async", "newapi_async"]);
 const COMPLETED_STATUSES = new Set(["completed", "succeeded", "success", "done", "finished"]);
@@ -162,7 +165,26 @@ function summarizeImageSubmitBody(body) {
   };
 }
 
-/** Submit exactly once and poll one Tuba image task; queue ownership belongs to the caller. */
+// Only Node's specific TLS failure proves a new HTTPS connection failed before any HTTP bytes.
+// Generic resets (including stale pooled sockets), aborts and response-body errors remain ambiguous.
+function resetBeforeTls(error) {
+  let cause = error;
+  for (let depth = 0; depth < 4 && cause instanceof Error; depth++, cause = cause.cause) {
+    if (cause.response || cause.status || cause.statusCode || cause.http_status || cause.headersSent ||
+        cause.bodySent || cause.bytesWritten || cause.socket?.bytesWritten || cause.provider_task_id) return false;
+    if (cause.code === "ECONNRESET") {
+      return cause.name === "Error" && cause.message === PRE_TLS_MESSAGE && !cause.cause;
+    }
+    if (cause.code || !["TypeError", "Error"].includes(cause.name) || cause.message !== "fetch failed") return false;
+  }
+  return false;
+}
+
+function notSent(message, cause) {
+  return Object.assign(imageError(message, "PROVIDER_SUBMISSION_NOT_SENT"), { submissionNotSent: true, http_status: 0, cause });
+}
+
+/** Submit at most one paid request and poll its task. The caller owns the generation queue. */
 class TubaAsyncImageService {
   /** Inject transport and time only for offline tests; production uses the fixed protocol limits. */
   constructor(options) {
@@ -172,6 +194,7 @@ class TubaAsyncImageService {
     this.wait = settings.wait || waitForImageTick;
     this.requestBudgets = new Map();
     this.cooldowns = new Map();
+    this.origins = new Map();
     this.maxResponseReads = Math.max(1, Math.min(8, Number(settings.maxResponseReads || 2)));
     this.responseReads = 0;
     this.responseReadBytes = 0;
@@ -245,19 +268,71 @@ class TubaAsyncImageService {
     return new URL(url).origin + ":" + createHash("sha256").update(String(options.apiKey || "")).digest("hex") + ":" + init.method;
   }
 
+  // Bound short async HTTP exchanges, not the number of queued/running image jobs.
+  // Consuming each body before releasing its slot lets Node's shared fetch pool reuse the connection.
+  async acquireOrigin(url, init, options, deadline) {
+    if (init.method === "POST" && !["tuba_async", "newapi_async"].includes(options.protocolMode)) return () => {};
+    const origin = new URL(url).origin;
+    let pool = this.origins.get(origin);
+    if (!pool) {
+      pool = { active: 0, waiting: new Set() };
+      this.origins.set(origin, pool);
+    }
+    if (pool.active >= MAX_ASYNC_REQUESTS_PER_ORIGIN) {
+      await new Promise((resolve, reject) => {
+        const finish = error => {
+          pool.waiting.delete(grant);
+          clearTimeout(timer);
+          options.signal?.removeEventListener("abort", abort);
+          if (error) reject(error);
+          else resolve();
+        };
+        const grant = () => finish();
+        const abort = () => finish(imageError("图片任务已取消。", "IMAGE_TASK_CANCELLED", 409));
+        const timer = setTimeout(() => finish(init.method === "POST"
+          ? notSent("等待连接超时，生图请求未发送。")
+          : imageError("生图查询等待连接超时。", "PROVIDER_TIMEOUT", 504)), Math.max(1, deadline - this.now()));
+        pool.waiting.add(grant);
+        options.signal?.addEventListener("abort", abort, { once: true });
+      });
+    } else pool.active++;
+    return () => {
+      const next = pool.waiting.values().next().value;
+      if (next) next();
+      else if (--pool.active === 0) this.origins.delete(origin);
+    };
+  }
+
   async reserveRequest(url, init, options, remainingMs) {
     const key = this.rateKey(url, init, options), deadline = this.now() + remainingMs;
-    const limit = Number(init.method === "POST" ? options.submitRpm : options.statusRpm) || 0;
     for (;;) {
       assertImageActive(options);
+      const release = await this.acquireOrigin(url, init, options, deadline);
+      // The policy can change while waiting for a socket or a per-key allowance.
+      let policy;
+      try { policy = options.readApiPolicy?.(); }
+      catch (error) {
+        release();
+        if (init.method === "POST") throw notSent("读取上游请求策略失败，生图请求未发送。", error);
+        throw error;
+      }
+      const limit = Number(init.method === "POST"
+        ? policy?.provider_submit_rpm ?? options.submitRpm
+        : policy?.provider_status_rpm ?? options.statusRpm) || 0;
       const now = this.now(), recent = (this.requestBudgets.get(key) || []).filter(time => time > now - 60000);
+      if (now >= deadline) {
+        release();
+        if (init.method === "POST") throw notSent("提交期限已过，生图请求未发送。");
+        throw imageError("生图查询已超过等待期限。", "PROVIDER_TIMEOUT", 504);
+      }
       const wait = Math.max(0, (this.cooldowns.get(key) || 0) - now, limit > 0 && recent.length >= limit ? recent[0] + 60001 - now : 0);
       if (!wait) {
         if (limit > 0) { recent.push(now); this.requestBudgets.set(key, recent); }
-        return key;
+        return { key, release };
       }
+      release();
       if (now + wait >= deadline) throw Object.assign(imageError("上游请求额度仍在等待，请稍后核对任务。", "PROVIDER_RATE_WAIT_TIMEOUT", 504), { submissionNotSent: init.method === "POST" });
-      await this.wait(wait, options.signal);
+      await this.wait(options.readApiPolicy ? Math.min(wait, 1000) : wait, options.signal);
     }
   }
 
@@ -278,13 +353,21 @@ class TubaAsyncImageService {
   async request(url, init, options, remainingMs) {
     assertImageActive(options);
     const queuedAt = this.now();
-    const rateKey = await this.reserveRequest(url, init, options, remainingMs);
+    const { key: rateKey, release } = await this.reserveRequest(url, init, options, remainingMs);
     remainingMs -= this.now() - queuedAt;
-    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.min(init.method === "POST" ? PROVIDER_TIMEOUT_MS : 15000, remainingMs)));
+    if (remainingMs <= 0) {
+      release();
+      if (init.method === "POST") throw notSent("提交期限已过，生图请求未发送。");
+      throw imageError("生图查询已超过等待期限。", "PROVIDER_TIMEOUT", 504);
+    }
+    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.min(init.method === "POST" ? PROVIDER_TIMEOUT_MS : 15000, Math.floor(remainingMs))));
     const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
-    let response, releaseRead;
+    let response, releaseRead, fetching = false;
     try {
+      assertImageActive(options);
+      fetching = true;
       response = await this.fetch(url, Object.assign({}, init, { signal: signal, redirect: "error" }));
+      fetching = false;
       releaseRead = await this.acquireResponseRead(response, signal);
       const text = await this.readResponseText(response);
       assertImageActive(options);
@@ -306,12 +389,21 @@ class TubaAsyncImageService {
       return { ok: response.ok, status: response.status, payload: payload, retryAfterMs: retryMs };
     } catch (error) {
       assertImageActive(options);
+      if (fetching && !signal.aborted && init.method === "POST" && new URL(url).protocol === "https:" && resetBeforeTls(error)) {
+        const failure = notSent("TLS 连接建立前中断，生图请求未发送。", error);
+        failure.preTlsReset = true;
+        throw failure;
+      }
       throw Object.assign(imageError("生图服务网络请求失败或超时。", "PROVIDER_NETWORK_ERROR"), {
         cause: error, failure_url: url, http_status: response && response.status || 0
       });
     } finally {
       releaseRead?.();
-      if (response?.body && !response.body.locked && (!response.bodyUsed || signal.aborted)) await response.body.cancel().catch(() => {});
+      try {
+        if (response?.body && !response.body.locked && (!response.bodyUsed || signal.aborted)) await response.body.cancel().catch(() => {});
+      } finally {
+        release();
+      }
     }
   }
 
@@ -421,14 +513,34 @@ class TubaAsyncImageService {
     await this.publish(settings, state);
     try {
       let submitted;
-      try {
-        submitted = await this.request(endpoint.toString(), { method: "POST", headers: headers, body: body }, settings, deadline - this.now());
-      } catch (error) {
-        if (error.code === "IMAGE_TASK_CANCELLED") {
-          throw error;
+      const init = { method: "POST", headers, body };
+      for (;;) {
+        assertImageActive(settings);
+        try {
+          submitted = await this.request(endpoint.toString(), init, settings, deadline - this.now());
+          break;
+        } catch (error) {
+          if (error.code === "IMAGE_TASK_CANCELLED") throw error;
+          if (error.submissionNotSent && error.preTlsReset) {
+            const base = PRE_TLS_BACKOFF_MS[failureContext.attempt - 1];
+            if (!base) throw error;
+            const backoff = base + Math.floor(Math.random() * base / 2);
+            if (this.now() + backoff >= deadline) throw error;
+            reportImageFailure(failureOptions, error, failureContext);
+            await this.wait(backoff, settings.signal);
+            assertImageActive(settings);
+            if (this.now() >= deadline) throw error;
+            failureContext.attempt++;
+            continue;
+          }
+          if (error.submissionNotSent) {
+            if (failureContext.attempt > 1 && error.code === "PROVIDER_RATE_WAIT_TIMEOUT") {
+              throw notSent("连接恢复前上游请求额度已用尽，生图请求未发送。", error);
+            }
+            throw error;
+          }
+          throw Object.assign(imageError("生图提交结果不确定，未自动重发；请核查任务记录后手动重试。", "PROVIDER_SUBMISSION_UNKNOWN"), { cause: error, http_status: error.http_status });
         }
-        if (error.submissionNotSent) throw error;
-        throw Object.assign(imageError("生图提交结果不确定，未自动重发；请核查任务记录后手动重试。", "PROVIDER_SUBMISSION_UNKNOWN"), { cause: error, http_status: error.http_status });
       }
       if (settings.writeLog) {
         const submittedTask = taskPayload(submitted.payload);
@@ -485,11 +597,14 @@ class TubaAsyncImageService {
       Object.assign(failureContext, { stage: "provider_poll", method: "GET", attempt: 0, url: pollUrls[activePollIdx], http_status: 0 });
       const submittedAt = this.now();
       let unknownCount = 0;
-      const pollInterval = Number(settings.pollIntervalMs) || POLL_INTERVAL_MS;
-      const maxInterval = Math.max(pollInterval, Number(settings.maxPollIntervalMs) || 30000);
-      let nextDelay = pollInterval;
+      let backoff = 0, retryAfter = 0;
       while (this.now() < deadline) {
         assertImageActive(settings);
+        const policy = settings.readApiPolicy?.();
+        const pollInterval = Number(policy?.provider_poll_ms ?? settings.pollIntervalMs) || API_DEFAULTS.provider_poll_ms;
+        const maxInterval = Number(policy?.provider_poll_max_ms ?? settings.maxPollIntervalMs) || API_DEFAULTS.provider_poll_max_ms;
+        const nextDelay = Math.max(pollInterval, Math.min(backoff, maxInterval), retryAfter);
+        retryAfter = 0;
         await this.wait(Math.min(nextDelay, deadline - this.now()), settings.signal);
         assertImageActive(settings);
         if (this.now() >= deadline) {
@@ -519,7 +634,7 @@ class TubaAsyncImageService {
           }
           reportImageFailure(failureOptions, error, failureContext);
           unknownCount = 0;
-          nextDelay = Math.min(maxInterval, Math.max(pollInterval, nextDelay * 2));
+          backoff = nextDelay * 2;
           continue;
         }
         if (this.now() >= deadline) {
@@ -532,7 +647,8 @@ class TubaAsyncImageService {
             pollLocked = true;
           }
           if (result.status === 429 || result.status >= 500 || (result.status === 404 && this.now() - submittedAt < 30000)) {
-            nextDelay = Math.max(Number(result.retryAfterMs) || 0, Math.min(maxInterval, nextDelay * 2));
+            retryAfter = Number(result.retryAfterMs) || 0;
+            backoff = nextDelay * 2;
             reportImageFailure(failureOptions, this.responseError(result, "生图查询暂时失败，将继续查询。"), failureContext);
             continue;
           }
@@ -540,7 +656,7 @@ class TubaAsyncImageService {
         }
         pollLocked = true;
         const current = taskPayload(result.payload);
-        nextDelay = pollInterval;
+        backoff = 0;
         const currentId = String(current.task_id || current.id || current.request_id || "").trim();
         if (currentId && currentId !== id) {
           throw imageError("生图查询返回了不匹配的任务 ID。", "PROVIDER_TASK_ID_CONFLICT");
@@ -586,7 +702,7 @@ class TubaAsyncImageService {
     } catch (error) {
       if (error.code !== "IMAGE_TASK_CANCELLED") { reportImageFailure(failureOptions, error, failureContext); }
       error.provider_task_id = String(state.provider_task_id || "");
-      error.provider_status = String(state.provider_status || "");
+      error.provider_status = error.submissionNotSent ? "failed" : String(state.provider_status || "");
       state.provider_status = error.code === "IMAGE_TASK_CANCELLED" ? "cancelled"
         : error.code === "PROVIDER_SUBMISSION_UNKNOWN" ? "submission_unknown" : "failed";
       state.provider_error_code = String(error.code || "PROVIDER_ERROR");

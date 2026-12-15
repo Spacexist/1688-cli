@@ -102,6 +102,7 @@ function createApp(appOptions) {
   const authService = new authServiceModule.AuthService({
     db,
     jwtSecret: config.security.jwtSecret,
+    apiPolicyDefaults: config.api_policy,
     encryptionMasterKey: config.security.encryptionMasterKey,
     permanentProductsStore,
     securityGuard
@@ -170,6 +171,8 @@ function createApp(appOptions) {
   });
   const providers = new providerServiceModule.ProviderService({
     readConfig: readLiveConfig,
+    // A poll needs only the saved policy, not file I/O or credential decryption.
+    readApiPolicy: () => authService.getApiPolicy(),
     images,
     imageTaskQueue,
     channelService,

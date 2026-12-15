@@ -19,7 +19,7 @@ class AuthService {
     this.revocationListeners = new Set();
     const services = {};
     this.billing = services.billing = new BillingService(this, services);
-    this.settings = services.settings = new SettingsService(this, services);
+    this.settings = services.settings = new SettingsService(this, services, settings.apiPolicyDefaults);
     this.audit = services.audit = new AuditService(this, services);
     this.policy = services.policy = new PolicyService(this, services);
     this.session = services.session = new SessionService(this, services);

@@ -1,6 +1,7 @@
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const { drawCoverComposite, drawSkuComposite, getSkuLayout, SKU_FONTS } = require("../../../shared/cover-composite.mjs");
 const { inspectImage } = require("./image-content");
+const { withCanvasRenderer } = require("./canvas-render-queue");
 
 function fail(message, code = "COVER_OPTIONS_INVALID", statusCode = 400) {
   throw Object.assign(new Error(message), { code, statusCode });
@@ -49,10 +50,13 @@ function validateCoverOptions(template, options = {}) {
   }
 }
 
-async function decodeAsset(buffer, label) {
+function validateAsset(buffer, label) {
   // loadImage can also read paths and URLs. Only accept already-authorized, validated raster bytes.
   if (!Buffer.isBuffer(buffer)) fail("套版缺少" + label + "文件。", "COVER_ASSET_MISSING");
   inspectImage(buffer);
+}
+
+async function decodeAsset(buffer, label) {
   try {
     return await loadImage(buffer);
   } catch {
@@ -62,19 +66,24 @@ async function decodeAsset(buffer, label) {
 
 async function renderComposite({ template, product, blank, mark, options = {} }) {
   validateCoverOptions(template, options);
-  const [photo, background, logo] = await Promise.all([
-    decodeAsset(product, "商品原图"),
-    decodeAsset(blank, "模板底图"),
-    template.photoLayout?.mark ? decodeAsset(mark, "模板标记") : null
-  ]);
-  try {
-    if (template.kind === "sku") {
-      return await drawSkuComposite(createCanvas, template, background, photo, options).encode("png");
+  validateAsset(product, "商品原图");
+  validateAsset(blank, "模板底图");
+  const needsMark = Boolean(template.photoLayout?.mark);
+  if (needsMark) validateAsset(mark, "模板标记");
+
+  return withCanvasRenderer(async () => {
+    const photo = await decodeAsset(product, "商品原图");
+    const background = await decodeAsset(blank, "模板底图");
+    const logo = needsMark ? await decodeAsset(mark, "模板标记") : null;
+    try {
+      if (template.kind === "sku") {
+        return await drawSkuComposite(createCanvas, template, background, photo, options).encode("png");
+      }
+      return await drawCoverComposite(createCanvas, template, background, photo, logo, options).encode("jpeg", 94);
+    } catch {
+      fail("套版合成失败，请核对模板及图片尺寸。", "COVER_RENDER_FAILED", 500);
     }
-    return await drawCoverComposite(createCanvas, template, background, photo, logo, options).encode("jpeg", 94);
-  } catch {
-    fail("套版合成失败，请核对模板及图片尺寸。", "COVER_RENDER_FAILED", 500);
-  }
+  });
 }
 
 module.exports = { renderComposite, validateCoverOptions };

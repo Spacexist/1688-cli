@@ -16,16 +16,17 @@ function maskSecretValue(raw) {
 
 /** Own clean system settings rules (registration, announcement, security, API policy, endpoints, image queue). */
 class SettingsService {
-  constructor(context, services) {
+  constructor(context, services, apiPolicyDefaults) {
+    this.apiPolicyDefaults = apiPolicyDefaults;
     this.db = context.db;
     this.encryptionMasterKey = context.encryptionMasterKey;
     this.securityGuard = context.securityGuard;
     this.services = services;
   }
 
-  getApiPolicy() {
+  getApiPolicy(defaults = this.apiPolicyDefaults) {
     const row = this.db.prepare("SELECT value_json FROM system_settings WHERE key = 'api_policy'").get();
-    return ApiPolicy.normalize(row ? parseJsonObject(row.value_json, {}) : {});
+    return ApiPolicy.normalize(row ? parseJsonObject(row.value_json, {}) : {}, defaults);
   }
 
   updateApiPolicy(patch, adminUserId, ip) {
@@ -272,6 +273,7 @@ class SettingsService {
     }
     const queuePolicy = this.getImageQueueSettings();
     cfg.image_queue = Object.assign({}, cfg.image_queue || {}, queuePolicy);
+    cfg.api_policy = this.getApiPolicy(cfg.api_policy);
     return cfg;
   }
 

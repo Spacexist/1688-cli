@@ -78,7 +78,7 @@ export function registerCommerceFeatures(adminContext) {
     const payload = {
       per_account_max_concurrency: Number(document.getElementById(prefix + "PerAccount")?.value || 100),
       server_max_concurrency: Number(document.getElementById(prefix + "Server")?.value || 1000),
-      submit_interval_ms: Number(document.getElementById(prefix + "Interval")?.value || 0)
+      submit_interval_ms: Number(document.getElementById(prefix + "Interval")?.value || 640)
     };
     const updated = await adminApi("/image-concurrency", { method: "PUT", body: JSON.stringify(payload) });
     s.imageConcurrencyData = updated || { policy: payload };
@@ -197,7 +197,7 @@ export function registerCommerceFeatures(adminContext) {
     const imgPolicy = (s.imageConcurrencyData && s.imageConcurrencyData.policy) || {
       per_account_max_concurrency: 100,
       server_max_concurrency: 1000,
-      submit_interval_ms: 0
+      submit_interval_ms: 640
     };
     const imgQueue = s.queueSnapshot || s.imageConcurrencyData?.live || s.imageConcurrencyData?.queue || {};
     body.innerHTML = `
@@ -221,9 +221,9 @@ export function registerCommerceFeatures(adminContext) {
             <small>全服务器所有账号合计可同时发往上游生图节点的最大槽位数</small>
           </div>
           <div class="sx-field" style="margin-bottom:0;">
-            <label>任务启动最小间隔 (ms) <span class="mono" style="color:var(--muted);">(0 ~ 60000，默认 0)</span></label>
-            <input id="sxImgConcInterval" type="number" min="0" max="60000" step="10" class="sx-input sx-input-full mono" value="${Number(imgPolicy.submit_interval_ms || 0)}" />
-            <small>0 表示不人为限速；上游频控紧张时可适当调大平滑发包</small>
+            <label>任务启动最小间隔 (ms) <span class="mono" style="color:var(--muted);">(0 ~ 10000，默认 640)</span></label>
+            <input id="sxImgConcInterval" type="number" min="0" max="10000" step="10" class="sx-input sx-input-full mono" value="${Number(imgPolicy.submit_interval_ms ?? 640)}" />
+            <small>任务按此间隔启动，已启动的任务继续并行。填 0 可关闭间隔。</small>
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;margin-top:12px;">

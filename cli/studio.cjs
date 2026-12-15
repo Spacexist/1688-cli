@@ -5,11 +5,15 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
+const timers = require("node:timers/promises");
+const { retryAfterMs } = require("../shared/http-client");
 
 const {
   invalid, objectValue, numberOption, parseJson, parseSkuCsv, normalizeSku, rename, listingFields, applyVersion
 } = require("./studio-input.cjs");
 
+const UPLOAD_PATH = "/api/v1/cache/assets";
+const REQUEST_TIMEOUT_MS = 180000;
 const MIME_BY_EXT = new Map([
   [".jpg", "image/jpeg"],
   [".jpeg", "image/jpeg"],
@@ -92,7 +96,7 @@ function createHttpClient(conn) {
       headers["Content-Type"] = "application/json";
       payload = JSON.stringify(body);
     }
-    const timeoutMs = Number(extra.timeoutMs || 180000);
+    const timeoutMs = Number(extra.timeoutMs || REQUEST_TIMEOUT_MS);
     const res = await fetch(new URL(route, conn.origin), {
       method,
       headers,
@@ -102,13 +106,39 @@ function createHttpClient(conn) {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) {
-      throw cliError(
+      const error = cliError(
         json?.error?.code || ("HTTP_" + res.status),
         json?.error?.message || `服务器返回 HTTP ${res.status}`,
         json?.error?.details
       );
+      if (route === UPLOAD_PATH && method === "POST" && res.status === 429
+        && json?.ok === false && json.data == null && error.code === "IMAGE_CPU_BUSY") {
+        error.busyDelayMs = retryAfterMs(res, json);
+      }
+      throw error;
     }
     return json.data;
+  }
+
+  // Only a rejected image inspection is known to precede storage. Never replay a business action.
+  async function uploadBytes(bytes, headers) {
+    const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+    let budget = 30000;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await request("POST", UPLOAD_PATH, bytes, {
+          binary: true, headers, timeoutMs: Math.max(1, deadline - Date.now())
+        });
+      } catch (error) {
+        if (attempt >= 6 || error.busyDelayMs === undefined) throw error;
+        const base = Math.min(4000, 350 * 2 ** attempt);
+        const wait = Math.ceil(Math.max(base, error.busyDelayMs) + Math.random() * base);
+        if (wait > budget || Date.now() + wait >= deadline) throw error;
+        budget -= wait;
+        await timers.setTimeout(wait);
+        if (Date.now() >= deadline) throw error;
+      }
+    }
   }
 
   async function uploadImage(filePath) {
@@ -133,13 +163,10 @@ function createHttpClient(conn) {
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     if (uploadedBySha.has(sha256)) return uploadedBySha.get(sha256);
 
-    const data = await request("POST", "/api/v1/cache/assets", bytes, {
-      binary: true,
-      headers: {
-        "Content-Type": mime,
-        "X-Image-Bytes": String(bytes.length),
-        "X-Image-Sha256": sha256
-      }
+    const data = await uploadBytes(bytes, {
+      "Content-Type": mime,
+      "X-Image-Bytes": String(bytes.length),
+      "X-Image-Sha256": sha256
     });
     const out = { image_url: data.image_url, sha256, asset_id: data.asset_id, file: resolved };
     uploadedBySha.set(sha256, out);

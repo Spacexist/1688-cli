@@ -1,6 +1,17 @@
 "use strict";
 const { createCanvas, GlobalFonts, loadImage } = require("@napi-rs/canvas");
 const { inspectImage } = require("./image-content");
+const { withCanvasRenderer } = require("./canvas-render-queue");
+
+// A Studio set also crops its source and may overlay a dimension ring. Pass the
+// draw function directly so these steps can share one slot without queuing twice.
+function withSceneRenderer(task) {
+  return withCanvasRenderer(() => task(drawLayout));
+}
+
+function renderLayout(input) {
+  return withSceneRenderer(draw => draw(input));
+}
 
 const ink = "#153D35";
 const ivory = "#FAF8F1";
@@ -96,7 +107,7 @@ const layouts = {
   detail: { width: 1200, height: 1500, top: 120, side: 1110, draw: detail }
 };
 
-async function renderLayout({ kind, photo, name, number, size, title, frame = 1 }) {
+async function drawLayout({ kind, photo, name, number, size, title, frame = 1 }) {
   if (!Object.hasOwn(layouts, kind)) throw Error("请选择主图、规格图或详情图。");
   if (!serif && !caption) throw Error("请先安装中文字体。");
   if (!Buffer.isBuffer(photo)) throw Error("套版需要本地图片二进制。");
@@ -119,4 +130,4 @@ async function renderLayout({ kind, photo, name, number, size, title, frame = 1 
   return canvas.encode("png");
 }
 
-module.exports = { renderLayout };
+module.exports = { renderLayout, withSceneRenderer };

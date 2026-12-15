@@ -4,11 +4,12 @@ const { randomUUID } = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 const { appError } = require("../kernel/errors");
 const { requireTenantId } = require("../db/tenant-context");
-const { productDraftSchema, reviewNoteSchema } = require("../schemas/product-draft.schema");
+const { reviewNoteSchema } = require("../schemas/product-draft.schema");
 const { assertImageMetadataOnly } = require("../storage/image-metadata");
 const { StudioRepository, STUDIO_STEPS, defaultStages } = require("../repositories/studio.repository");
-const { composeProduct, validateMedia, stripLocalQuery } = require("./studio-media");
-const { normalizeAttributes, productFields, applyImageChanges, invalid } = require("./studio-input");
+const { refreshComposition } = require("./studio-composition-state");
+const { composeProduct, validateMedia, stripLocalQuery, mediaKey } = require("./studio-media");
+const { normalizeAttributes, productFields, applyImageChanges, invalid, stageKeys } = require("./studio-input");
 
 const MATERIAL_GRADES = ["F136", "G23", "316L", "S925", "925", "18K", "14K", "24K", "PT950"];
 const RISK_WORD_PATTERNS = [
@@ -236,6 +237,31 @@ function reworkSteps(items, submittedStep) {
   return steps;
 }
 
+function revisionTargets(rev, step, revisionId) {
+  if (revisionId !== undefined && rev.id !== revisionId) return null;
+  if (isProductNote(rev.items) && rev.id !== revisionId) return null;
+  const targets = rev.step === "all" ? reworkSteps(rev.items, step) : new Set([rev.step]);
+  return targets.has(step) ? targets : null;
+}
+
+function stageContent(product, step) {
+  const keys = step === "compose" ? ["sku", ...stageKeys.images, ...stageKeys.detail] : stageKeys[step];
+  const content = {};
+  for (const key of keys) {
+    const value = product[key];
+    if (key === "main_image_url") content[key] = mediaKey(value);
+    else if (key === "gallery_image_urls" || key === "detail_image_urls") {
+      content[key] = (value || []).map(url => mediaKey(url));
+    } else if (key === "sku") {
+      content.sku = (value || []).map(row => ({
+        ...row, sku_image_url: mediaKey(row.sku_image_url),
+        sku_image_urls: (row.sku_image_urls || []).map(url => mediaKey(url))
+      }));
+    } else content[key] = value;
+  }
+  return content;
+}
+
 function studioStatus(stages, openCount) {
   if (openCount || Object.values(stages).some(s => s.status === "changes_requested")) return "rework";
   return stages.upload.status === "approved" ? "approved" : "pending";
@@ -273,8 +299,10 @@ class StudioService {
     }
   }
 
-  _validation(product, open) {
+  _validation(product, open, pipeline, previous) {
     const issues = validateMedia(this.images, product);
+    const stale = refreshComposition(product, pipeline, previous);
+    if (stale) issues.push(stale);
     if (open.length) issues.push({
       severity: "error", scope: "upload", field: "open_revisions", code: "STUDIO_REWORK_PENDING",
       message: `仍有 ${open.length} 条退回意见待处理`
@@ -287,34 +315,35 @@ class StudioService {
     if (issues.length) throw appError(issues[0].message, 409, issues[0].code, { issues });
   }
 
-  _requireReady(product, tenantId) {
+  _requireReady(product, tenantId, previous) {
+    const pipeline = this.repository.getPipeline(product.platform, product.platform_id, tenantId);
     const open = this.repository.listOpenRevisions(product.platform, product.platform_id, tenantId);
-    const validation = this._validation(product, open);
+    const validation = this._validation(product, open, pipeline, previous);
     if (!validation.ready_for_upload) {
       throw appError("商品存在未通过的阻断校验项，请修正后再定稿。", 409, "STUDIO_UPLOAD_BLOCKED", { validation });
     }
   }
 
   _revisionGuard(platform, platformId, step, input, tenantId) {
-    if (input.revision_id === undefined) return;
-    const rev = this.repository.getRevision(input.revision_id, tenantId);
-    if (!rev || rev.platform !== platform || rev.platform_id !== platformId) {
-      throw appError("找不到此商品的修订单。", 404, "STUDIO_REVISION_NOT_FOUND");
-    }
-    const whole = rev.step === "all" && isProductNote(rev.items);
-    const applies = rev.step === "all" ? reworkSteps(rev.items, step).has(step) : rev.step === step;
-    if (rev.status !== "open" || !applies) {
-      throw appError("修订单已处理或与步骤不匹配。", 409, "STUDIO_REVISION_CONFLICT");
-    }
-    if (!whole) return;
-    // Rendering may overlap a manual approval. Check again inside the product write transaction.
-    return (next, previous) => {
-      if (!previous || this.repository.getRevision(rev.id, tenantId)?.status !== "open") {
-        throw appError("修订单已处理或商品已变更，请重新核对。", 409, "STUDIO_REVISION_CONFLICT");
+    const checkExplicit = () => {
+      const rev = this.repository.getRevision(input.revision_id, tenantId);
+      if (!rev || rev.platform !== platform || rev.platform_id !== platformId) {
+        throw appError("找不到此商品的修订单。", 404, "STUDIO_REVISION_NOT_FOUND");
       }
-      const changed = Object.keys(productDraftSchema.shape).some(key =>
-        key !== "version" && !isDeepStrictEqual(next[key], previous[key]));
-      if (!changed) invalid("商品内容没有变化，笔记对应的修订单仍待处理。", "STUDIO_EMPTY_STAGE");
+      if (rev.status !== "open" || !revisionTargets(rev, step, input.revision_id)) {
+        throw appError("修订单已处理或与步骤不匹配。", 409, "STUDIO_REVISION_CONFLICT");
+      }
+    };
+    if (input.revision_id !== undefined) checkExplicit();
+    // Rendering can overlap feedback or approval. Recheck both explicit and
+    // automatically matched revisions inside the product write transaction.
+    return (next, previous) => {
+      if (input.revision_id !== undefined) checkExplicit();
+      else if (!this.repository.listOpenRevisions(platform, platformId, tenantId)
+        .some(rev => revisionTargets(rev, step))) return;
+      if (!previous || isDeepStrictEqual(stageContent(next, step), stageContent(previous, step))) {
+        invalid("本步骤内容没有变化，修订单仍待处理。", "STUDIO_EMPTY_STAGE");
+      }
     };
   }
 
@@ -323,11 +352,8 @@ class StudioService {
     if (!open.length) return;
     const { stages } = this.repository.getPipeline(platform, platformId, tenantId);
     for (const rev of open) {
-      if (input.revision_id && rev.id !== input.revision_id) continue;
-      const whole = rev.step === "all" && isProductNote(rev.items);
-      if (whole && input.revision_id !== rev.id) continue;
-      const targets = rev.step === "all" ? reworkSteps(rev.items, step) : new Set([rev.step]);
-      if (!targets.has(step)) continue;
+      const targets = revisionTargets(rev, step, input.revision_id);
+      if (!targets) continue;
       // A combined image + listing ticket stays open until all requested stages have new output.
       if ([...targets].every(key => stages[key].product_version > rev.base_version &&
           ["pending_review", "approved"].includes(stages[key].status))) {
@@ -570,7 +596,7 @@ class StudioService {
     const pipeline = inferPipelineFromProduct(product, saved);
     const revisions = this.repository.listRevisions({ platform, platform_id: platformId, limit: 25 }, tenantId);
     const openRevisions = this.repository.listOpenRevisions(platform, platformId, tenantId);
-    const validation = this._validation(product, openRevisions);
+    const validation = this._validation(product, openRevisions, pipeline);
     if (pipeline.stages.upload.product_version !== product.version || !validation.ready_for_upload) {
       this._invalidateUpload(pipeline);
     }
@@ -628,6 +654,7 @@ class StudioService {
     const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
     const now = new Date().toISOString();
     this._invalidateUpload(pipeline);
+    refreshComposition(saved.product, pipeline, existing);
     if (gallery.length) {
       pipeline.stages.images = { status: "pending_review", updated_at: now, product_version: saved.product.version, summary: `已导入 ${gallery.length} 张原图` };
       for (const url of gallery) {
@@ -663,22 +690,11 @@ class StudioService {
     const draft = { ...fields, platform, platform_id: platformId, version: input.version };
 
     const saved = await this.products.upsertCanvasProduct(draft, requestId, {
-      validateBeforeSave: finalizing ? product => this._requireReady(product, tenantId) : undefined
+      validateBeforeSave: finalizing ? (product, previous) => this._requireReady(product, tenantId, previous) : undefined
     });
     const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
-    const now = new Date().toISOString();
-
     this._invalidateUpload(pipeline);
-    // Mark compose stale if upstream visual/SKU dimensions changed after a previous compose.
-    const touchedUpstream = input.gallery_image_urls !== undefined || input.sku !== undefined || input.detail_image_urls !== undefined;
-    if (touchedUpstream && pipeline.stages.compose?.status === "approved") {
-      pipeline.stages.compose = {
-        ...pipeline.stages.compose,
-        status: "stale",
-        updated_at: now,
-        summary: "上游图片或规格已修改，建议 0 积分重套"
-      };
-    }
+    refreshComposition(saved.product, pipeline, existing);
     if (input.compose_options && typeof input.compose_options === "object") {
       pipeline.compose_options = { ...pipeline.compose_options, ...input.compose_options };
     }
@@ -764,20 +780,6 @@ class StudioService {
         const attrCount = (draft.attributes_json || existing.attributes_json || []).length;
         stageSummary ||= `已更新 Listing 与 ${attrCount} 条属性键值对`;
       }
-      // Keep candidate listing history inside pipeline.stages.listing.candidates (bounded to 5)
-      if (draft.listing_json || draft.product_name) {
-        const prevCands = Array.isArray(pipeline.stages.listing?.candidates) ? pipeline.stages.listing.candidates.slice(-4) : [];
-        prevCands.push({
-          label: `v${prevCands.length + 1}`,
-          title: draft.product_name || draft.listing_json?.title || existing.product_name || "",
-          bullet_points: draft.listing_json?.bullet_points || existing.listing_json?.bullet_points || [],
-          keywords: draft.listing_json?.keywords || existing.listing_json?.keywords || "",
-          description: draft.listing_json?.description || existing.listing_json?.description || "",
-          attributes_json: draft.attributes_json || existing.attributes_json || [],
-          created_at: now
-        });
-        pipeline.stages.listing = { ...pipeline.stages.listing, candidates: prevCands };
-      }
     }
 
     if (!Object.keys(draft).length) invalid("没有提交有效的步骤产物。", "STUDIO_EMPTY_STAGE");
@@ -786,6 +788,18 @@ class StudioService {
       ...draft, platform, platform_id: platformId, version: currentVersion
     }, requestId, { validateBeforeSave });
     const nextVersion = saved.product.version;
+    if (step === "listing" && (draft.listing_json || draft.product_name)) {
+      // Version numbers belong to persisted products, independent of the history window.
+      const listing = pipeline.stages.listing;
+      const history = Array.isArray(listing.candidates) ? listing.candidates.slice(-4) : [];
+      const { product_name, listing_json: content, attributes_json } = saved.product;
+      history.push({
+        label: `v${nextVersion}`, title: product_name, attributes_json,
+        bullet_points: content?.bullet_points || [], keywords: content?.keywords || "",
+        description: content?.description || "", created_at: now
+      });
+      listing.candidates = history;
+    }
     this._invalidateUpload(pipeline);
     pipeline.stages[step] = {
       ...pipeline.stages[step],
@@ -794,9 +808,7 @@ class StudioService {
       product_version: nextVersion,
       summary: stageSummary || "已生成待核对"
     };
-    if (["images", "sku", "detail"].includes(step) && pipeline.stages.compose?.status === "approved") {
-      pipeline.stages.compose = { ...pipeline.stages.compose, status: "stale", updated_at: now, summary: "上游已更新，建议重套" };
-    }
+    refreshComposition(saved.product, pipeline, existing);
     this.repository.savePipeline(platform, platformId, pipeline, tenantId);
 
     this._resolveStageRevisions(platform, platformId, step, input, tenantId);
@@ -904,6 +916,7 @@ class StudioService {
       actor_user_id: userId
     }, tenantId);
 
+    refreshComposition(product, pipeline);
     this.repository.savePipeline(platform, platformId, pipeline, tenantId);
 
     const nextStep = STUDIO_STEPS.find(s => pipeline.stages[s]?.status !== "approved") || null;

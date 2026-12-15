@@ -76,7 +76,8 @@ test("image queue starts 100 tasks for a tenant and lets another tenant pass its
   assert.equal(defaults.per_account_max_concurrency, 100);
   assert.equal(policy.per_account_max_concurrency, 100);
   assert.equal(policy.server_max_concurrency, 1000);
-  assert.equal(policy.submit_interval_ms, 0);
+  assert.equal(policy.submit_interval_ms, 640);
+  settings({ submit_interval_ms: 0 }); // Isolate slot capacity from start pacing.
 
   const tasks = gatedTasks(providers);
   try {
@@ -105,7 +106,7 @@ test("image queue starts 100 tasks for a tenant and lets another tenant pass its
 
 test("admin queue changes wake pending work immediately and keep the global ceiling", async t => {
   const { settings, queue, providers, restart } = await fixture(t);
-  settings({ per_account_max_concurrency: 2, server_max_concurrency: 4 });
+  settings({ per_account_max_concurrency: 2, server_max_concurrency: 4, submit_interval_ms: 0 });
   const tasks = gatedTasks(providers);
   try {
     tasks.submit(1, 4);
@@ -134,6 +135,7 @@ const legacySeed = { server_max_concurrency: 1000, per_account_max_concurrency: 
 test("startup upgrades the old automatic seed but preserves an admin's explicit choice of 10", async t => {
   const { settings, restart } = await fixture(t, legacySeed);
   assert.equal(settings().live.per_account_concurrency, 100);
+  assert.equal(settings().live.submit_interval_ms, 640);
   settings({ per_account_max_concurrency: 10 });
   const { policy, live } = (await restart()).settings();
   assert.equal(policy.per_account_max_concurrency, 10);
@@ -146,4 +148,44 @@ test("startup leaves custom legacy limits and submit intervals unchanged", async
   assert.equal(live.server_max_concurrency, 80);
   assert.equal(live.per_account_concurrency, 10);
   assert.equal(live.submit_interval_ms, 25);
+});
+
+test("the 100-slot default is migrated once and an explicit zero survives restart", async t => {
+  const { settings, restart } = await fixture(t, { ...legacySeed, per_account_max_concurrency: 100 });
+  assert.equal(settings().live.submit_interval_ms, 640);
+  settings({ submit_interval_ms: 0 });
+  assert.equal((await restart()).settings().live.submit_interval_ms, 0);
+});
+
+test("starts are paced without serializing completion and a live change replaces the pending timer", async t => {
+  const { ConcurrencyController } = require("../src/services/concurrency-controller");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  let gap = 640;
+  const controller = new ConcurrencyController({
+    getConcurrency: () => 100, getPerAccountConcurrency: () => 100, getStartIntervalMs: () => gap
+  });
+  const hold = Promise.withResolvers();
+  const jobs = Array.from({ length: 5 }, () => controller.run(() => hold.promise, { tenant_id: 1 }));
+  try {
+    assert.equal(controller.getSnapshot().active, 1);
+    t.mock.timers.tick(639);
+    assert.equal(controller.getSnapshot().active, 1);
+    t.mock.timers.tick(1);
+    assert.equal(controller.getSnapshot().active, 2);
+    gap = 1000;
+    controller.triggerPump();
+    t.mock.timers.tick(999);
+    assert.equal(controller.getSnapshot().active, 2);
+    t.mock.timers.tick(1);
+    assert.equal(controller.getSnapshot().active, 3);
+    gap = 0;
+    controller.triggerPump();
+    assert.equal(controller.getSnapshot().active, 5);
+    assert.equal(controller.getSnapshot().pending, 0);
+  } finally {
+    gap = 0;
+    controller.triggerPump();
+    hold.resolve();
+    await Promise.all(jobs);
+  }
 });
