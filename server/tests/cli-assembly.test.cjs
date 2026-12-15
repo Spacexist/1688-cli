@@ -66,6 +66,8 @@ test("free workflow: 9 selected scenes -> 3 main + 3 SKU + 3 details, replay aft
     ["S-1", "S-2", "S-3"].map(id => [id, "1.00", "尺寸:5cm", null]));
   const audit = await json(path.join(options.out, "制图清单.json"));
   assert.equal(audit.layouts.length, 9);
+  assert.equal(audit.tasks.length, 9);
+  assert.deepEqual(await plan({ ...options, source: options.out }), preview);
   for (const [i, row] of product.sku.entries()) {
     for (const [kind, url, number] of [["main", product.gallery[i], 1], ["sku", row.sku_image, 3], ["detail", product.details[i], 2]]) {
       const image = inspectImage(await fs.readFile(path.join(options.out, url)));
@@ -81,6 +83,15 @@ test("free workflow: 9 selected scenes -> 3 main + 3 SKU + 3 details, replay aft
   await assert.rejects(finish(options), { code: "PRODUCT_VERSION_CONFLICT" });
   recipe.styles[0].price = "1.00";
   await save();
+  const manifestFile = path.join(options.out, "制图清单.json");
+  const { tasks, ...legacy } = audit;
+  const oldBytes = JSON.stringify(legacy, null, 2) + "\n";
+  await fs.writeFile(manifestFile, oldBytes);
+  assert.equal((await finish(options)).export_reused, true);
+  assert.equal(await fs.readFile(manifestFile, "utf8"), oldBytes);
+  await fs.writeFile(manifestFile, JSON.stringify({ ...legacy, tasks: tasks.slice(1) }, null, 2) + "\n");
+  await assert.rejects(finish(options), /已有文件.*制图清单/);
+  await fs.writeFile(manifestFile, oldBytes);
   const previewFile = path.join(options.out, "商品预览.html");
   await fs.writeFile(previewFile, "手动保留的文件");
   await assert.rejects(finish(options), /已有文件/);
@@ -95,6 +106,53 @@ test("free workflow: 9 selected scenes -> 3 main + 3 SKU + 3 details, replay aft
     assert.equal(db.prepare("SELECT count(*) n FROM credit_ledger WHERE delta < 0").get().n, 0);
     assert.equal(db.prepare("SELECT count(*) n FROM ali1688_publish_tasks").get().n, 0);
   } finally { db.close(); }
+});
+
+test("lab export -> offline finish -> plan and finish preserve each SKU and scene even for shared image bytes", async t => {
+  const { exportProduct } = require("../../scripts/image-lab/export.cjs");
+  const { options, manifest, recipe, save } = await fixture(t);
+  // Equal display names cannot identify a style. The task's original target survives row reordering.
+  recipe.styles[1].name = recipe.styles[0].name;
+  await save();
+  const bytes = new Map(await Promise.all(manifest.files.map(async row =>
+    [row.sha256, await fs.readFile(path.join(options.source, row.file))])));
+  const url = file => "/api/v1/cache/image/1/ephemeral/result-" + manifest.files.find(r => r.file === file).sha256;
+  const tasks = manifest.tasks.map(({ id, scene, file }) => {
+    const index = Number(id.split("-")[0]) - 1;
+    const { name, sku_id } = recipe.styles[index];
+    return { id, name, sku: index, sceneName: scene, request_body: { target: { kind: "sku", sku_id } },
+      job: { job_id: "job-" + id, candidates: [{ status: "succeeded", credits_cost: 1, image_url: url(file) }] } };
+  });
+  tasks[1].job.candidates[0].image_url = tasks[0].job.candidates[0].image_url;
+  const product = { version: 2, product_name: recipe.title, listing_json: {}, attributes_json: [],
+    gallery_image_urls: [url("1-1.png")], detail_image_urls: [url("1-2.png")],
+    sku: recipe.styles.map(({ sku_id, name, price }) => ({ sku_id, SubSku1: "款式:" + name, sku_price: price })).reverse() };
+  const source = path.join(options.source, "试验版");
+  await exportProduct({ assembled: true, product, tasks, layouts: [] }, source,
+    async route => new Response(bytes.get(route.slice(-64))));
+  const lab = await json(path.join(source, "制图清单.json"));
+  for (const [i, row] of lab.tasks.entries()) {
+    assert.equal(row.sku_id, tasks[i].request_body.target.sku_id);
+    assert.equal(row.sku, tasks[i].name);
+    assert.equal(row.scene, tasks[i].sceneName);
+    assert.equal(row.job_id, tasks[i].job.job_id);
+  }
+  const first = await finish({ ...options, source });
+  const next = { ...options, source: options.out, out: path.join(options.source, "二次套版") };
+  assert.equal((await plan(next)).digest, first.digest);
+  const replay = await finish(next);
+  assert.equal(replay.reused, true);
+  assert.equal(replay.credits, 0);
+  const audit = await json(path.join(next.out, "制图清单.json"));
+  assert.equal(audit.sources.length, 8);
+  assert.equal(audit.tasks.length, 9);
+  for (const row of audit.tasks) {
+    const expected = lab.tasks.find(t => t.id === row.id);
+    assert.equal(row.sku_id, expected.sku_id);
+    assert.equal(row.scene, expected.scene);
+    assert.equal(row.status, "succeeded");
+    assert.equal(audit.sources.find(s => s.file === row.file).sha256, lab.files.find(f => f.file === expected.file).sha256);
+  }
 });
 
 test("offline plan refuses missing, changed and out-of-directory images before opening the backend", async t => {

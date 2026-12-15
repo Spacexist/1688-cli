@@ -12,7 +12,7 @@
 
 ## 本机使用
 
-已有场景成图时，可用 [CLI 离线套版与商品组装](docs/cli-assembly.md) 生成主图、SKU 图、详情图和商品预览。运行 `node tools/starspace.cjs --help` 查看用法。
+运行 `node tools/starspace.cjs --help` 查看统一命令。Windows 在仓库根目录也可以运行 `.\starspace.cmd --help`。已有成图时用 [离线套版与商品组装](docs/cli-assembly.md) 的 `workflow plan` 核对方案，再用 `workflow finish` 回读商品并导出。需要生成新图时使用 [本机制图工作台](scripts/image-lab/README.md)。付费提交须明确指定 `workflow run --max-credits <本批积分上限>`，旧短命令仍可使用。
 
 - 直接打开 [StarSpace.html](design/StarSpace.html) 评审总览、三图审核及移动端。所有数据为演示，页面不会发品。
 - 使用 Node 24，版本范围见 [服务端依赖](server/package.json)。全新检出后运行 `npm ci --prefix server`，再按 [开发入口](AGENTS.md) 测试。

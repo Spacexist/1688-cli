@@ -61,6 +61,7 @@ async function prepare({ recipe, source, version = 0, preset = "jewelry-v1" }) {
   }
   const selected = new Map([...styles.keys()].map(id => [id, {}]));
   const sources = new Map();
+  const sourceTasks = [];
   for (const task of tasks.values()) {
     const id = task.sku_id ?? byName.get(task.sku);
     const kind = scenes.get(task.scene)?.kind;
@@ -74,6 +75,7 @@ async function prepare({ recipe, source, version = 0, preset = "jewelry-v1" }) {
     if (frames.size && frame === undefined) throw Error("缺少场景取景设置 " + task.id);
     await readSource(root, task.file, sha);
     sources.set(sha, task.file);
+    sourceTasks.push({ id: task.id, sku_id: id, sku: styles.get(id).name, scene: task.scene, sha256: sha });
     slots[kind] = { asset_id: sha, frame: frame ?? 1 };
   }
   const prepared = [...styles.values()].map(({sku_id, name, size, price}) => {
@@ -86,7 +88,7 @@ async function prepare({ recipe, source, version = 0, preset = "jewelry-v1" }) {
     series:input.series, cargo_number:input.cargo_number, title:input.title,
     description:input.description, keywords:input.keywords, styles:prepared
   });
-  return { root, body, sources, summary: {
+  return { root, body, sources, sourceTasks, summary: {
     digest: parameterDigest(body), platform_id: body.platform_id, template_id: preset, sources: sources.size,
     sku_ids: prepared.map(s => s.sku_id), outputs: prepared.length * 3, credits: 0
   }};

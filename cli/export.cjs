@@ -42,10 +42,11 @@ async function exportProduct({out, plan, receipt, product, request}) {
   const dest = exists ? await fs.realpath(dir) : await fs.mkdtemp(dir + ".tmp-");
   const files = [];
   // Existing exports are read-only. Accept them only if every byte matches.
-  async function write(file, bytes) {
+  async function write(file, bytes, legacy) {
     const name = path.join(dest, file);
     if (exists) {
-      if ((await fs.realpath(name)) !== name || hash(await fs.readFile(name)) !== hash(bytes)) {
+      const actual = (await fs.realpath(name)) === name && hash(await fs.readFile(name));
+      if (actual !== hash(bytes) && (legacy === undefined || actual !== hash(legacy))) {
         throw Error("已有文件与本次结果不一致，请指定新的导出目录 " + file);
       }
     } else {
@@ -53,7 +54,7 @@ async function exportProduct({out, plan, receipt, product, request}) {
       await fs.writeFile(name,bytes,{flag:"wx"});
     }
   }
-  const json = (file, data) => write(file, JSON.stringify(data,null,2)+"\n");
+  const json = data => JSON.stringify(data,null,2)+"\n";
   try {
     const { platform_id, version, product_name, cargo_number, attributes_json, price_currency, listing_json } = product;
     const { title, description, keywords, language, bullet_points } = listing_json;
@@ -93,9 +94,15 @@ async function exportProduct({out, plan, receipt, product, request}) {
       sources.push({file,sha256});
       files.push({file,sha256,width,height});
     }
-    await json("商品资料.json",material);
-    await json("制图清单.json",{platform_id,version,template_id:receipt.template_id,digest:receipt.digest,
-      credits:0, sources, layouts, files});
+    const originals = new Map(sources.map(s => [s.sha256, s.file]));
+    const tasks = plan.sourceTasks.map(({sha256, ...task}) => ({
+      ...task, file: originals.get(sha256), status: "succeeded"
+    }));
+    const manifest = {platform_id,version,template_id:receipt.template_id,digest:receipt.digest,
+      credits:0, sources, layouts, files};
+    await write("商品资料.json",json(material));
+    // Old exports lack the task mapping. Replay checks their exact bytes without modifying them.
+    await write("制图清单.json",json({...manifest, tasks}),json(manifest));
     await write("商品预览.html",preview(material,rows));
     if (!exists) await fs.rename(dest,dir);
     return {out:dir, export_reused:Boolean(exists)};
