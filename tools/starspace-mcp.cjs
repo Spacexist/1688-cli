@@ -136,22 +136,34 @@ function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARS
   };
 }
 
-async function main(env = process.env) {
-  const bridge = makeBridge(env);
+async function main(env = process.env, bridge = makeBridge(env)) {
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  for await (const line of input) {
-    if (!line.trim()) continue;
-    let msg;
+  async function handle(line, msg) {
     try {
-      msg = JSON.parse(line);
+      msg ??= JSON.parse(line);
       const response = await bridge(msg);
       if (response && msg.id !== undefined) process.stdout.write(JSON.stringify(response) + "\n");
     } catch {
-      if (msg && msg.id === undefined) continue;
+      if (msg && msg.id === undefined) return;
       process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg?.id ?? null,
         error: { code: msg ? -32000 : -32700, message: msg ? "工作台连接失败，请核查任务状态后再操作。" : "Invalid JSON" } }) + "\n");
     }
   }
+  const active = new Set();
+  for await (const line of input) {
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { await handle(line); continue; }
+    if (msg?.method === "tools/call" && ["overview","read","lookup"].includes(msg.params?.name)) {
+      const task = handle(line,msg).finally(()=>active.delete(task));
+      active.add(task);
+      if (active.size >= 4) await Promise.race(active);
+    } else {
+      await Promise.all(active);
+      await handle(line,msg);
+    }
+  }
+  await Promise.all(active);
 }
 if (require.main === module) main().catch(() => { console.error("请检查 STARSPACE_URL 和 STARSPACE_TOKEN。"); process.exitCode = 1; });
 module.exports = { main, makeBridge, templateSnapshot, localTools: [uploadTool, importTool, templatesTool] };

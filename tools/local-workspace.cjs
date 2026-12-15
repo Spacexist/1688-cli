@@ -99,9 +99,9 @@ async function run() {
     const call = bridge.makeBridge(env);
     const list = await call({jsonrpc:"2.0",id:1,method:"tools/list"});
     if (!list?.result?.tools?.some(t=>t.name==="canvas_save_product_draft")) throw Error("商品工具未启用。");
-    console.log("StarSpace OK | "+list.result.tools.length+" tools | "+url+"/overview");
+    console.log("StarSpace OK | 4 entry points | "+list.result.tools.length+" operations | "+url+"/overview");
     return;
   }
-  await bridge.main(env);
+  await bridge.main(env,require("./progressive.cjs").progressive(bridge.makeBridge(env)));
 }
 run().catch(err => { console.error(err.message); process.exit(1); });

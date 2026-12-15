@@ -14,7 +14,7 @@ const copy = name => {
 };
 const files = execFileSync("git",["ls-files","-z","--","server/src","shared","web","admin-web","docs","LICENSE",
   "server/package.json","server/package-lock.json","tools/starspace-mcp.cjs","tools/starspace-product.cjs",
-  "tools/local-workspace.cjs"],{encoding:"utf8"}).split("\0").filter(Boolean);
+  "tools/local-workspace.cjs","tools/progressive.cjs"],{encoding:"utf8"}).split("\0").filter(Boolean);
 for (const name of files) {
   if (/^web\/(canvas\.html|console\.html|src\/console\/|assets\/console-demo\/)/.test(name)) continue;
   if (name !== "web/config.json" && /(^|\/)(\.env.*|config\.json|cookies.*|.*\.(db|sqlite|pem|key|har))$/i.test(name)) throw Error("Unexpected local file: "+name);

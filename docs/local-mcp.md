@@ -1,5 +1,7 @@
 # StarSpace MCP 本机测试版
 
+Codex 只加载四个入口。`overview` 并行查总览，`read` 和 `write` 通过 action、args 直接调用。用 `lookup` 传 query 检索关键词或精确的操作名，按需查看单项参数。结果过长时用同一进程的 `lookup` 传 cursor 展开，最多暂存六条、五分钟。原始 HTTP 接口保留完整目录。
+
 适用于 Windows x64、Codex 桌面版和 Node.js 24.22.3 以上的 24.x 环境。安装器优先使用 Codex 自带的 Node。压缩包包含服务端依赖和 1688 辅助程序。
 
 解压后运行 Install.cmd。安装器会在当前 Windows 用户目录下安装，调用 Codex CLI 注册 starspace。已有同名其他服务时会停止。重复执行只检查已有安装，不覆盖程序或数据。
