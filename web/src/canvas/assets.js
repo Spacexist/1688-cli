@@ -1,6 +1,6 @@
 import { store } from "./store.js";
 import { apiBase } from "../shared-app/http.js";
-import { extractEphemeralSha, idbAssetOp } from "../shared-app/local-assets.js";
+import { extractEphemeralSha, idbAssetOp, productImageSlots } from "../shared-app/local-assets.js";
 
 const getTransfer = () => globalThis.FashionClipImageTransfer;
 const MAX_LOCAL_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -136,12 +136,31 @@ async function uploadBlobToServer(row) {
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.ok || !json.data?.image_url) {
-      throw new Error(json?.error?.message || "上传临时图片资产失败。");
+      throw new Error(json?.error?.message || "上传图片失败。");
     }
     return json.data.image_url;
   })().finally(() => { uploads.delete(key); });
   uploads.set(key, p);
   return p;
+}
+
+/** Upload only originals bound to this product, never arbitrary third-party URLs or masks. */
+export async function uploadProductImages(product, knownIds) {
+  const uploaded = new Set(knownIds);
+  const initialScope = scope();
+  for (const { ref, position } of productImageSlots(product)) {
+    const sha = extractSha(ref);
+    if (!sha || uploaded.has(sha)) continue;
+    const row = await idbOp("readonly", st => st.get(initialScope + ":" + sha));
+    if (initialScope !== scope() || store.disposed) throw new Error("账号已切换，请重新操作。");
+    if (row?.blob) {
+      const url = await uploadBlobToServer(row);
+      if (extractSha(url) !== sha || initialScope !== scope()) throw new Error("图片与商品工作区不匹配。");
+    } else if (!ref.includes("sig=")) {
+      throw new Error(position + "缺少原图，请重新附加。");
+    }
+    uploaded.add(sha);
+  }
 }
 
 /** Ensure any local blob, ephemeral ref, data URL, or built-in template image is uploaded for backend AI execution. */

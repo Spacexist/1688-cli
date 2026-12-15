@@ -1,4 +1,7 @@
 const { requireTenantId } = require("../db/tenant-context");
+const { runInTransaction } = require("../db/sqlite");
+const { ImageAssetRepository } = require("./image-asset.repository");
+const { assertImageMetadataOnly, serializeProductMetadata } = require("../storage/image-metadata");
 const ProductContract = require("../../../shared/product-contract");
 const summaryFunctions = new WeakSet();
 
@@ -47,7 +50,10 @@ function summarySearch(query) {
 
 /** Persist individual product identities without rewriting unrelated product rows. */
 class ProductRepository {
-  constructor(options) { this.db = options.db; }
+  constructor(options) {
+    this.db = options.db;
+    this.assets = new ImageAssetRepository(options);
+  }
 
   find(identity, explicitTenantId) {
     const row = this.db.prepare("SELECT payload_json FROM products WHERE tenant_id = ? AND platform = ? AND platform_id = ?")
@@ -169,13 +175,14 @@ class ProductRepository {
   }
 
   save(record, explicitTenantId, sortOrder, now = new Date().toISOString()) {
-    require("../storage/image-metadata").assertImageMetadataOnly(record);
+    if (!this.db.isTransaction) return runInTransaction(this.db, () => this.save(record, explicitTenantId, sortOrder, now));
+    assertImageMetadataOnly(record);
     const tenantId = requireTenantId(explicitTenantId);
     const platform = String(record.platform || "temu").toLowerCase();
     const platformId = String(record.platform_id || record.main_id || (sortOrder === undefined ? "" : sortOrder + 1));
     const previous = this.db.prepare("SELECT payload_json, sort_order FROM products WHERE tenant_id = ? AND platform = ? AND platform_id = ?")
       .get(tenantId, platform, platformId);
-    const payload = JSON.stringify(record);
+    const payload = serializeProductMetadata(record);
     const order = sortOrder === undefined ? Number(previous?.sort_order || 0) : sortOrder;
     if (previous && previous.payload_json === payload && Number(previous.sort_order) === order) return false;
     this.db.prepare(
@@ -186,6 +193,7 @@ class ProductRepository {
     ).run(tenantId, platform, platformId, record.product_id ? String(record.product_id) : null,
       String(record.linked_temu_platform_id || record.main_id || "") || null,
       payload, Number(record.version || 1), order, now, now);
+    this.assets.indexProduct(record, platform, platformId, tenantId);
     return true;
   }
 

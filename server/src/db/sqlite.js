@@ -240,8 +240,27 @@ CREATE TABLE IF NOT EXISTS image_assets (
   byte_size INTEGER NOT NULL,
   relative_path TEXT NOT NULL,
   source_url TEXT NULL,
+  object_key TEXT NULL,
+  source TEXT NULL,
   created_at TEXT NOT NULL,
   UNIQUE(tenant_id, relative_path)
+);
+
+-- Local-only references can precede a server upload. Join on (tenant_id, sha256)
+-- so attaching the file later does not require another product revision.
+CREATE TABLE IF NOT EXISTS product_image_assets (
+  tenant_id INTEGER NOT NULL,
+  platform TEXT NOT NULL,
+  platform_id TEXT NOT NULL,
+  product_version INTEGER NOT NULL,
+  usage TEXT NOT NULL CHECK (usage IN ('gallery', 'detail', 'sku')),
+  sku_index INTEGER NOT NULL,
+  sku_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('upload', 'generated')),
+  PRIMARY KEY (tenant_id, platform, platform_id, product_version, usage, sku_index, position),
+  FOREIGN KEY (tenant_id, platform, platform_id) REFERENCES products(tenant_id, platform, platform_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS ai_tasks (
@@ -747,6 +766,20 @@ function migrateSchemaColumns(db) {
     }
     return false;
   };
+  const addedObjectKey = ensureColumn("image_assets", "object_key", "object_key TEXT NULL");
+  ensureColumn("image_assets", "source", "source TEXT NULL");
+  // Historical local files may have different paths but identical contents.
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_private_image_sha ON image_assets(tenant_id, sha256) WHERE object_key IS NOT NULL");
+  if (addedObjectKey) {
+    // Backfill existing references once, without opening files or changing stored product versions.
+    const { ImageAssetRepository } = require("../repositories/image-asset.repository");
+    const assets = new ImageAssetRepository({ db });
+    const rows = db.prepare(`SELECT tenant_id,platform,platform_id,version,payload_json FROM products
+      WHERE instr(payload_json, '/api/v1/cache/image/') > 0 AND json_valid(payload_json)`);
+    for (const row of rows.iterate()) {
+      assets.indexProduct({ ...JSON.parse(row.payload_json), version: row.version }, row.platform, row.platform_id, row.tenant_id);
+    }
+  }
   ensureColumn("plans", "rpm_limit", "rpm_limit INTEGER NOT NULL DEFAULT 120");
   const addedMaxSubAccounts = ensureColumn("plans", "max_sub_accounts", "max_sub_accounts INTEGER NOT NULL DEFAULT 0");
   ensureColumn("plans", "price_yuan", "price_yuan INTEGER NOT NULL DEFAULT 0");

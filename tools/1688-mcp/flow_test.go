@@ -109,7 +109,8 @@ func testPublishAssets(t *testing.T, b *rod.Browser) {
         const {preparePublishAssets} = await import("/src/ali1688/publish-assets.js");
         const sha="a".repeat(64), ref="/api/v1/cache/image/1/ephemeral/result-"+sha+"?sig=test";
         const blob=new Blob(["test"],{type:"image/png"});
-        await idbAssetOp("readwrite", store => store.put({key:"/api/v1:1:"+sha,blob,mime:blob.type}));
+        await idbAssetOp("readwrite", store => store.put({key:"/api/v1:1:"+sha,scope:"/api/v1:1",
+          sha256:sha,bytes:blob.size,blob,mime:blob.type}));
         const calls=[];
         window.FashionClipAuth={fetch:async (url,init)=>{
           calls.push([url,init.headers["X-Image-Sha256"],init.headers["X-Image-Bytes"],await init.body.text()]);
@@ -120,7 +121,21 @@ func testPublishAssets(t *testing.T, b *rod.Browser) {
         await preparePublishAssets(api,{tenant_id:1},[item]);
         if(item.version!==2 || JSON.stringify(calls)!==JSON.stringify([["/api/v1/cache/assets",sha,"4","test"]])) return false;
         try {await preparePublishAssets(api,{tenant_id:1},[{...item,version:1}]);return false;} catch {}
-        return calls.length===1;
+        const other="b".repeat(64);
+        const saved=await api.get();
+        saved.product.cargo_number="F-00221";
+        saved.product.detail_image_urls.push(ref.replace(sha,other));
+        saved.product.image_storage={mode:"server",asset_ids:[sha,other]};
+        await preparePublishAssets({get:async()=>saved},{tenant_id:1},[item]);
+        if(calls.length!==1) return false;
+        saved.product.image_storage={mode:"local"};
+        try {await preparePublishAssets({get:async()=>saved},{tenant_id:1},[item]);return false;}
+        catch (error) {if (!/F-00221.*详情图第 2 张/.test(error.message)) return false;}
+        const {store}=await import("/src/canvas/store.js");
+        const {uploadProductImages}=await import("/src/canvas/assets.js");
+        store.profile={tenant_id:1};
+        await uploadProductImages(saved.product,[other]);
+        return calls.length===3 && calls.every(row=>row[1]===sha);
     }`)
 	require.NoError(t, err)
 	require.True(t, value.Value.Bool())

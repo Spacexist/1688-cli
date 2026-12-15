@@ -2,7 +2,7 @@ const { ImageCacheService } = require("./image-cache.service");
 const { inspectImage, decodeDataImage } = require("./image-content");
 const { downloadSupplierImage, downloadError } = require("./safe-image-download");
 
-/** Bounded memory-only transport. Legacy disk assets remain read-only during migration. */
+/** Bounded transient transport, also used as a compatibility URL for server originals. */
 class EphemeralImageService extends ImageCacheService {
   constructor(options = {}) {
     super(options);
@@ -16,8 +16,9 @@ class EphemeralImageService extends ImageCacheService {
     this.download = options.download || downloadSupplierImage;
     this.cpuPool = options.cpuPool || null;
     this.tenantId = options.tenantId || null;
+    this.assets = options.assets || null;
   }
-  ensureDirectories() {} // Do not create persistent image stores.
+  ensureDirectories() {} // Legacy tenant directories remain read-only.
   sweep() {
     for (const [id, entry] of this.entries) if (!entry.retainers.size && entry.expiresAt <= this.clock()) this.remove(id);
   }
@@ -27,7 +28,17 @@ class EphemeralImageService extends ImageCacheService {
   }
   put(buffer, declared = {}, generated = false) {
     const meta = inspectImage(buffer, declared);
-    return this.#storeInspectedImage(buffer, meta, generated);
+    return this.#acceptImage(buffer, meta, generated);
+  }
+  #acceptImage(buffer, inspection, generated) {
+    if (!this.assets) return this.#storeInspectedImage(buffer, inspection, generated);
+    // Keep old input/result URLs usable by browser, MCP and Go. Only the URL expires.
+    return this.assets.save(buffer, inspection, generated).then(() => {
+      const { sha256, bytes, mime, width, height } = inspection;
+      const id = (generated ? "result-" : "input-") + sha256;
+      return { sha256, bytes, mime, width, height, local_asset_id: sha256, ephemeral_asset_id: id,
+        image_url: this.toLocalUrl("ephemeral/" + id) };
+    });
   }
   /** Only server-owned inspection results enter this private cache commit path. */
   #storeInspectedImage(buffer, inspection, generated) {
@@ -55,7 +66,7 @@ class EphemeralImageService extends ImageCacheService {
     if (!this.cpuPool) return this.put(buffer, declared);
     try {
       const image = await this.cpuPool.inspect(buffer, declared, { waitForCapacity: true, ...options, tenantId: this.tenantId });
-      return this.#storeInspectedImage(image.buffer, image, false);
+      return this.#acceptImage(image.buffer, image, false);
     } catch (error) {
       if (error && (error.code === "IMAGE_CPU_BUSY" || error.code === "IMAGE_CPU_QUEUE_TIMEOUT")) {
         error.message = "上传图片本地校验队列繁忙，请稍后重试。";
@@ -73,6 +84,10 @@ class EphemeralImageService extends ImageCacheService {
     if (!id) return super.readLocalImage(source);
     this.sweep();
     const entry = this.entries.get(id);
+    if (!entry && this.assets && /^(?:input|result)-[a-f0-9]{64}$/.test(id)) {
+      const row = this.assets.find(id.slice(-64), this.tenantId);
+      if (row) return this.assets.readSync(row);
+    }
     return entry ? { buffer: entry.buffer, mimeType: entry.meta.mime, extension: this.getExtension(entry.meta.mime), ...entry.meta, generated: entry.generated } : null;
   }
   localUrlExists(source) { return Boolean(this.readLocalImage(source)); }
@@ -114,10 +129,10 @@ class EphemeralImageService extends ImageCacheService {
     throw downloadError("请由客户端上传完整图片，服务端不读取平台图片地址。", "CLIENT_IMAGE_UPLOAD_REQUIRED");
   }
   async cacheImage(source, platform, kind, generated) {
-    if (this.isLocalImageUrl(source) && this.localUrlExists(source)) return String(source);
+    if (this.isLocalImageUrl(source) && this.localUrlExists(source)) return this.toLocalUrl(this.getLocalRelativePath(source));
     const data = this.readDataUrl(source);
     if (!data) throw downloadError("请由客户端上传完整图片。", "CLIENT_IMAGE_UPLOAD_REQUIRED");
-    return this.#storeInspectedImage(data.buffer, data, Boolean(generated)).image_url;
+    return (await this.#acceptImage(data.buffer, data, Boolean(generated))).image_url;
   }
   cacheMaskImage(source) {
     if (this.isLocalImageUrl(source) && this.localUrlExists(source)) return String(source);
@@ -191,7 +206,7 @@ class EphemeralImageService extends ImageCacheService {
     }
     assertImageActive(options);
     if (!image) throw downloadError("生成图片内容无效。", "IMAGE_CONTENT_INVALID");
-    return this.#storeInspectedImage(image.buffer, image, true).image_url;
+    return (await this.#acceptImage(image.buffer, image, true)).image_url;
   }
   cacheCandidateImage() { return Promise.reject(downloadError("候选图由客户端读取。", "CLIENT_IMAGE_UPLOAD_REQUIRED")); }
   // Product metadata retains source URLs/local asset IDs without fetching or writing binaries.

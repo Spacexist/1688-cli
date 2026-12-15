@@ -19,7 +19,7 @@ export function renderProductsView() {
               <button type="button" class="${store.productFilter === k ? "active" : ""}" data-prod-filter="${k}">${lbl}</button>
             `).join("")}
           </div>
-          <span class="ov-badge ac">商品库</span>
+          ${store.imageStorage?.label ? `<span class="ov-badge">图片 · ${esc(store.imageStorage.label)}</span>` : ""}
         </div>
         <div class="ov-row wrap">
           <input id="ovProdSearchIn" class="ov-input" style="width:220px;" type="search" value="${esc(store.productQuery)}" placeholder="搜索商品名称 / 货号…">

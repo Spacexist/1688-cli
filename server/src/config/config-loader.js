@@ -107,6 +107,7 @@ function normalizeStorage(storage) {
 
   return {
     storageRoot: configuredRoot,
+    privateImagesDirectory: String(process.env.STARSPACE_IMAGE_DIR || "").trim(),
     tenantsDirectory: cacheDirectory,
     cacheDirectory: cacheDirectory,
     imageDirectory: imageDirectory,

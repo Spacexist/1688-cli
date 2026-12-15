@@ -7,6 +7,10 @@ class ImageController {
     this.imageSearch = settings.imageSearch;
   }
 
+  get storesOriginals() {
+    return this.images.storageStatus().mode === "server";
+  }
+
   async uploadAsset(request, response, next) {
     let release;
     try {
@@ -28,9 +32,10 @@ class ImageController {
       const buffer = Buffer.concat(chunks, received);
       const asset = typeof this.images.putImageAsync === "function"
         ? await this.images.putImageAsync(buffer, { sha256, bytes, mime }, { waitForCapacity: true })
-        : this.images.putImage(buffer, { sha256, bytes, mime });
+        : await this.images.putImage(buffer, { sha256, bytes, mime });
       release(); release = null;
-      response.json({ ok: true, data: asset, error: null, meta: { request_id: request.requestId } });
+      response.json({ ok: true, data: { ...asset, asset_id: asset.sha256, image_storage: this.images.storageStatus() },
+        error: null, meta: { request_id: request.requestId } });
     } catch (error) { request.resume(); next(error); }
     finally { release?.(); }
   }
@@ -52,7 +57,7 @@ class ImageController {
       );
       response.json({
         ok: true,
-        data: { image_url: imageUrl },
+        data: { image_url: imageUrl, image_storage: this.images.storageStatus() },
         error: null,
         meta: { request_id: request.requestId }
       });

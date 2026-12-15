@@ -21,6 +21,7 @@ async function startServer() {
     console.log("Workbench & API Gateway: " + baseUrl);
     console.log("Unified MCP Server: " + baseUrl + "/mcp");
     console.log("Database: " + config.storage.dbFilePath);
+    console.log("图片存储 " + app.locals.images.storageStatus().label);
   }
 
   const server = app.listen(config.server.port, config.server.host, reportServerAddress);

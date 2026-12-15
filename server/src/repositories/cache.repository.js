@@ -3,6 +3,7 @@ const path = require("node:path");
 const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId, runWithTenantContext, getTenantContext } = require("../db/tenant-context");
 const { ProductRepository } = require("./product.repository");
+const { serializeProductMetadata } = require("../storage/image-metadata");
 
 /** Multi-tenant SQLite-backed product cache and undo-history repository. */
 class CacheRepository {
@@ -230,7 +231,7 @@ class CacheRepository {
     return queued;
   }
 
-  /** Delete all products, undo history and cached images strictly for the active tenant. */
+  /** Clear products (including version links), undo history and legacy cache, retaining private files and their quota. */
   clearDirectory(explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const repository = this;
@@ -239,7 +240,7 @@ class CacheRepository {
       runInTransaction(repository.db, () => {
         repository.db.prepare("DELETE FROM products WHERE tenant_id = ?").run(tenantId);
         repository.db.prepare("DELETE FROM product_history WHERE tenant_id = ?").run(tenantId);
-        repository.db.prepare("DELETE FROM image_assets WHERE tenant_id = ?").run(tenantId);
+        repository.db.prepare("DELETE FROM image_assets WHERE tenant_id = ? AND object_key IS NULL").run(tenantId);
         repository.db.prepare("UPDATE tenants SET cache_version = cache_version + 1, updated_at = ? WHERE id = ?")
           .run(new Date().toISOString(), tenantId);
       });
@@ -267,7 +268,7 @@ class CacheRepository {
     };
     this.db.prepare(
       "INSERT INTO product_history (tenant_id, token, module, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)"
-    ).run(tenantId, token, snapshot.module, JSON.stringify(snapshot), snapshot.created_at);
+    ).run(tenantId, token, snapshot.module, serializeProductMetadata(snapshot), snapshot.created_at);
     this.trimHistory(tenantId);
     return token;
   }

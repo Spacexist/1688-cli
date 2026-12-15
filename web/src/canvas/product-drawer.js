@@ -2,7 +2,7 @@ import {
   activeGraph, createEmptyProductDraft, emit, esc, hideHoverPreview, showHoverPreview, store, toast, uid
 } from "./store.js";
 import { api } from "./api.js";
-import { canonical, safeUrl, saveBlob } from "./assets.js";
+import { canonical, safeUrl, saveBlob, uploadProductImages } from "./assets.js";
 
 const CLOSE_SVG = '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 const PLUS_SVG = '<svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
@@ -60,7 +60,9 @@ function parseSkus(rawSkus, fallbackImg = "", rawSpecGroups = null) {
     seen.add(id);
     const spec0 = parseSpec(s?.SubSku1, 0, s?.spec0);
     const spec1 = parseSpec(s?.SubSku2, 1, s?.spec1);
-    const img = safeUrl(s?.sku_image_url || s?.sku_image_urls?.[0] || "");
+    const images = (Array.isArray(s?.sku_image_urls) ? s.sku_image_urls : []).map(safeUrl).filter(Boolean);
+    const img = safeUrl(s?.sku_image_url) || images[0] || "";
+    if (img && !images.includes(img)) images.unshift(img);
     const g0Name = groups[0]?.name || "款式";
     const g1Name = groups[1]?.name || "尺码";
     return {
@@ -76,7 +78,7 @@ function parseSkus(rawSkus, fallbackImg = "", rawSpecGroups = null) {
       sku_height: s?.sku_height ?? "",
       sku_weight: s?.sku_weight ?? 0,
       sku_image_url: img,
-      sku_image_urls: img ? [img] : []
+      sku_image_urls: images
     };
   });
   const finalGroups = groups.filter(Boolean);
@@ -201,7 +203,7 @@ export function serializeProductDraft(draft = store.productDraft) {
     sku_width: s.sku_width ?? "",
     sku_height: s.sku_height ?? "",
     sku_image_url: canonical(s.sku_image_url || ""),
-    sku_image_urls: s.sku_image_url ? [canonical(s.sku_image_url)] : []
+    sku_image_urls: (s.sku_image_urls?.length ? s.sku_image_urls : [s.sku_image_url]).map(canonical).filter(Boolean)
   }));
   const attrs = (d.attributes_json || [])
     .map(a => ({ name: String(a?.name || "").trim(), value: String(a?.value || "").trim() }))
@@ -350,6 +352,10 @@ export async function saveProductDraftToLibrary() {
   renderProductDrawer();
   try {
     const payload = serializeProductDraft(store.productDraft);
+    if (store.imageStorage?.mode === "server") {
+      const known = detailCache.get(store.selectedProductKey)?.record.image_storage?.asset_ids;
+      await uploadProductImages(payload, known);
+    }
     const res = await api.post("/canvas/products/save", payload);
     const saved = res?.product;
     if (saved) {
@@ -388,6 +394,7 @@ export async function refreshProductList(options = {}) {
     if (gen !== listGen || store.disposed) return;
     store.products = Array.isArray(res?.records) ? res.records : [];
     store.productSummary = res?.summary || { total: store.products.length };
+    store.imageStorage = res?.image_storage;
     store.productPagination = res?.pagination || { offset: page * PAGE_SIZE, limit: PAGE_SIZE, total: store.products.length };
     if (!store.selectedProductKey && store.products[0] && !store.productDraft.dirty && !store.productDraft.product_name) {
       await openProductIntoDrawer(store.products[0].platform, store.products[0].platform_id, { openIsland: false });

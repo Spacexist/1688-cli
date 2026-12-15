@@ -2,6 +2,8 @@
 
 一句话安排商品运营，前端查看进度、审核素材、核对交付。
 
+第二步支持[在服务器磁盘保存原图和成图](docs/1688-mcp-operator.md#服务器磁盘保存原图)。在后端设置 `STARSPACE_IMAGE_DIR` 指向私有持久目录。未配置时商品库显示“仅本机可用”。
+
 **[产品与工程规则](rule.md)** · [离线控制台原型](design/StarSpace.html) · [MCP 工具索引](docs/mcp-tools.md) · [1688 接入](docs/1688-mcp-operator.md) · [验证方式](AGENTS.md)
 
 ## 项目起点

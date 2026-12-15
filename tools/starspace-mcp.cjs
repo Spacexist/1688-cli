@@ -82,7 +82,15 @@ function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARS
       method: "POST", body, headers: { ...headers, Authorization: "Bearer " + STARSPACE_TOKEN },
       redirect: "error", signal: AbortSignal.timeout(180000)
     });
-    if (!res.ok) throw Error("工作台返回 HTTP " + res.status);
+    if (!res.ok) {
+      if (route === "/api/v1/cache/assets") {
+        const error = (await res.json().catch(() => null))?.error;
+        if (/^IMAGE_STOR(E|AGE)_/.test(error?.code)) {
+          throw Object.assign(Error("服务器未能保存原图，请检查磁盘空间、目录权限和工作区配额。"), { code: error.code });
+        }
+      }
+      throw Error("工作台返回 HTTP " + res.status);
+    }
     if (res.status === 202 || res.status === 204) return;
     return res.json();
   }
@@ -90,12 +98,16 @@ function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARS
   const allowed = response => response?.result?.tools?.some(t => t.name === "canvas_save_product_draft");
   const canPrepare = response => allowed(response) && ["ali1688_prepare_publish", "products_get_detail"]
     .every(name => response.result.tools.some(t => t.name === name));
-  async function attach(file) {
+  async function attach(file, byDigest) {
     const { bytes, mime, digest } = await original(STARSPACE_ASSET_DIR, file);
+    if (byDigest?.has(digest)) return byDigest.get(digest);
     const result = await send("/api/v1/cache/assets", bytes, { "Content-Type": mime,
       "X-Image-Bytes": String(bytes.length), "X-Image-Sha256": digest });
     if (!result?.data?.image_url) throw Error("IMAGE_NOT_ATTACHED");
-    return { image_url: result.data.image_url, sha256: digest, bytes: bytes.length };
+    const asset = { image_url: result.data.image_url, sha256: digest, bytes: bytes.length,
+      asset_id: result.data.asset_id, image_storage: result.data.image_storage };
+    byDigest?.set(digest, asset);
+    return asset;
   }
   return async msg => {
     if (msg.method === "tools/call" && [uploadTool.name, templatesTool.name, importTool.name].includes(msg.params?.name)) {
@@ -117,14 +129,21 @@ function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARS
         if (!canPrepare(access)) return reply({ code: "PREPARE_NOT_ENABLED" }, true);
         const invoke = async (name, args) => (await rpc({ jsonrpc: "2.0", id: msg.id, method: "tools/call", params: { name, arguments: args } })).result;
         try {
-          const data = await prepareProduct(STARSPACE_ASSET_DIR, msg.params.arguments, attach, invoke);
-          return reply(data, !data.saved || !!data.preflight_error);
-        } catch {
+          // Do not reuse expiring URLs across imports.
+          const byDigest = new Map();
+          const data = await prepareProduct(STARSPACE_ASSET_DIR, msg.params.arguments, file => attach(file, byDigest), invoke);
+          const image_storage = byDigest.values().next().value?.image_storage;
+          return reply({ ...data, image_storage }, !data.saved || !!data.preflight_error);
+        } catch (error) {
+          if (/^IMAGE_STOR(E|AGE)_/.test(error.code)) return reply({ code: error.code, message: error.message }, true);
           return reply({ code: "PREPARE_INCOMPLETE", message: "请核对商品资料、图片、连接和商品库版本，未向店铺提交。" }, true);
         }
       }
       try { return reply(await attach(msg.params.arguments?.file), false); }
-      catch { return reply({ code: "INVALID_LOCAL_IMAGE", message: "请核对指定商品目录内的图片、格式和大小。" }, true); }
+      catch (error) {
+        if (/^IMAGE_STOR(E|AGE)_/.test(error.code)) return reply({ code: error.code, message: error.message }, true);
+        return reply({ code: "INVALID_LOCAL_IMAGE", message: "请核对指定商品目录内的图片、格式和大小。" }, true);
+      }
     }
     const response = await rpc(msg);
     if (msg.method === "tools/list" && STARSPACE_ASSET_DIR && allowed(response)) response.result.tools.push(uploadTool);
