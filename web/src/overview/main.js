@@ -56,9 +56,10 @@ function syncChrome() {
   const planEl = document.getElementById("ovPlanBadge");
   if (planEl) planEl.textContent = "1688 经营台";
   const userChar = document.getElementById("ovUserChar");
-  const userBtn = document.getElementById("ovUserBtn");
-  if (userChar && u.username) userChar.textContent = String(u.username).slice(0, 1).toUpperCase();
-  if (userBtn && u.username) userBtn.title = u.username;
+  if (userChar && u.username) {
+    userChar.textContent = String(u.username).slice(0, 1).toUpperCase();
+    userChar.title = u.username;
+  }
 
   const totalShops = store.shops.length;
   const onlineShops = store.shops.filter(s => s.login_status === "online").length;
@@ -490,7 +491,6 @@ function bindEvents() {
     renderActiveView();
     toast(okCnt ? `已同步 ${okCnt}/${list.length} 家店铺生意参谋数据` : (lastErr || "同步失败"), okCnt ? "ok" : "err");
   });
-  document.getElementById("ovUserBtn")?.addEventListener("click", () => window.FashionClipAuth?.openSelfAccountModal?.());
 
   document.getElementById("ovGlobalSearch")?.addEventListener("keydown", async e => {
     if (e.key !== "Enter") return;

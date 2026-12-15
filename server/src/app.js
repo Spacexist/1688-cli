@@ -41,6 +41,7 @@ const { CanvasBoardService } = require("./services/canvas-board.service");
 const { ImageProductionService } = require("./services/image-production.service");
 const { StudioService } = require("./services/studio.service");
 const { createStudioRouter } = require("./routes/studio.routes");
+const { getDistribution } = require("./services/cli-distribution");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
 const { Ali1688McpClient } = require("./services/ali1688-mcp.client");
@@ -471,7 +472,23 @@ function createApp(appOptions) {
   };
   app.get(["/canvas", "/canvas.html", /^\/overview\/$/i], (_req, res) => res.redirect(302, "/overview"));
   app.get(["/studio", "/studio/"], serveStudioWorkbench);
-  app.get(["/", "/overview"], serveSaasOverview);
+  app.get("/overview", serveSaasOverview);
+  app.get(["/", "/cli"], (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile("download.html", { root: webRoot });
+  });
+  app.get("/cli/agent.md", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.type("text/plain").sendFile("README.md", { root: path.resolve(__dirname, "../../cli") });
+  });
+  app.get("/cli/manifest.json", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.json((await getDistribution()).manifest);
+  });
+  app.get("/cli/starspace.tgz", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.attachment("starspace.tgz").send((await getDistribution()).bytes);
+  });
   app.use(blockInternalStaticMeta, express.static(webRoot, { index: false, setHeaders: noCacheStaticHeaders }));
 
   // 6. 404 JSON envelope for unknown API paths

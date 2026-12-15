@@ -270,16 +270,8 @@ function renderSideFooter() {
     footer.innerHTML = "";
     return;
   }
-  const v = state.workspace.product.version;
   const disabled = state.saving ? "disabled" : "";
   footer.innerHTML = `
-    <div class="dock-sync-row">
-      <span>服务器同步</span>
-      <b class="${state.dirty ? "is-dirty" : "is-clean"}">${state.dirty ? "● 有未保存修改" : `✓ 已同步 · v${v}`}</b>
-    </div>
-    <button type="button" class="cta-btn" data-act="submit-approve" ${disabled}>
-      ${state.saving ? "提交中…" : "确认并提交服务器"}
-    </button>
     <div class="dock-sub-actions">
       <button type="button" class="mini-btn" data-act="save-only" title="保存草稿 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
       <button type="button" class="mini-btn ok" data-act="submit-upload" ${disabled}>终检定稿</button>
@@ -330,7 +322,6 @@ async function openProduct(platform, platformId) {
   state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
   state.dirty = false;
   state.stageIndex = 0;
-  state.stageMode = "single";
   state.compareEnabled = false;
   state.comparePct = 50;
   updateUrlQuery(data.product.platform, data.product.platform_id);
@@ -393,7 +384,7 @@ async function saveOnly() {
     state.dirty = false;
     renderWorkspace();
     loadQueue().catch(() => {});
-    showToast(`已保存到服务器 (v${data.product.version})`, "ok");
+    showToast(`草稿已保存 (v${data.product.version})`, "ok");
   } catch (err) {
     showToast(err.message || "保存失败", "err");
   } finally {
@@ -429,7 +420,7 @@ async function submitDecision(decision, step = "all", note = "") {
       state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
       state.dirty = false;
       renderWorkspace();
-      showToast(`已确认提交服务器 v${data.product.version}${data.woke_agents ? "，已唤醒 Agent" : ""}`);
+      showToast(`已终检定稿 · v${data.product.version}${data.woke_agents ? "，已唤醒 Agent" : ""}`);
     }
   } catch (err) {
     showToast(err.message || "提交失败", "err");
@@ -693,7 +684,6 @@ function bindEvents() {
     if (id) await openProduct(id.platform, id.platformId);
     showToast("已与服务器同步最新数据", "ok");
   };
-  $("btnUser").onclick = () => window.FashionClipAuth?.openSelfAccountModal?.();
 
   let searchTimer = null;
   $("stSearchInput").addEventListener("input", (e) => {
@@ -722,7 +712,7 @@ function bindEvents() {
         renderMainStage($("sec-images"), state);
       }
       markDirty();
-      showToast(`已上传 ${uploaded.length} 张原图（点击右侧「提交服务器」锁定版本）`, "ok");
+      showToast(`已上传 ${uploaded.length} 张原图，请保存草稿`, "ok");
     } catch (err) {
       showToast(err.message || "图片上传失败", "err");
     }
@@ -746,6 +736,9 @@ function bindEvents() {
     }
     if (act === "select-product") {
       await openProduct(btn.dataset.platform, btn.dataset.id);
+      if (window.matchMedia("(max-width: 600px)").matches) {
+        $("centerScroll").scrollIntoView({ block: "nearest", inline: "center" });
+      }
       return;
     }
     if (!state.draft) return;
@@ -779,10 +772,10 @@ function bindEvents() {
         { url: lineage?.original_url || "", title: "商品原图", kind: "trio" },
         { url: lineage?.reference_url || "", title: "场景参考图", kind: "trio" },
         { url: currentUrl, title: `当前成图 · 主图 #${state.stageIndex + 1}`, kind: "gallery", index: state.stageIndex, canDelete: false }
-      ].filter(x => x.url);
-      const clickedIdx = Number(btn.dataset.trioIndex || 0);
-      const mapped = Math.min(clickedIdx, trioItems.length - 1);
-      openLightbox(trioItems, Math.max(0, mapped));
+      ];
+      const clicked = trioItems[Number(btn.dataset.trioIndex)];
+      const available = trioItems.filter(item => item.url);
+      openLightbox(available, available.indexOf(clicked));
     } else if (act === "open-detail-lightbox") {
       openLightbox(buildDetailLightboxItems(), Number(btn.dataset.index || 0));
     } else if (act === "open-sku-lightbox") {
@@ -971,8 +964,6 @@ function bindEvents() {
       showToast(`已切换至 ${cand.label}`, "ok");
     } else if (act === "save-only") {
       await saveOnly();
-    } else if (act === "submit-approve") {
-      await submitDecision("approved");
     } else if (act === "submit-upload") {
       await submitDecision("approved", "upload");
     }

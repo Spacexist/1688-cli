@@ -1,0 +1,9 @@
+{
+  "name": "starspace-studio-cli",
+  "version": "1.0.0",
+  "description": "星绘空间商品精编 HTTP 客户端",
+  "private": true,
+  "license": "Apache-2.0",
+  "bin": { "starspace": "cli/portable.cjs" },
+  "engines": { "node": ">=20" }
+}

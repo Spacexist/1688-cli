@@ -10,11 +10,10 @@ export function renderMainStage(container, state) {
   const origUrl = lineage?.original_url || "";
   const refUrl = lineage?.reference_url || "";
   const canCompare = Boolean(origUrl && stripQuery(origUrl) !== stripQuery(currentUrl));
-  const hasTrio = Boolean(origUrl || refUrl);
+  const showTrioToggle = state.stageMode === "trio" || Boolean(origUrl || refUrl);
   const versions = Array.isArray(lineage?.versions) && lineage.versions.length > 1 ? lineage.versions : [];
 
   if (!canCompare && state.compareEnabled) state.compareEnabled = false;
-  if (!hasTrio && state.stageMode === "trio") state.stageMode = "single";
 
   const versionHud = versions.length
     ? `<div class="stage-hud-group" title="切换该图位候选版本">
@@ -68,9 +67,9 @@ export function renderMainStage(container, state) {
   const vDockHtml = currentUrl
     ? `<div class="v-dock">
         ${canCompare ? `<button class="v-dock-btn ${state.compareEnabled ? "active" : ""}" type="button" data-act="toggle-compare">${state.compareEnabled ? "关闭对比" : "对比原图"}</button>` : ""}
-        ${hasTrio ? `<button class="v-dock-btn ${state.stageMode === "trio" ? "active" : ""}" type="button" data-act="stage-mode" data-mode="${state.stageMode === "trio" ? "single" : "trio"}">${state.stageMode === "trio" ? "回单图" : "三图对照"}</button>` : ""}
+        ${showTrioToggle ? `<button class="v-dock-btn ${state.stageMode === "trio" ? "active" : ""}" type="button" data-act="stage-mode" data-mode="${state.stageMode === "trio" ? "single" : "trio"}">${state.stageMode === "trio" ? "回单图" : "三图对照"}</button>` : ""}
         ${state.stageIndex > 0 ? `<button class="v-dock-btn" type="button" data-act="stage-set-cover">设为首图</button>` : ""}
-        ${canCompare || hasTrio || state.stageIndex > 0 ? `<span class="v-dock-sep"></span>` : ""}
+        ${showTrioToggle || state.stageIndex > 0 ? `<span class="v-dock-sep"></span>` : ""}
         <button class="v-dock-btn" type="button" data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="放大预览">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
         </button>

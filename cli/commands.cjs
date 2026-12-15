@@ -2,26 +2,28 @@
 const {parseArgs} = require("node:util");
 const path = require("node:path");
 
-const usage = `星绘空间 · 制图与精编 CLI    node tools/starspace.cjs <命令> [--json]
-
-精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
+const studioUsage = `精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
   login --url <服务地址> --token <令牌> | --username <账号> --password <密码>
   init        [--id <编号>] [--folder <原图目录>] [--file <资料.json>] [--title <标题>] [--cargo <货号>] [--wait]
   product get    --id <编号>                读取商品、检查结果、进度、待修单和 Agent 状态
   product list   [--q <关键词>] [--status all|pending|rework|approved] [--platform <平台>] [--limit 1-100] [--offset 0]
   product update --id <编号> [--file <更新.json>] [--title <标题>] [--attrs <属性>] [--version <预期版本>]
   product delete --id <编号> [--version <预期版本>]  仅删除当前工作区的指定商品，不操作店铺
-  task status --id <编号> 或 status --id <编号>   与 product get 相同。不带 --id 时查询本机制图
+  task status --id <编号> 或 status --id <编号>   与 product get 相同
   gen images  --id <编号> [--folder <图目录> | --files <图1,图2> | --replace <索引:图>] [--original <原图>] [--scene <场景>] [--wait]
   gen sku     --id <编号> --file <skus.json|csv> [--wait]
   gen listing --id <编号> [--file <listing.json>] [--title <标题>] [--attrs <材质:F136;工艺:抛光>] [--auto] [--wait]
   gen detail  --id <编号> [--folder <详情目录> | --files <图1,图2> | --replace <索引:图>] [--wait]
   compose     --id <编号> [--series <系列>] [--frame 0.9] [--ring] [--ring-text <17+7cm>] [--wait]
-  review wait --id <编号> [--step <步骤>] [--timeout <秒>]   等待网页点「确认提交」或「退回重做」
+  review wait --id <编号> [--step <步骤>] [--timeout <秒>]   等待审核反馈，默认接收所有步骤的决定
   feedback    [--rev <修订单号> | --id <编号>] [--pending] [--platform <平台>] [--limit 1-100] [--offset 0]
   upload      --id <编号> [--force]      终检并定稿到工作区。--force 仅为兼容保留，不能绕过阻断项
   单款默认 --platform 1688。写入可传 --version，重复 init 需明确线上版本，update/delete 未传时先读取当前版本。
-  SKU 数组表示完整行清单。按 sku_id 更新时保留未提供的字段，省略整行表示删除该行。CSV 的库存列留空表示未确认。
+  SKU 数组表示完整行清单。按 sku_id 更新时保留未提供的字段，省略整行表示删除该行。CSV 的库存列留空表示未确认。`;
+
+const usage = `星绘空间 · 制图与精编 CLI    node tools/starspace.cjs <命令> [--json]
+
+${studioUsage}
 
 离线套版    使用已生成的场景图，0 积分，无需启动工作台
   workflow plan   --recipe <制图方案.json> --source <已生成目录>
@@ -98,7 +100,7 @@ function resolveKind(positionals, legacy) {
   return { kind: two || one, consumed: 0 };
 }
 
-function parse(args) {
+function parse(args, {studioOnly = false} = {}) {
   if (!args.length || args.includes("--help") || args.includes("-h")) return {kind:"help"};
   const {positionals,values,tokens} = parseArgs({args,options,allowPositionals:true,tokens:true});
   if (values.help || (!positionals.length && Object.keys(values).every(k=>k==="json"))) return {kind:"help"};
@@ -107,6 +109,7 @@ function parse(args) {
   const kind=command.kind==="task status" && values.id!==undefined ? "product get" : command.kind;
   const { consumed } = command;
   if(!Object.hasOwn(flags,kind)) invalid("未知命令，请运行 starspace --help。");
+  if (studioOnly && !studioCommands.has(kind)) invalid("精编版仅支持工作区命令。离线制图需使用完整项目。运行 starspace --help 查看可用命令。");
   const names = tokens.filter(t=>t.kind==="option").map(t=>t.name);
   if (names.length!==new Set(names).size) invalid("请勿重复传入同一参数。");
   for(const key of names) {
@@ -139,9 +142,12 @@ function parse(args) {
   return {kind,values,studio:studioCommands.has(kind)};
 }
 
-async function execute(args) {
-  const {kind,values,offline,studio}=parse(args);
-  if(kind==="help")return {kind,data:{help:usage}};
+async function execute(args, {studioOnly = false} = {}) {
+  const {kind,values,offline,studio}=parse(args, {studioOnly});
+  if(kind==="help") {
+    const help = studioOnly ? "星绘空间 · 精编版    starspace <命令> [--json]\n\n" + studioUsage : usage;
+    return {kind,data:{help}};
+  }
   // An offline command must never load a provider credential or touch the active workbench.
   if(studio){
     return {kind:"studio", subkind:kind, data:await require("./studio.cjs").executeStudio(kind, values)};

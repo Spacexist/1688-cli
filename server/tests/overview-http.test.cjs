@@ -58,7 +58,17 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
     assert.match(ovHtml, /src="\.\/src\/overview\/main\.js/);
 
     assert.doesNotMatch(ovHtml, /href="\/canvas|进入画布|自由画布/);
-    assert.equal(await (await fetch(baseUrl + "/")).text(), ovHtml);
+    const home = await (await fetch(baseUrl + "/")).text();
+    assert.match(home, /StarSpace CLI 下载/);
+    assert.match(home, /href="\/cli\/starspace.tgz"/);
+    assert.equal(await (await fetch(baseUrl + "/cli")).text(), home);
+    const manifest = await (await fetch(baseUrl + "/cli/manifest.json")).json();
+    assert.match(await (await fetch(baseUrl + manifest.instructions)).text(), /--help --json/);
+    const archive = await fetch(baseUrl + manifest.download);
+    assert.match(archive.headers.get("content-disposition"), /attachment.*starspace\.tgz/);
+    const bytes = Buffer.from(await archive.arrayBuffer());
+    assert.equal(bytes.length, manifest.size);
+    assert.equal(require("node:crypto").createHash("sha256").update(bytes).digest("hex"), manifest.sha256);
     for (const url of ["/canvas", "/canvas/", "/canvas.html", "/canvas?board=old", "/overview/"]) {
       const legacy = await fetch(baseUrl + url, { redirect: "manual" });
       assert.equal(legacy.status, 302);

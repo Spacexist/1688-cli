@@ -12,6 +12,42 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const entry = path.join(root, "tools/starspace.cjs");
 
+test("downloaded Studio CLI runs independently, keeps its introduction off stdout and excludes offline commands", async t => {
+  const { getDistribution } = require("../src/services/cli-distribution");
+  const { promisify } = require("node:util");
+  const run = promisify(execFile);
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "starspace 精编-"));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const { bytes, manifest } = await getDistribution();
+  await fs.writeFile(path.join(dir, "cli.tgz"), bytes);
+  const opts = { cwd: dir, windowsHide: true, timeout: 15000 };
+  await run("tar", ["-xzf", "cli.tgz"], opts);
+  const installed = path.join(dir, "package", manifest.entry);
+  const { stdout, stderr } = await run(process.execPath, [installed, "--help", "--json"], opts);
+  assert.match(stderr, /StarSpace CLI.*Agent/);
+  const { data } = JSON.parse(stdout);
+  assert.match(data.help, /product list/);
+  assert.doesNotMatch(data.help, /workflow run/);
+  await assert.rejects(run(process.execPath, [installed, "workflow", "start", "--json"], opts), err => {
+    assert.match(err.stderr, /StarSpace CLI/);
+    assert.equal(JSON.parse(err.stdout).error.code, "CLI_ARGUMENTS");
+    return err.code === 1;
+  });
+  const mock = http.createServer((req, res) => {
+    assert.equal(req.url, "/api/v1/studio/products?limit=1");
+    assert.equal(req.method, "GET");
+    res.end(JSON.stringify({ok:true, data:{items:[], total:0}}));
+  });
+  t.after(() => mock[Symbol.asyncDispose]());
+  await once(mock.listen(0, "127.0.0.1"), "listening");
+  const result = await run(process.execPath, [installed, "product", "list", "--limit", "1", "--json"], {
+    ...opts, env: { ...process.env, STARSPACE_CLI_CONFIG: path.join(dir, "none.json"),
+      STARSPACE_URL: "http://127.0.0.1:" + mock.address().port, STARSPACE_TOKEN: "mock" }
+  });
+  assert.deepEqual(JSON.parse(result.stdout), {ok:true, data:{items:[], total:0}});
+  assert.match(result.stderr, /StarSpace CLI/);
+});
+
 // A random, empty profile and a loopback listener catch unexpected CLI backend access.
 // The loopback stub has no image provider or shop access.
 async function fixture(t, state, onPost) {

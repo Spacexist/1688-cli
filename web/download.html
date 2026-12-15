@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StarSpace CLI 下载 · 星绘空间</title>
+  <meta name="description" content="下载星绘空间 CLI 精编版，交给 AI Agent 安装，或在 Windows、macOS 和 Linux 上手动安装。">
+  <link rel="alternate" type="application/json" href="/cli/manifest.json" title="StarSpace CLI 安装清单">
+  <link rel="stylesheet" href="/download.css">
+  <script type="module" src="/src/download.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="m10 4 2.3 6.7L19 13l-6.7 2.3L10 22l-2.3-6.7L1 13l6.7-2.3L10 4ZM19 1v6m-3-3h6"/></symbol>
+  </svg>
+  <header>
+    <nav class="wrap">
+      <a class="brand" href="/">
+        <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
+          <defs><linearGradient id="sun" x2="1" y2="1"><stop stop-color="#ffa460"/><stop offset=".44" stop-color="#f36873"/><stop offset="1" stop-color="#8655ff"/></linearGradient></defs>
+          <rect width="36" height="36" rx="10" fill="url(#sun)"/>
+          <path d="M23 10C15 7 2 19 6 24c3 4 11-1 14-4" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+          <path fill="white" d="M18 8q1.4 8 9 9-7.6 1-9 9-1.4-8-9-9 7.6-1 9-9M27 4q.5 4 4.5 4.5Q27.5 9 27 13q-.5-4-4.5-4.5Q26.5 8 27 4"/>
+        </svg>星绘空间
+      </a>
+      <a class="jump" href="#install">安装指南</a>
+      <a href="/cli/agent.md">Agent 文档 <svg class="ico"><use href="#arrow"/></svg></a>
+      <a class="studio" href="/studio">进入工作台 <span>→</span></a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <canvas width="1440" height="1120" aria-hidden="true"></canvas>
+      <div class="pitch">
+        <div class="edition"><span id="release">CLI</span> 精编版</div>
+        <h1>StarSpace <em>CLI</em></h1>
+        <h2>把商品精编交给 AI Agent</h2>
+        <p>用一句话让 Agent 整理 1688 商品图、编辑 SKU 和标题。<br>打开工作台，随时对照原图、退回修改或定稿。</p>
+        <div class="actions">
+          <button type="button" id="handoff"><svg class="ico"><use href="#spark"/></svg>复制给 AI 安装</button>
+          <a class="download" href="/cli/starspace.tgz" download><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载 CLI</a>
+        </div>
+        <div class="platforms">Windows <i></i> macOS <i></i> Linux <b></b> Node.js 20+</div>
+      </div>
+    </section>
+    <section id="install" aria-label="安装指南">
+      <div class="switch">
+        <div class="options">
+          <button type="button" data-mode="agent" aria-pressed="true"><svg class="ico"><use href="#spark"/></svg>AI 安装</button>
+          <button type="button" data-mode="windows" aria-pressed="false">Windows</button>
+          <button type="button" data-mode="unix" aria-pressed="false">macOS / Linux</button>
+        </div>
+        <button type="button" id="copyText" aria-label="复制安装内容"><svg class="ico"><use href="#copy"/></svg><span>复制</span></button>
+      </div>
+      <div class="content">
+        <p id="hint">将这段话发给能在电脑上执行命令的 AI 助手。</p>
+        <pre id="instructions" tabindex="0">请阅读本站 /cli/agent.md，按安装清单下载并校验 StarSpace CLI 精编版。</pre>
+        <noscript>可直接下载，按 <a href="/cli/agent.md">安装文档</a> 操作。</noscript>
+      </div>
+    </section>
+    <footer>
+      <span>精编版连接工作区，不含本机离线制图服务。</span>
+      <a href="/cli/manifest.json">安装清单 · SHA-256 <svg class="ico"><use href="#arrow"/></svg></a>
+    </footer>
+  </main>
+  <div role="status" id="notice"></div>
+</body>
+</html>

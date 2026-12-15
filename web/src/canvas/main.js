@@ -280,9 +280,6 @@ function bindShellControls() {
   document.getElementById("btnTopCredits")?.addEventListener("click", () => {
     window.FashionClipAuth?.openBillingModal?.();
   });
-  document.getElementById("topUserPill")?.addEventListener("click", () => {
-    window.FashionClipAuth?.openSelfAccountModal?.();
-  });
 
   // 48px FLORA Left Rail pop-out toggles
   document.querySelectorAll("[data-pop-tab]").forEach(btn => {

@@ -12,7 +12,7 @@ const copy = name => {
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   fs.cpSync(name,dest,{recursive:true});
 };
-const files = execFileSync("git",["ls-files","-z","--","server/src","shared","web","admin-web","docs","LICENSE",
+const files = execFileSync("git",["ls-files","-z","--","server/src","shared","web","admin-web","docs","LICENSE","cli",
   "server/package.json","server/package-lock.json","tools/starspace-mcp.cjs","tools/starspace-product.cjs",
   "tools/local-workspace.cjs","tools/progressive.cjs"],{encoding:"utf8"}).split("\0").filter(Boolean);
 for (const name of files) {

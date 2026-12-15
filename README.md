@@ -28,6 +28,8 @@ node server/src/server.js
 
 | 入口 | 用途 |
 |---|---|
+| `/` 或 `/cli` | 下载精编版 CLI，复制给 AI 安装，或按系统手动安装 |
+| `/cli/agent.md` · `/cli/manifest.json` | Agent 安装说明、同源下载路径和 SHA-256。精编版只需 Node.js 20+ 和 npm，不含本机离线制图。每次调用的简介写入 stderr，脚本从 stdout 读取 JSON |
 | `POST /mcp` | 需授权的 HTTP MCP 服务 |
 | `node tools/starspace-mcp.cjs` | 配置本机工作台和受限令牌后使用的 stdio 服务 |
 | `/overview` | 现有经营工作台 |
