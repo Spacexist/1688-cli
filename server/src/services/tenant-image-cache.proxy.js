@@ -195,7 +195,7 @@ class TenantImageCacheProxy {
   }
   acknowledgeAsset(id) { return this.forTenant().acknowledge(id); }
   retainAssets(sources, owner) { return this.forTenant().retainAssets(sources, owner); }
-  releaseAssets(sources, owner) { return this.forTenant().releaseAssets(sources, owner); }
+  releaseAssets(sources, owner, options) { return this.forTenant().releaseAssets(sources, owner, options); }
   close() {
     this.closed = true;
     this.resultDownloads.cancelWhere(() => true, "图片服务已关闭。");

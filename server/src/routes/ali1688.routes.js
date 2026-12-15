@@ -8,6 +8,7 @@ const {
   scrapeCompanySchema,
   importCookiesSchema,
   publishBatchSchema,
+  productionRunSchema, productionRunParams, productionRunQuery,
   ingestTrafficSchema,
   syncTrafficSchema,
   competitorQuerySchema, scrapeTemplateSchema,
@@ -63,6 +64,13 @@ function createAli1688Router(options = {}) {
   router.post("/1688/publish-tasks/:taskId/retry", publish1688, controller.retryPublishTask.bind(controller));
 
   const sellerRead = [...feature1688, ...scope("ali1688:read")];
+  const productionRead = [...sellerRead, ...scope("products:read")];
+  const draftGuard = scope("ali1688:publish").map(check => (req, res, next) =>
+    req.validatedBody.goal === "draft" ? check(req, res, next) : next());
+  router.post("/production/runs", productionRead, validate(productionRunSchema), draftGuard,
+    controller.createProductionRun.bind(controller));
+  router.get("/production/runs/:id", productionRead, validate(productionRunParams, "params"),
+    validate(productionRunQuery, "query"), controller.getProductionRun.bind(controller));
   router.get("/1688/publish-batches/:batchId/delivery", sellerRead, validate(deliveryParams, "params"),
     controller.publishDelivery.bind(controller));
   router.get("/1688/shops/:shopId/offers/:offerId", sellerRead, validate(sellerOfferParams, "params"),

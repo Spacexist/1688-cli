@@ -1,8 +1,11 @@
 const z = require("zod");
-const { cdpIdSchema, cdpConfigSchema } = require("../../schemas/ali1688.schemas");
-const { publishConfigSchema, minOrderSchema, batchIdSchema } = require("../../schemas/ali1688.schemas");
+const { cdpIdSchema, cdpConfigSchema, publishConfigSchema, minOrderSchema, batchIdSchema,
+  productionRunSchema, productionRunParams } = require("../../schemas/ali1688.schemas");
 
 const shop_id = z.number().int().positive();
+const preflightOnly = productionRunSchema.extend({ goal: z.enum(["preflight"]) });
+const getRun = productionRunParams.extend({ detail: z.boolean().optional() });
+const canReadRuns = ctx => ctx.hasScope("products:read") && (ctx.role === "admin" || ctx.features?.allow_1688 === true);
 const product = z.strictObject({
   platform: z.enum(["temu", "tiktok", "shein", "1688"]),
   platform_id: z.string().trim().min(1).max(120),
@@ -76,6 +79,27 @@ function registerOperations(registry, service) {
     handler: (input, ctx) => {
       ctx.assertScope("products:read");
       return service.preparePublish({ items: items(input) }, ctx.tenantId);
+    }
+  });
+  registry.register({
+    ...read, name: "ali1688.create_production_run", title: "创建单店生产任务", risk: "external_action",
+    description: "Requires products:read. Preflight checks one saved version without opening a browser. Only an authorized draft goal writes to the shop and requires ali1688:publish. Reuse request_key only for identical requests.",
+    inputSchema: productionRunSchema,
+    discoverySchema: ctx => canReadRuns(ctx) && (ctx.hasScope("ali1688:publish") ? productionRunSchema : preflightOnly),
+    handler: (input, ctx) => {
+      ctx.assertScope("products:read");
+      if (input.goal === "draft") ctx.assertScope("ali1688:publish");
+      return service.production.create(input, ctx.tenantId, ctx.requestId);
+    }
+  });
+  registry.register({
+    ...read, name: "ali1688.get_production_run", title: "查询生产任务进度与回执",
+    description: "Requires products:read. Read a saved run by id, including blockers and receipts. Set detail=true for the full report. Never resubmits.",
+    inputSchema: getRun,
+    discoverySchema: ctx => canReadRuns(ctx) && getRun,
+    handler: (input, ctx) => {
+      ctx.assertScope("products:read");
+      return service.production.get(input, ctx.tenantId);
     }
   });
   registry.register({

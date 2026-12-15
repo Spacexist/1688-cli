@@ -377,8 +377,12 @@ class SessionService {
     this._assertApiTokenIp(tokRow, clientIp);
   }
 
-  // Persist only binding IDs and versions, never a reusable credential.
   competitorWatchContext(tenantId, actor) {
+    return this.background1688Context(tenantId, actor, ["ali1688:scrape"], "competitor_watch");
+  }
+
+  // Persist only binding IDs and versions, never a reusable credential.
+  background1688Context(tenantId, actor, scopes, actorType) {
     const u = this.db.prepare(`SELECT u.*,t.status tenant_status,pt.status parent_status,
         d.session_version,d.revoked_at FROM users u JOIN tenants t ON u.tenant_id=t.id
         LEFT JOIN tenants pt ON pt.id=t.parent_tenant_id
@@ -390,16 +394,17 @@ class SessionService {
       const token = this.db.prepare("SELECT * FROM api_tokens WHERE id=? AND tenant_id=? AND user_id=?")
         .get(actor.token, tenantId, actor.user);
       if (!token) throw authError("令牌已移除", 403);
-      this._assertApiTokenRowValid({ ...token, user_status: u.status, tenant_status: u.tenant_status, parent_status: u.parent_status }, "127.0.0.1");
-      if (!hasScope(normalizeScopes(JSON.parse(token.scopes_json), []), "ali1688:scrape")) throw authError("采集权限已撤销", 403);
+      this._assertApiTokenRowValid({ ...token, user_status: u.status, tenant_status: u.tenant_status, parent_status: u.parent_status }, actor.ip ?? "127.0.0.1");
+      const granted = normalizeScopes(token.scopes_json, []);
+      if (scopes.some(scope => !hasScope(granted, scope))) throw authError("后台任务权限已撤销", 403, "SCOPE_INSUFFICIENT");
     } else if (!actor.device || !u.session_version || u.revoked_at || u.session_version !== actor.session_version) {
       throw authError("设备已下线", 403);
     }
     const policy = this.services.policy.resolveTenantPolicy(tenantId);
     if (u.role !== "admin" && (!policy.subscription?.is_active || !policy.features?.allow_1688
-        || this.authContext.getAnnouncementSettings()?.maintenance_mode)) throw authError("当前不可执行定时采集", 403);
+        || this.authContext.getAnnouncementSettings()?.maintenance_mode)) throw authError("当前不可执行后台任务", 403);
     return { tenantId, userId: u.id, role: u.role, username: u.username, apiTokenId: actor.token,
-      deviceId: actor.device, scopes: ["ali1688:scrape"], actorType: "competitor_watch",
+      deviceId: actor.device, scopes, actorType,
       features: policy.features, limits: policy.limits, subscription: policy.subscription };
   }
 
@@ -443,6 +448,7 @@ class SessionService {
         username: tokRow.username,
         role: tokRow.role,
         actorType: "api_token",
+        clientIp,
         scopes: tokenScopes,
         accountClass: policy.tenant.account_class,
         accountType: policy.tenant.account_type,

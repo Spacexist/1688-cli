@@ -65,6 +65,7 @@ class AuthService {
   refresh(...args) { return this.session.refresh(...args); }
   logout(...args) { return this.session.logout(...args); }
   competitorWatchContext(...args) { return this.session.competitorWatchContext(...args); }
+  background1688Context(...args) { return this.session.background1688Context(...args); }
   verifyBearerRequest(...args) { return this.session.verifyBearerRequest(...args); }
   getMe(...args) { return this.session.getMe(...args); }
   changePassword(...args) { return this.session.changePassword(...args); }

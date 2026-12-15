@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId, getTenantContext } = require("../db/tenant-context");
 const { CompetitorWatchRepository } = require("./competitor-watch.repository");
+const { ProductionRunRepository } = require("./production-run.repository");
 const { encryptText, decryptText } = require("../services/crypto.service");
 
 const ENC_PREFIX = "enc:v1:";
@@ -228,6 +229,7 @@ class Ali1688Repository {
     if (!options.db) throw new Error("Ali1688Repository requires sqlite db");
     this.db = options.db;
     this.watch = new CompetitorWatchRepository(this.db);
+    this.production = new ProductionRunRepository(this.db);
     this.encryptionMasterKey = String(options.encryptionMasterKey || process.env.ENCRYPTION_MASTER_KEY || "");
   }
 
@@ -760,19 +762,21 @@ class Ali1688Repository {
       .all(requireTenantId(tenantId), batchId).map(toPublishTaskRecord);
   }
 
-  createPublishBatch(tasks, tenantId, keyed = false) {
+  createPublishBatch(tasks, tenantId, keyed = false, productionRun) {
     return runInTransaction(this.db, () => {
       if (keyed && tasks.length && this.publishBatchTasks(tasks[0].batch_id, tenantId).length) {
         throw Object.assign(new Error("同一请求已入队，请按原请求标识查询。"), { statusCode: 409, code: "ALI1688_REQUEST_ACTIVE" });
       }
-      return tasks.map(task => {
+      const created = tasks.map(task => {
         this.assertPublishSlotFree(task, tenantId);
         return this.createPublishTask(task, tenantId);
       });
+      if (productionRun) this.production.attach(productionRun, created[0]);
+      return created;
     });
   }
 
-  requeuePublishTask(taskId, tenantId, payload) {
+  requeuePublishTask(taskId, tenantId, payload, productionRun) {
     return runInTransaction(this.db, () => {
       const task = this.findPublishTask(taskId, tenantId);
       if (!task || !["failed", "paused_human"].includes(task.status)) {
@@ -781,6 +785,7 @@ class Ali1688Repository {
         });
       }
       this.assertPublishSlotFree(task, tenantId);
+      if (productionRun) this.production.assertNoDraft(task, tenantId);
       return this.updatePublishTask(taskId, {
         status: "queued", stage: "queued", error_code: "", error_message: "", payload
       }, tenantId);

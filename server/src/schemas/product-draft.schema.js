@@ -15,7 +15,7 @@ const productSkuSchema = z.strictObject({
   sku_original_price: z.union([z.string().max(40), z.number()]).optional(),
   merged_ali_sku_keys: z.array(z.string().max(256)).max(200).optional(),
   sku_price: z.union([z.string().max(40), z.number()]).optional(),
-  sku_stock: z.union([z.string().trim().regex(/^\d{0,10}$/), z.number().int().nonnegative()]).optional(),
+  sku_stock: z.union([z.string().trim().regex(/^\d{0,10}$/), z.number().int().nonnegative()]).nullable().optional(),
   sku_weight: z.union([z.string().max(40), z.number()]).optional(),
   sku_length: z.union([z.string().max(40), z.number()]).optional(),
   sku_width: z.union([z.string().max(40), z.number()]).optional(),
@@ -34,7 +34,29 @@ const productListingSchema = z.strictObject({
   attributes: z.array(productAttributeSchema).max(60).optional()
 });
 
+const productFactsSchema = z.object({
+  cargo_number: z.string().trim().min(1).max(80).optional(),
+  category_id: z.string().trim().regex(/^[1-9]\d{0,19}$/).optional(),
+  min_order: z.number().int().positive().max(2147483647).optional(),
+  unit: z.string().trim().min(1).max(20).optional(),
+  process: z.string().trim().max(240).nullable().optional(),
+  packed_weight_g: z.number().positive().nullable().optional()
+});
+
+// The pending list is derived from this version's facts, never supplied by a client.
+function productFacts(record) {
+  const result = {};
+  for (const key of Object.keys(productFactsSchema.shape)) {
+    if (record[key] !== undefined) result[key] = record[key];
+  }
+  if (result.cargo_number || "process" in result || "packed_weight_g" in result) {
+    result.unverified = ["process", "packed_weight_g"].filter(key => !result[key]);
+  }
+  return result;
+}
+
 const productDraftSchema = z.strictObject({
+  ...productFactsSchema.shape,
   platform: z.enum(["temu", "tiktok", "shein", "1688"]).optional(),
   platform_id: z.string().max(120).optional(),
   version: z.number().int().nonnegative().optional(),
@@ -50,4 +72,4 @@ const productDraftSchema = z.strictObject({
   price_currency: z.string().max(16).optional()
 });
 
-module.exports = { productDraftSchema };
+module.exports = { productDraftSchema, productFactsSchema, productFacts };

@@ -1,4 +1,5 @@
 const ProductContract = require("../../../shared/product-contract");
+const { productFacts } = require("../schemas/product-draft.schema");
 /** Backend-only normalizer that produces the complete workbench ViewModel. */
 class ViewModelService {
   /** Return an array or a safe empty list. */
@@ -147,6 +148,7 @@ class ViewModelService {
       prior_score: vm.prior_score !== undefined ? vm.prior_score : (client.prior_score !== undefined ? client.prior_score : null),
       product_id: vm.product_id || String(client.product_id || ""),
       product_name: vm.product_name || String(client.product_name || ""),
+      ...productFacts(vm),
       product_category: vm.product_category || "",
       category_ids: vm.category_ids,
       sku: normalizedSkus.length ? normalizedSkus : this.normalizeSkus(clientSkus),
@@ -258,6 +260,7 @@ class ViewModelService {
       bound_1688_platform_id: stored.bound_1688_platform_id || "",
       product_id: stored.product_id || canonical.product_id || "",
       product_name: listing.title || stored.product_name || canonical.product_name || "未命名商品",
+      ...productFacts(stored),
       product_category: this.extractCategoryText(stored, source, platform),
       category_ids: this.extractCategoryIds(stored, source, platform),
       sku: this.normalizeSkus(skuSource),

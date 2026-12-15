@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID, createHash } = require("node:crypto");
 const { requireTenantId } = require("../db/tenant-context");
+const { productFactsSchema } = require("../schemas/product-draft.schema");
 
 /** Product application service that owns mutations, versions and undo behavior. */
 class ProductService {
@@ -743,7 +744,7 @@ class ProductService {
         ...(item.sku_original_price !== undefined ? { sku_original_price: item.sku_original_price } : {}),
         ...(item.merged_ali_sku_keys ? { merged_ali_sku_keys: item.merged_ali_sku_keys } : {}),
         sku_price: item.sku_price === undefined || item.sku_price === null ? "" : String(item.sku_price).trim().slice(0, 40),
-        sku_stock: item.sku_stock === undefined || item.sku_stock === null || item.sku_stock === "" ? 0 : Number(item.sku_stock) || 0,
+        sku_stock: item.sku_stock == null || item.sku_stock === "" ? null : Number(item.sku_stock),
         sku_weight: item.sku_weight === undefined || item.sku_weight === null || item.sku_weight === "" ? 0 : Number(item.sku_weight) || 0,
         sku_length: item.sku_length === undefined || item.sku_length === null ? "" : String(item.sku_length).trim().slice(0, 32),
         sku_width: item.sku_width === undefined || item.sku_width === null ? "" : String(item.sku_width).trim().slice(0, 32),
@@ -770,6 +771,7 @@ class ProductService {
     prepared.platform_id = platformId;
     prepared.main_id = prepared.main_id || platformId;
     prepared.product_id = prepared.product_id || platformId;
+    Object.assign(prepared, productFactsSchema.parse(input));
     prepared.product_name = productName;
     if (platform === "1688") prepared.workspace_edited = true;
     prepared.product_category = String(input.product_category ?? existing?.product_category ?? "").trim().slice(0, 400);
@@ -1080,7 +1082,7 @@ class ProductService {
       const length = this.readSkuField(row, ["sku_length", "skuLength", "length_cm", "lengthCm", "length"]);
       const width = this.readSkuField(row, ["sku_width", "skuWidth", "width_cm", "widthCm", "width"]);
       const height = this.readSkuField(row, ["sku_height", "skuHeight", "height_cm", "heightCm", "height"]);
-      row.sku_stock = stock === "" ? 0 : stock;
+      row.sku_stock = stock == null || stock === "" ? null : stock;
       row.sku_weight = weight === "" ? 0 : weight;
       row.sku_length = length;
       row.sku_width = width;

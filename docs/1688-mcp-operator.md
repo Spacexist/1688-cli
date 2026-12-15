@@ -10,12 +10,54 @@
 |---|---|
 | `STARSPACE_URL` | 工作台服务根地址。远程使用 HTTPS，本机可用回环 HTTP |
 | `STARSPACE_TOKEN` | 由客户端的凭据配置注入，避免写入仓库、命令行或对话 |
-| `STARSPACE_ASSET_DIR` | 可选。限定一个商品目录，包含商品资料.json、主图和规格图 |
+| `STARSPACE_ASSET_DIR` | 可选。限定一个商品目录，包含商品资料.json、主图、规格图和有序的详情图 |
 | `STARSPACE_TEMPLATE_FILE` | 可选。指定已导出的单店 1688 模板 JSON，按快照中的店名和采集时间核对 |
 
 每个工作区分别绑定令牌和资料目录。调用 `tools/list` 查看可见能力。基本权限为 `mcp:invoke`，准备商品需要 `products:read`、`products:write`、`ali1688:read`，画布编辑需要 `canvas:read` 和 `canvas:write`。按业务追加 `ali1688:scrape`、`ali1688:publish` 和 `ali1688:traffic`。仍受订阅和功能开关约束。
 
-## 一条指令的执行顺序
+## 单店生产任务
+
+已保存的商品可以直接建任务。先从商品库读取 `platform`、`platform_id` 和 `version`，再从当前工作区选择 `shop_id`。店铺决定浏览器实例，不能另传 CDP 编号、商品字段或发布参数。下面的占位值和版本号、店铺号要换成查询结果。
+
+```json
+{
+  "platform": "1688",
+  "platform_id": "<商品库返回的 ID>",
+  "version": 1,
+  "shop_id": 1,
+  "goal": "preflight",
+  "request_key": "F00221-shop1-v1-preflight"
+}
+```
+
+| 操作 | HTTP | MCP | 本机轻量入口 |
+|---|---|---|---|
+| 提交单店单款任务 | `POST /api/v1/production/runs` | `ali1688_create_production_run` | `write` 的 `action=run` |
+| 查询任务 | `GET /api/v1/production/runs/:id` | `ali1688_get_production_run` | `read` 的 `action=get_run` |
+
+HTTP 创建返回 202 和 `data.run.id`，MCP 返回 `run.id`。查询传任务号，默认返回当前状态、阶段、库存、起订量、缺项和已有回执。HTTP 加 `?detail=1` 或 MCP 传 `{"id":"<任务号>","detail":true}` 查看当时的 `run.preflight`，轻量入口可加 `full=true` 展开长结果。经营总览从 `GET /api/v1/1688/seller/overview` 的 `production_runs` 读取最近 20 条，轻量 `overview` 显示最近 5 条。
+
+两项操作均需有效订阅、`allow_1688`、`products:read` 和 `ali1688:read`。MCP 还需 `mcp:invoke`。不会产生模型费用。
+
+- `preflight` 只核对指定商品版本、已附加图片、规格报价、库存、目标店和类目。不启动浏览器、不验证在线登录、不向 1688 提交。商品未指定类目时只使用店铺明确保存的默认类目。工作区原图按摘要核验，外部图片链接只检查引用，不保证在线可用。
+- `blockers` 会阻止草稿入队，`live_only_blockers` 只阻止正式发布，`unverified` 单列处理工艺和包装重量。预检通过后是否保存草稿仍由用户决定。生产任务没有正式上架选项。
+- `draft` 需要另一个请求标识、目标店及该版本的草稿授权和 `ali1688:publish`。后台重新预检，再经原有店铺队列写入单条草稿。同店同款已有本地草稿回执时，先核对 `existing_draft_id`。仅在平台已有、工作台未记录的草稿仍需另行核对。收到 `draft_id` 后提供 `draft_url`，重新打开和逐字段核实属于后续平台验收。
+
+### 断线、重启与重试
+
+同工作区的相同 `request_key` 与相同内容复用任务号。换商品、版本、店铺或目标后复用标识会返回 409。断线后查询原任务，丢失任务号时可原样重放创建请求。修正资料后先读最新版本，再用新标识提交。
+
+| 状态 | 下一步 |
+|---|---|
+| `queued` / `running` | 继续查询，关闭网页不会取消任务 |
+| `completed` / `blocked` | 读取预检结论和缺项。已完成的报告保留当时数据 |
+| `paused_human` / `failed` | 先排除登录、缺图或版本问题。有发品任务号时可按原版本显式重试，沿用原批次。商品版本变化时须新建任务 |
+| `unconfirmed` | 提交可能已到达平台，先核对草稿箱，禁止自动重发 |
+| `draft` | 已取得匹配的草稿号，打开编辑链接核对内容 |
+
+单服务实例重启时，会重新核验操作人权限，继续尚未关联发品批次的检查。已关联批次的任务以该批次回执为准。提交前中断记为失败，可能已提交的记为待核对。任务记录不保存图片二进制。只使用临时缓存时，缓存到期或服务重启后，新检查和重试可能要求重新附加原图。
+
+## 原有导入和多店发品流程
 
 例如“读取这个目录，按店里的模板查一遍，只做到草稿，回我缺项和链接”。
 
@@ -35,6 +77,10 @@
   "product_name": "镂空四叶草十字架耳骨钉",
   "product_category": "耳钉",
   "gallery": ["F-00221-主图.jpg"],
+  "details": ["F-00221-详情1.jpg", "F-00221-详情2.jpg"],
+  "unit": "只",
+  "process": null,
+  "packed_weight_g": null,
   "min_order": 2,
   "sku": [{
     "sku_id": "F0022101",

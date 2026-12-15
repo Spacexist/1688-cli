@@ -96,12 +96,13 @@ class EphemeralImageService extends ImageCacheService {
       if (entry) entry.retainers.add(String(owner));
     }
   }
-  releaseAssets(sources, owner) {
+  releaseAssets(sources, owner, { keepUntilExpiry = false } = {}) {
     for (const source of sources || []) {
       const id = this.inputId(source), entry = this.entries.get(id);
       if (!entry) continue;
       if (owner !== undefined) entry.retainers.delete(String(owner));
-      if (!entry.retainers.size) this.remove(id);
+      // A production check and its draft retry can share the original upload window.
+      if (!entry.retainers.size && (!keepUntilExpiry || entry.expiresAt <= this.clock())) this.remove(id);
     }
   }
   readDataUrl(source) { return decodeDataImage(source); }

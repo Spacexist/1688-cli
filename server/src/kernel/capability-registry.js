@@ -60,6 +60,7 @@ class CapabilityRegistry {
       idempotent: Boolean(def.idempotent !== undefined ? def.idempotent : risk === "read"),
       inputSchema: def.inputSchema || z.object({}).strict(),
       jsonSchema: schemaToJsonSchema(def.inputSchema),
+      discoverySchema: def.discoverySchema,
       handler: def.handler
     });
     this._capabilities.set(name, entry);
@@ -141,11 +142,24 @@ class CapabilityRegistry {
     return input;
   }
 
+  /** The manifest and tools/list must expose the same authorized subset of inputs. */
+  _discover(ctx) {
+    const visible = [];
+    for (const cap of this._capabilities.values()) {
+      if (ctx && cap.scope && !ctx.hasScope(cap.scope)) continue;
+      if (ctx && cap.discoverySchema) {
+        const schema = cap.discoverySchema(ctx);
+        if (!schema) continue;
+        visible.push({ ...cap, jsonSchema: schemaToJsonSchema(schema) });
+      } else visible.push(cap);
+    }
+    return visible;
+  }
+
   /** Export MCP-standard tool descriptors filtered by caller's ExecutionContext scopes. */
   toMcpTools(ctx) {
     const tools = [];
-    for (const cap of this._capabilities.values()) {
-      if (ctx && cap.scope && !ctx.hasScope(cap.scope)) continue;
+    for (const cap of this._discover(ctx)) {
       tools.push({
         name: cap.mcpName,
         description: `[${cap.module} | risk:${cap.risk}${cap.scope ? ` | scope:${cap.scope}` : ""}] ${cap.description || cap.title}`,
@@ -165,8 +179,7 @@ class CapabilityRegistry {
   /** Export public-safe capability & resource catalog for discovery endpoints. */
   toManifest(ctx) {
     return {
-      capabilities: this.list()
-        .filter(cap => !ctx || !cap.scope || ctx.hasScope(cap.scope))
+      capabilities: this._discover(ctx)
         .map(cap => ({
           name: cap.name,
           mcp_name: cap.mcpName,

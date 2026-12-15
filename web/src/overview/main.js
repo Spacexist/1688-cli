@@ -21,6 +21,7 @@ const NAV_META = {
 
 let scrapePollTimer = null;
 let pubPollTimer = null;
+let productionEvents = null;
 let qrPollTimer = null;
 let prodSearchTimer = null;
 let qrRequest = 0;
@@ -94,7 +95,21 @@ function renderActiveView() {
   const main = document.getElementById("ovMain");
   if (!main) return;
   const nav = NAV_META[store.activeNav] ? store.activeNav : "dashboard";
-  if (nav === "dashboard") main.innerHTML = renderDashboardView();
+  if (nav === "dashboard") {
+    // Preserve expanded task receipts when a background poll repaints the dashboard.
+    const open = new Set([...main.querySelectorAll("[data-run][open]")].map(el => el.dataset.run));
+    const focus = document.activeElement;
+    const focusedRun = focus?.closest("[data-run]")?.dataset.run;
+    main.innerHTML = renderDashboardView();
+    for (const el of main.querySelectorAll("[data-run]")) {
+      if (open.has(el.dataset.run)) el.open = true;
+      if (el.dataset.run === focusedRun) {
+        const target = focus.matches("a") && el.querySelector("a") || el.querySelector("summary");
+        target.focus({ preventScroll: true });
+      }
+    }
+    if (focus?.id === "ovRunShop") document.getElementById("ovRunShop")?.focus({ preventScroll: true });
+  }
   else if (nav === "seller") main.innerHTML = renderSeller();
   else if (nav === "products") main.innerHTML = renderProductsView();
   else if (nav === "sourcing") main.innerHTML = renderSourcingView();
@@ -214,7 +229,36 @@ async function refreshAllData() {
   renderActiveView();
 }
 
-function scheduleBackgroundPolls() {
+async function refreshTaskProgress() {
+  const request = trafficRequest;
+  const [pub] = await Promise.all([
+    api.get("/1688/publish-tasks?limit=120", { skipHydrate: true }).catch(() => null),
+    loadSellerSummary()
+  ]);
+  if (!store.disposed && request === trafficRequest && pub?.tasks) store.publishTasks = pub.tasks;
+}
+
+function onTaskUpdate() {
+  if (store.activeNav === "dashboard") scheduleBackgroundPolls(true);
+}
+
+// Events only invalidate the view. Reload through the scoped API.
+function syncProductionEvents() {
+  if (store.disposed || store.activeNav !== "dashboard") {
+    productionEvents?.close();
+    productionEvents = null;
+    return;
+  }
+  productionEvents ??= window.FashionClipAuth.connectTicketSse({
+    onmessage({ data }) {
+      let event;
+      try { event = JSON.parse(data); } catch { return; }
+      if (event.resource === "ali1688" && ["production_updated", "publish_updated"].includes(event.action)) onTaskUpdate();
+    }
+  });
+}
+
+function scheduleBackgroundPolls(refreshProduction = false) {
   const hasRunningScrape = store.scrapeJobs.some(j => j.status === "running" || j.status === "queued");
   if (hasRunningScrape && !scrapePollTimer && !store.disposed) {
     scrapePollTimer = setTimeout(async () => {
@@ -244,16 +288,16 @@ function scheduleBackgroundPolls() {
     }, 2200);
   }
 
-  const hasRunningPub = store.publishTasks.some(t => t.status === "queued" || t.status === "running");
-  if (hasRunningPub && !pubPollTimer && !store.disposed) {
+  const active = task => task.status === "queued" || task.status === "running";
+  if ((refreshProduction || store.seller.runs.some(active) || store.publishTasks.some(active)) && !pubPollTimer && !store.disposed) {
     pubPollTimer = setTimeout(async () => {
       pubPollTimer = null;
-      const r = await api.get("/1688/publish-tasks?limit=120", { skipHydrate: true }).catch(() => null);
-      if (r?.tasks) store.publishTasks = r.tasks;
+      await refreshTaskProgress();
+      if (store.disposed) return;
       if (["dashboard", "publish"].includes(store.activeNav)) renderActiveView();
       else syncChrome();
       scheduleBackgroundPolls();
-    }, 2000);
+    }, refreshProduction ? 500 : 2000);
   }
 }
 
@@ -262,6 +306,7 @@ async function navigate(navKey) {
   if (valid !== "products") clearTimeout(prodSearchTimer);
   if (valid !== store.activeNav) document.getElementById("ovMain")?.scrollTo(0, 0);
   store.activeNav = valid;
+  syncProductionEvents();
   if (window.location.hash !== "#" + valid) {
     history.replaceState(null, "", "#" + valid);
   }
@@ -281,6 +326,9 @@ async function navigate(navKey) {
     store.trafficDays = store.trendDays;
     store.trafficOverview = null;
     await load1688Data();
+  } else if (valid === "dashboard") {
+    await refreshTaskProgress();
+    scheduleBackgroundPolls();
   }
   renderActiveView();
 }
@@ -761,6 +809,11 @@ function bindEvents() {
   });
 
   main?.addEventListener("change", async e => {
+    if (e.target.id === "ovRunShop") {
+      store.seller.runShop = e.target.value;
+      renderActiveView();
+      return;
+    }
     const chk = e.target.closest("[data-tpl-check]");
     if (chk) {
       const id = Number(chk.dataset.tplCheck);
@@ -1007,14 +1060,18 @@ async function boot() {
 
   on("theme-change", () => syncChrome());
   bindEvents();
+  syncProductionEvents();
   await refreshAllData();
 
   document.getElementById("ovBoot").hidden = true;
   document.getElementById("ovApp").hidden = false;
   renderActiveView();
 
+  window.addEventListener("focus", onTaskUpdate);
   window.addEventListener("pagehide", () => {
     store.disposed = true;
+    syncProductionEvents();
+    window.removeEventListener("focus", onTaskUpdate);
     if (scrapePollTimer) clearTimeout(scrapePollTimer);
     if (pubPollTimer) clearTimeout(pubPollTimer);
     if (qrPollTimer) clearTimeout(qrPollTimer);

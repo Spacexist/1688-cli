@@ -101,6 +101,31 @@ button.sl-row:hover,.sl-reminder:hover { background:var(--bg-subtle); }
 .sl-reminder { font-size:12.5px; gap:10px 24px; text-align:left; color:var(--text-2); padding:9px; background:none; border:0; border-top:1px solid var(--border); }
 .sl-reminder b { margin-right:auto; color:var(--text-1); overflow-wrap:anywhere; }
 .sl-reminder strong { margin-left:5px; color:var(--accent-copper); }
+.ov-runs { flex:none; gap:0; font-variant-numeric:tabular-nums; }
+.ov-runs .ov-card-head { margin-bottom:9px; }
+.ov-runs select { max-width:54%; }
+.ov-runs summary { cursor:pointer; }
+.ov-runs :focus-visible { outline:2px solid var(--accent-iris); outline-offset:2px; border-radius:6px; }
+.ov-run { border-top:1px solid var(--border); overflow-wrap:anywhere; }
+.ov-run summary {
+  display:grid; align-items:center; justify-items:start; padding:10px 4px;
+  grid-template-columns:102px minmax(0,2fr) minmax(0,3fr) 18px; gap:6px 14px;
+}
+.ov-run summary:hover { background:var(--bg-subtle); }
+.ov-run summary .ov-shelf-info { max-width:100%; }
+.ov-run[open] summary svg { transform:rotate(180deg); }
+.ov-run small { display:block; color:var(--text-2); font-size:12px; }
+.ov-run-detail { display:grid; gap:8px; justify-items:start; background:var(--bg-subtle); padding:14px; border-radius:10px; margin-bottom:10px; }
+.ov-run-detail ul { margin:4px 0 0; padding-left:18px; }
+.ov-run-detail li::marker { color:var(--warn); }
+[data-theme="alabaster"] .ov-run .ov-badge.warn { color:#965000; }
+.ov-run-more>summary { min-height:32px; line-height:32px; color:var(--text-2); font-size:12px; }
+@media (max-width:720px) {
+  .ov-run summary { grid-template-columns:minmax(0,1fr) auto 16px; gap:6px; }
+  .ov-run summary .ov-shelf-info { grid-area:1 / 1; }
+  .ov-run-result { grid-area:2 / 1 / auto / -1; }
+  .ov-runs select,.ov-run-detail a,.ov-run-more>summary { min-height:44px; }
+}
 .sl-page .ov-empty { color:var(--text-2); }
 [data-theme="alabaster"] .sl-tag.warn { color:#965000; }
 [data-theme="alabaster"] .sl-tag.ok { color:#047451; }

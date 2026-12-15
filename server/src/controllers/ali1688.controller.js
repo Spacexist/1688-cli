@@ -1,4 +1,5 @@
 const { requireTenantId } = require("../db/tenant-context");
+const { hasScope } = require("../kernel/scopes");
 
 /** Express HTTP controller for 1688 shop bindings and company URL scraping. */
 class Ali1688Controller {
@@ -161,7 +162,19 @@ class Ali1688Controller {
   }
 
   sellerOverview(request, response) {
-    const data = this.service.sellerOverview(requireTenantId());
+    const scopes = request.auth.scopes ?? (request.auth.apiTokenId ? [] : ["*"]);
+    const data = this.service.sellerOverview(requireTenantId(), hasScope(scopes, "products:read"));
+    response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
+  }
+
+  createProductionRun(request, response) {
+    const data = this.service.production.create(request.validatedBody, requireTenantId(), request.requestId);
+    response.status(202).json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
+  }
+
+  getProductionRun(request, response) {
+    const input = { ...request.validatedParams, ...request.validatedQuery };
+    const data = this.service.production.get(input, requireTenantId());
     response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
   }
 
