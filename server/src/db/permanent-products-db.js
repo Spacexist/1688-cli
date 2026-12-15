@@ -3,7 +3,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const ProductContract = require("../../../shared/product-contract");
-const { assertImageMetadataOnly } = require("../storage/image-metadata");
+const { productFacts } = require("../schemas/product-draft.schema");
+const { assertImageMetadataOnly, withoutImageSignature } = require("../storage/image-metadata");
 
 const PERMANENT_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS permanent_products (
@@ -58,7 +59,7 @@ function cleanStringList(values) {
   const out = [];
   const seen = new Set();
   for (let i = 0; i < list.length; i += 1) {
-    const val = String(list[i] || "").trim();
+    const val = withoutImageSignature(String(list[i] || "").trim());
     if (!val || /^data:image\//i.test(val) || seen.has(val)) continue;
     seen.add(val);
     out.push(val);
@@ -67,7 +68,7 @@ function cleanStringList(values) {
 }
 
 function sanitizeImageRef(url) {
-  const clean = String(url || "").trim();
+  const clean = withoutImageSignature(String(url || "").trim());
   if (!clean || /^data:image\//i.test(clean)) return "";
   return clean;
 }
@@ -83,7 +84,7 @@ function compactSkus(rawSkus) {
       SubSku2: String(row.SubSku2 || ""),
       sku_price: row.sku_price === undefined || row.sku_price === null ? "" : row.sku_price,
       sku_original_price: row.sku_original_price === undefined || row.sku_original_price === null ? "" : row.sku_original_price,
-      sku_stock: row.sku_stock === undefined || row.sku_stock === null ? 0 : row.sku_stock,
+      sku_stock: row.sku_stock ?? null,
       sku_weight: row.sku_weight === undefined || row.sku_weight === null ? 0 : row.sku_weight,
       sku_length: row.sku_length === undefined || row.sku_length === null ? "" : row.sku_length,
       sku_width: row.sku_width === undefined || row.sku_width === null ? "" : row.sku_width,
@@ -222,6 +223,7 @@ function extractMinimalProductJson(record, options = {}) {
     workspace_main_id: stored.main_id !== undefined && stored.main_id !== null ? String(stored.main_id) : "",
     version: Math.max(1, Number(stored.version || 1) || 1),
     product_name: productName,
+    ...productFacts(stored),
     product_category: productCategory,
     category_ids: Array.isArray(categoryIds) ? categoryIds : [],
     score,

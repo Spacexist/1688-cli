@@ -4,7 +4,7 @@ const { createSafeDiagnosticsValue } = require("../services/diagnostics.service"
 
 /** Mask sensitive token/secret query parameter values while preserving the request URL structure. */
 function maskSensitiveUrl(rawUrl) {
-  return String(rawUrl || "").replace(/([?&](?:token|access_token|refresh_token|secret|password|apikey|api_key)=)[^&]+/gi, "$1***");
+  return String(rawUrl || "").replace(/([?&](?:token|access_token|refresh_token|secret|password|apikey|api_key|sig)=)[^&]+/gi, "$1***");
 }
 
 /** Build a compact, redacted subset of HTTP headers useful for audit & diagnostics inspection. */
@@ -185,7 +185,7 @@ function attachRequestContext(request, response, next) {
     flushAuditResponses(request.responsePayload);
     const elapsedMs = Date.now() - startedAt;
     const reqSnapshot = buildSafeRequestSnapshot(request);
-    const respPayload = request.responsePayload === undefined ? null : request.responsePayload;
+    const respPayload = createSafeDiagnosticsValue(request.responsePayload ?? null, "");
     const respSnapshot = {
       status: response.statusCode,
       duration_ms: elapsedMs,

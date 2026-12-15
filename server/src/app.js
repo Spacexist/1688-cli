@@ -30,6 +30,7 @@ const directImageRuntimeModule = require("./services/direct-image-runtime.servic
 const productControllerModule = require("./controllers/product.controller");
 const imageControllerModule = require("./controllers/image.controller");
 const tenantImageCacheModule = require("./services/tenant-image-cache.proxy");
+const { ImageAssetService, openImageStore } = require("./services/image-asset.service");
 const configControllerModule = require("./controllers/config.controller");
 const providerControllerModule = require("./controllers/provider.controller");
 const diagnosticsControllerModule = require("./controllers/diagnostics.controller");
@@ -73,6 +74,7 @@ function isAllowedOrigin(origin, configuredOrigins) {
 function createApp(appOptions) {
   const opts = appOptions || {};
   const config = opts.config || configModule.readServerConfig();
+  const imageStore = openImageStore(config.storage);
   const db = opts.db || sqliteModule.openSqliteDatabase(config.storage.dbFilePath);
   const permanentProductsDbFilePath = (config.storage && config.storage.permanentProductsDbFilePath)
     || path.join(path.dirname(config.storage.dbFilePath), "permanent_products.db");
@@ -159,6 +161,7 @@ function createApp(appOptions) {
 
   const imageCpuPool = opts.imageCpuPool || new ImageCpuPool(config.image_cpu_pool);
   const images = new tenantImageCacheModule.TenantImageCacheProxy({
+    assets: imageStore && new ImageAssetService({ db, store: imageStore }),
     tenantsDirectory: config.storage.tenantsDirectory,
     imageUrlSignSecret: config.security.imageUrlSignSecret,
     useXAccelRedirect: config.security.useXAccelRedirect,
@@ -349,7 +352,7 @@ function createApp(appOptions) {
 
   // Tenant-isolated signed image route
   app.get("/api/v1/cache/image/:tenantId/*filepath", function serveTenantSignedImage(request, response) {
-    images.serveHttpImage(request, response, authService);
+    return images.serveHttpImage(request, response, authService);
   });
 
   const capabilityRegistry = new CapabilityRegistry();

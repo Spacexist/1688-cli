@@ -13,6 +13,20 @@ export function extractEphemeralSha(source, expectedTenantId) {
   return match[2];
 }
 
+/** Enumerate full product image positions in display order for saves and preflight. */
+export function* productImageSlots(product) {
+  function* slots(label, urls = [], primary) {
+    const first = String(primary || "").split("?")[0];
+    if (first && !urls.some(url => String(url).split("?")[0] === first)) urls = [primary, ...urls];
+    for (const [index, ref] of urls.entries()) yield { ref, position: label + "第 " + (index + 1) + " 张" };
+  }
+  yield* slots("主图", product.gallery_image_urls, product.main_image_url);
+  yield* slots("详情图", product.detail_image_urls);
+  for (const [index, sku] of (product.sku || []).entries()) {
+    yield* slots("SKU " + (sku.sku_id || "#" + (index + 1)) + " 规格图", sku.sku_image_urls, sku.sku_image_url);
+  }
+}
+
 export function openLocalAssetDb() {
   if (!sharedDbPromise) {
     sharedDbPromise = new Promise((resolve, reject) => {

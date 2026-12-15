@@ -33,7 +33,7 @@ const reads = new Set(["shops","products","tasks","competitors","sales"].map(k=>
   "ali1688_get_scrape_job","ali1688_prepare_publish","ali1688_get_publish_delivery","ali1688_list_seller_offers",
   "ali1688_get_seller_offer","ali1688_traffic_overview","local_list_publish_templates"
 ]));
-const fields = "id name shop_id shop_name login_status platform platform_id product_id product_name version sku_id sku_price sku_stock status stage task_id batch_id offer_id draft_id draft_url url verified saved error_code error_message blockers unverified total".split(" ");
+const fields = "id name shop_id shop_name login_status platform platform_id product_id product_name cargo_number min_order unit version sku_id sku_price sku_stock status stage task_id batch_id offer_id draft_id draft_url url verified saved error_code error_message blockers unverified total image_storage mode label code message".split(" ");
 function brief(value) {
   if (!value || typeof value!=="object") return typeof value==="string"?value.slice(0,120):value;
   if (Array.isArray(value)) return value.slice(0,5).map(brief);

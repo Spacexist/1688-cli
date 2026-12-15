@@ -104,8 +104,9 @@ function createApiRouter(options) {
   router.get("/events", connectEvents);
   router.get("/config", adminOnly, config.getPublicConfig.bind(config));
 
-  router.post("/cache/images", authed, validationModule.validate(schemaModule.imageCacheSchema, "body"), images.cacheImage.bind(images));
-  router.post("/cache/assets", authed, images.uploadAsset.bind(images));
+  const upload = images.storesOriginals ? writeProducts : authed;
+  router.post("/cache/images", upload, validationModule.validate(schemaModule.imageCacheSchema, "body"), images.cacheImage.bind(images));
+  router.post("/cache/assets", upload, images.uploadAsset.bind(images));
   router.post("/cache/assets/:assetId/ack", authed, images.acknowledgeAsset.bind(images));
   router.get("/cache/candidate-image", authed, validationModule.validate(schemaModule.candidateImageQuerySchema, "query"), images.getCandidateImage.bind(images));
   return router;

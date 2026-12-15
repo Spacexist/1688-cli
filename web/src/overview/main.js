@@ -155,6 +155,7 @@ async function loadProducts({ page = 0 } = {}) {
   if (request !== productsRequest) return;
   store.products = Array.isArray(res?.records) ? res.records : [];
   store.productSummary = res?.summary || { total: store.products.length };
+  store.imageStorage = res?.image_storage;
   store.productPagination = res?.pagination || { offset, limit, total: store.products.length };
 }
 

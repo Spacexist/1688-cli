@@ -3,11 +3,12 @@ const path = require("node:path");
 const { EphemeralImageService } = require("./ephemeral-image.service");
 const { requireTenantId, getTenantContext, runWithTenantContext } = require("../db/tenant-context");
 const { ConcurrencyController } = require("./concurrency-controller");
+const { hasScope } = require("../kernel/scopes");
 const cryptoService = require("./crypto.service");
 
 /**
  * Multi-tenant proxy over ImageCacheService.
- * New images live in bounded tenant memory; historical disk images are read-only.
+ * The private server store and the transient transport share the existing signed URLs.
  * HMAC-signed local URLs and tenant context prevent cross-tenant reads.
  */
 class TenantImageCacheProxy {
@@ -18,6 +19,7 @@ class TenantImageCacheProxy {
     this.signSecret = String(settings.imageUrlSignSecret || "dev-image-sign-secret");
     this.useXAccelRedirect = Boolean(settings.useXAccelRedirect);
     this.cpuPool = settings.cpuPool || null;
+    this.assets = settings.assets || null;
     this.resultDownloads = new ConcurrencyController({ getConcurrency: () => 4, getPerAccountConcurrency: () => 2 });
     this.resultDownloadSequence = 0;
     this.closed = false;
@@ -34,6 +36,21 @@ class TenantImageCacheProxy {
     this.sweepTimer = setInterval(() => { for (const instance of this.instances.values()) instance.sweep(); }, 30000);
     this.sweepTimer.unref();
     fs.mkdirSync(this.tenantsDirectory, { recursive: true });
+  }
+
+  storageStatus(product) {
+    if (!this.assets) return { mode: "local", label: "仅本机可用" };
+    return { mode: "server", label: "服务器磁盘",
+      ...(product ? { asset_ids: this.assets.listForProduct(product) } : {}) };
+  }
+
+  /** Always re-open indexed originals before publishing. Legacy browser inputs still work. */
+  async readAssetById(sha) {
+    if (!/^[a-f0-9]{64}$/.test(sha)) return null;
+    const tenantId = requireTenantId();
+    const row = this.assets?.find(sha, tenantId);
+    if (row) return this.assets.read(row);
+    return this.readLocalImage(this.publicPrefix + "/ephemeral/input-" + sha);
   }
 
   /** Dynamically reflect the authenticated tenant's URL prefix (used by ProviderService validation). */
@@ -60,6 +77,7 @@ class TenantImageCacheProxy {
     instance = new EphemeralImageService({
       cacheDirectory: tenantCacheDir,
       imageDirectory: tenantImageDir,
+      assets: this.assets,
       pool: this.pool,
       cpuPool: this.cpuPool,
       tenantId
@@ -85,7 +103,7 @@ class TenantImageCacheProxy {
         const signed = cryptoService.signImageRelativePath(tenantId, relPath, this.signSecret);
         return prefix + relPath + "?exp=" + signed.exp + "&sig=" + encodeURIComponent(signed.sig);
       }
-      return value;
+      return cleanPath.startsWith(this.publicBasePrefix + "/") ? cleanPath : value;
     }
     if (Array.isArray(value)) {
       return value.map((item) => this.resignValue(item, tenantId));
@@ -103,30 +121,30 @@ class TenantImageCacheProxy {
   }
 
   /** Serve a tenant image after verifying either short-lived HMAC signature or matching Bearer token. */
-  serveHttpImage(request, response, authService) {
+  async serveHttpImage(request, response, authService) {
     const tenantId = Number(request.params.tenantId);
     const rawPath = Array.isArray(request.params.filepath)
       ? request.params.filepath.join("/")
       : String(request.params.filepath || request.params[0] || "");
     const wildcard = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!Number.isFinite(tenantId) || tenantId <= 0 || !wildcard || wildcard.indexOf("..") >= 0) {
+    if (!Number.isSafeInteger(tenantId) || tenantId <= 0 || !wildcard || wildcard.indexOf("..") >= 0) {
       response.status(400).json({ ok: false, error: { code: "INVALID_IMAGE_PATH", message: "图片路径非法。" } });
       return;
     }
     let authorized = false;
     const exp = request.query && request.query.exp;
     const sig = request.query && request.query.sig;
-    if (exp && sig && cryptoService.verifyImageRelativePath(tenantId, wildcard, exp, sig, this.signSecret)) {
-      authorized = true;
-    } else if (authService && request.get("Authorization")) {
+    // An explicit caller must match the workspace, even when a different workspace's signed URL was copied.
+    if (authService && request.get("Authorization")) {
       try {
         const auth = authService.verifyBearerRequest(request.get("Authorization"), request.clientIp || request.ip);
-        if (auth.role === "admin" || auth.tenantId === tenantId) {
-          authorized = true;
-        }
+        authorized = auth.tenantId === tenantId && (!auth.apiTokenId ||
+          ["products:read", "canvas:read"].some(scope => hasScope(auth.scopes, scope)));
       } catch (error) {
         authorized = false;
       }
+    } else if (exp && sig) {
+      authorized = cryptoService.verifyImageRelativePath(tenantId, wildcard, exp, sig, this.signSecret);
     }
     if (!authorized) {
       response.status(403).json({ ok: false, error: { code: "IMAGE_ACCESS_DENIED", message: "图片签名无效或无权访问该租户图片。" } });
@@ -134,15 +152,18 @@ class TenantImageCacheProxy {
     }
 
     if (wildcard.startsWith("ephemeral/")) {
+      const match = /^ephemeral\/(input|result)-([a-f0-9]{64})$/.exec(wildcard);
+      const row = match && this.assets?.find(match[2], tenantId);
       const instance = this.forTenant(tenantId);
-      const asset = instance.readLocalImage(instance.publicPrefix + "/" + wildcard);
+      const asset = row ? await this.assets.read(row) : instance.readLocalImage(instance.publicPrefix + "/" + wildcard);
       if (asset) {
         response.setHeader("Cache-Control", "private, no-store");
         response.setHeader("Content-Type", asset.mimeType);
         response.setHeader("X-Image-Sha256", asset.sha256);
-        response.setHeader("X-Image-Generated", asset.generated ? "1" : "0");
+        response.setHeader("X-Image-Generated", match?.[1] === "result" ? "1" : "0");
         return response.send(asset.buffer);
       }
+      if (row) return response.status(404).json({ ok: false, error: { code: "IMAGE_NOT_FOUND", message: "服务器缺少原图，请重新附加同一文件。" } });
       const diskFallback = this.findDiskFallbackByEphemeralPath(tenantId, wildcard);
       if (diskFallback) {
         if (this.useXAccelRedirect) {

@@ -14,6 +14,7 @@ function makeTestApp() {
   const config = Object.assign({}, baseCfg, {
     storage: Object.assign({}, baseCfg.storage, {
       storageRoot: dir,
+      privateImagesDirectory: "",
       dbFilePath: path.join(dir, "db", "fashionclip.db"),
       permanentProductsDbFilePath: path.join(dir, "db", "permanent_products.db"),
       tenantsDirectory: path.join(dir, "tenants"),
