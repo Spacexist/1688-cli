@@ -22,6 +22,10 @@ const labels = {
   account_get_profile:"账户", account_get_billing_summary:"账单",account_estimate_credits:"额度",
   products_list_summary:"商品库 搜索 货号",products_get_detail:"商品详情",products_delete_one:"删除商品",
   products_export_json:"导出商品",canvas_save_product_draft:"保存商品草稿 库存 修改价格",
+  canvas_list_templates:"主图 SKU 套版模板",
+  production_images_list:"商品图片 制图任务 生图估价",production_images_get:"图片任务进度 候选图 扣费",
+  production_images_compose:"主图 SKU 图片套版",production_images_generate:"图片生成 生图 单张重做",
+  production_images_adopt:"选图 采用候选图片",production_images_resume_download:"图片重新下载",
   ali1688_list_shops:"店铺",ali1688_get_shop_status:"店铺登录状态",ali1688_list_companies:"采集公司",
   ali1688_get_company_products:"公司商品",ali1688_scrape_company:"采集店铺商品",
   ali1688_list_scrape_jobs:"采集任务",ali1688_list_publish_tasks:"发品任务 上架",
@@ -33,7 +37,8 @@ const reads = new Set(["shops","products","tasks","competitors","sales","get_run
   "ali1688_list_cdp","products_get_detail","products_export_json","account_get_profile","account_get_billing_summary","account_estimate_credits",
   "ali1688_get_shop_status","ali1688_list_companies","ali1688_get_company_products","ali1688_list_scrape_jobs",
   "ali1688_get_scrape_job","ali1688_prepare_publish","ali1688_get_publish_delivery","ali1688_list_seller_offers",
-  "ali1688_get_seller_offer","ali1688_traffic_overview","local_list_publish_templates"
+  "ali1688_get_seller_offer","ali1688_traffic_overview","local_list_publish_templates",
+  "canvas_list_templates","production_images_list","production_images_get"
 ]));
 const fields = ("id name shop_id shop_name login_status platform platform_id product_id product_name cargo_number min_order unit version " +
   "sku_id sku_price sku_stock status stage task_id batch_id offer_id draft_id draft_url url verified saved error_code error_message blockers unverified total " +
@@ -43,9 +48,12 @@ function brief(value) {
   if (Array.isArray(value)) return value.slice(0,5).map(brief);
   return Object.fromEntries(fields.filter(k=>Object.hasOwn(value,k)).map(k=>[k,brief(value[k])]));
 }
+fields.push("job_id","candidate_id","action","target","kind","index","adopted_version","can_resume_download","credits_cost",
+  "estimate","count","unit_credits","total_credits","billing_refunded","storage",
+  "channel","configured","supports_reference");
 function summary(data) {
   const out=brief(data);
-  for(const key of ["routes","records","shops","tasks","competitors","products","product","results","items","pagination","targets","preflight"]) {
+  for(const key of ["routes","records","shops","tasks","competitors","products","product","results","items","pagination","targets","preflight","jobs","candidates"]) {
     if(data?.[key]) out[key]=brief(data[key]);
   }
   if (JSON.stringify(out).length >= 2000) return brief(data);
@@ -101,7 +109,8 @@ function progressive(call) {
     }
     if(!["read","write"].includes(name)||typeof a.action!=="string") return result({error:"请选择 read 或 write，并指定 action"},true);
     const op=alias.get(a.action)||a.action;
-    if(reads.has(op)!==(name==="read")) return result({error:"操作类型不匹配，请用 lookup 查询该操作。"},true);
+    // Earlier clients sent template reads through write. Keep that route while exposing read.
+    if(op!=="canvas_list_templates"&&reads.has(op)!==(name==="read")) return result({error:"操作类型不匹配，请用 lookup 查询该操作。"},true);
     const r=await invoke(op,a.args||{});
     const data=r.result?.structuredContent;
     if(!data) return r;

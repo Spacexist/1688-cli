@@ -220,6 +220,23 @@ CREATE INDEX IF NOT EXISTS idx_products_tenant_main ON products(tenant_id, temu_
 CREATE INDEX IF NOT EXISTS idx_products_tenant_source ON products(tenant_id, platform, product_id);
 CREATE INDEX IF NOT EXISTS idx_products_tenant_bound ON products(tenant_id, CAST(json_extract(payload_json, '$.bound_1688_platform_id') AS TEXT), sort_order, id) WHERE json_valid(payload_json);
 
+-- One immutable receipt per compose, generation batch or adoption. Generated
+-- pages and their settlement records stay in the existing toolbox task store.
+CREATE TABLE IF NOT EXISTS product_image_operations (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL,
+  product_row_id INTEGER NOT NULL,
+  key_hash TEXT NOT NULL,
+  input_hash TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('compose','generate','adopt')),
+  receipt_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(tenant_id, key_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_product_image_jobs ON product_image_operations(tenant_id, job_id, action);
+CREATE INDEX IF NOT EXISTS idx_product_image_recent ON product_image_operations(tenant_id, product_row_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS product_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

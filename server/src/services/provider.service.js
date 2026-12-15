@@ -329,7 +329,7 @@ class ProviderService {
     if (bytes > 32 * 1024 * 1024) throw createProviderError("参考图总量超过 32MB。", 413, "IMAGE_REFERENCES_TOO_LARGE");
   }
   retainImageInputs(sources, owner) { this.images?.retainAssets?.(sources, owner); }
-  releaseImageInputs(sources, owner) { this.images?.releaseAssets?.(sources, owner); }
+  releaseImageInputs(sources, owner, keepUntilExpiry) { this.images?.releaseAssets?.(sources, owner, { keepUntilExpiry }); }
 
   /** Return the image provider configuration without exposing its API key. */
   getImageConfig() {

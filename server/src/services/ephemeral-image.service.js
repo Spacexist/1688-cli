@@ -91,6 +91,22 @@ class EphemeralImageService extends ImageCacheService {
     return entry ? { buffer: entry.buffer, mimeType: entry.meta.mime, extension: this.getExtension(entry.meta.mime), ...entry.meta, generated: entry.generated } : null;
   }
   localUrlExists(source) { return Boolean(this.readLocalImage(source)); }
+  async adoptResult({ buffer, sha256 }) {
+    // A local result can be removed by ACK. A server result keeps its provenance.
+    if (!this.assets) return (await this.putAsync(buffer, { sha256 })).image_url;
+    if (this.assets.find(sha256, this.tenantId)) return this.toLocalUrl("ephemeral/result-" + sha256);
+    // A legacy result read from the old tenant directory still needs to be stored.
+    return (await this.put(buffer, { sha256 }, true)).image_url;
+  }
+  // An ACK removes the temporary result. Reuse a reattached original with
+  // identical content, without reading each candidate file from disk on list.
+  resolveResultUrl(source) {
+    const id = this.assetId(source);
+    if (id.startsWith("result-") && !this.entries.has(id) && this.entries.has("input-" + id.slice(7))) {
+      return source.replace("/ephemeral/result-", "/ephemeral/input-");
+    }
+    return source;
+  }
   acknowledge(id) {
     this.sweep();
     const entry = this.entries.get(String(id));
