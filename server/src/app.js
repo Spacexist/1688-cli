@@ -246,6 +246,7 @@ function createApp(appOptions) {
       });
   const ali1688Service = new Ali1688Service({
     repository: new Ali1688Repository({ db, encryptionMasterKey: config.security.encryptionMasterKey }),
+    authService,
     mcpClient: ali1688McpClient,
     processManager: ali1688ProcessManager,
     images,
@@ -468,6 +469,7 @@ function createApp(appOptions) {
     next();
   });
   app.use(errorModule.handleApiError);
+  ali1688Service.production.recover();
   return app;
 }
 

@@ -52,6 +52,7 @@ export const store = {
   // 1688 Matrix & Templatized Sourcing
   seller: {
     summaries: [], shopId: null, metric: "uv", busy: new Set(), list: null,
+    runs: [], runShop: "all",
     filter: "all", page: 1, query: "", loading: false, error: "", summaryError: ""
   },
   shops: [],

@@ -132,9 +132,9 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
       const shopId = z.number().int().positive();
       registry.register({
         ...sellerTool, name: "ali1688.seller_overview", title: "卖家经营与订单待办",
-        description: "Read saved seller metrics for each shop, including coverage and timestamps. Archive data is historical.",
+        description: "Read saved seller metrics, coverage and timestamps. Includes recent production runs with products:read. Archive data is historical.",
         inputSchema: z.strictObject({}),
-        handler: (_, ctx) => ali1688Service.sellerOverview(ctx.tenantId)
+        handler: (_, ctx) => ali1688Service.sellerOverview(ctx.tenantId, ctx.hasScope("products:read"))
       });
       registry.register({
         ...sellerTool, name: "ali1688.list_seller_offers", title: "检索店铺商品",

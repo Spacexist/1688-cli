@@ -55,6 +55,8 @@ class McpToolPolicy {
   }
 
   _enforceExternalActionGuard(capability, input) {
+    // Strictly validated goals. The draft handler separately checks the publish scope.
+    if (capability.name === "ali1688.create_production_run" && ["preflight", "draft"].includes(input.goal)) return;
     // Live external 1688 publish requires explicit confirmation; draft mode is safe by default.
     if (["ali1688.publish_batch", "ali1688.retry_publish_task"].includes(capability.name)) {
       const mode = String(input.mode || "draft").trim().toLowerCase();

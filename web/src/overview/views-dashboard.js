@@ -3,6 +3,7 @@ import { esc, fmtNum, store } from "./store.js";
 import { renderMultiShopTrafficSvg } from "./views-shops.js";
 
 import { sellerReminders } from "./views-seller.js";
+import { renderProductionRuns } from "./views-production.js";
 
 const SVG_ARROW_UR = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>`;
 const SVG_PLUS = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
@@ -29,7 +30,9 @@ export function renderDashboardView() {
   const ranked = [...shops].sort((a, b) => (byShop.get(String(b.id))?.gmv ?? -1) - (byShop.get(String(a.id))?.gmv ?? -1));
   const warnShops = shops.filter(s => s.login_status !== "online");
   const pubTasks = store.publishTasks || [];
-  const failedPub = pubTasks.filter(t => ["failed", "paused_human", "submitted", "unconfirmed"].includes(t.status)).slice(0, 3);
+  const linkedTasks = new Set(store.seller.runs.map(r => r.task_id).filter(Boolean));
+  const failedPub = pubTasks.filter(t => !linkedTasks.has(t.id) &&
+    ["failed", "paused_human", "submitted", "unconfirmed"].includes(t.status)).slice(0, 3);
 
   const ps = store.productSummary || {};
   const totalProd = Number(ps.total || 0);
@@ -62,6 +65,8 @@ export function renderDashboardView() {
 
 
   return `
+    ${renderProductionRuns()}
+
     ${lt ? `
       <section class="ov-live-bar">
         <div class="ov-row wrap" style="gap:16px;">

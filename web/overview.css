@@ -352,6 +352,7 @@ a { color: inherit; }
 
 /* Compact Unified 4-Cell Glass Metric Ribbon */
 .ov-metric-ribbon {
+  flex: none;
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
   box-shadow: var(--bevel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);

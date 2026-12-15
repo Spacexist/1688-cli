@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 50 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 52 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -43,6 +43,8 @@
 | `ali1688_get_login_qr` | 获取店铺登录二维码 | `ali1688:publish` | write |
 | `ali1688_get_scrape_job` | 查询采集任务与入库商品 | `ali1688:read` | read |
 | `ali1688_prepare_publish` | 逐店预检发品资料 | `ali1688:read` | read |
+| `ali1688_create_production_run` | 创建单店生产任务 | `ali1688:read` | external_action |
+| `ali1688_get_production_run` | 查询生产任务进度与回执 | `ali1688:read` | read |
 | `ali1688_publish_batch` | 创建店铺草稿或正式上架 | `ali1688:publish` | external_action |
 | `ali1688_retry_publish_task` | 恢复失败或暂停的发品任务 | `ali1688:publish` | external_action |
 | `ali1688_reconcile_publish_batch` | 按批次回查在售并交付 | `ali1688:traffic` | write |

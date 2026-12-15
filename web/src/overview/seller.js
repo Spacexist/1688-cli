@@ -18,10 +18,13 @@ export async function loadSellerSummary() {
     const result = await api.get("/1688/seller/overview", options);
     if (seq !== summaryRequest) return;
     state.summaries = result.shops;
+    state.runs = result.production_runs || [];
+    if (!state.runs.some(r => String(r.shop_id) === state.runShop)) state.runShop = "all";
     state.summaryError = "";
   } catch (err) {
     if (seq !== summaryRequest) return;
     state.summaries = [];
+    state.runs = [];
     state.summaryError = err.message || "暂时无法读取卖家数据";
   }
 }

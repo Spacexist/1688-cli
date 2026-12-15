@@ -1,12 +1,15 @@
 const { randomUUID, createHash } = require("node:crypto");
 const net = require("node:net");
 const { inputRefs, publishAssets } = require("./ali1688-publish-assets");
+const { ProductionRunService, draftUrl } = require("./production-run.service");
 const { fetchSeller } = require("./ali1688-seller.fetcher");
 const { publicationDate } = require("../repositories/competitor-watch.repository");
 const { withoutImageSignature } = require("../storage/image-metadata");
 const { getTenantContext, requireTenantId, runWithTenantContext } = require("../db/tenant-context");
 const { Ali1688TrafficFetcher } = require("./ali1688-traffic.fetcher");
 const { cdpConfigSchema, cdpIdSchema } = require("../schemas/ali1688.schemas");
+
+const shopRouteId = shop => "cdp-" + shop.id;
 
 /** Validate and normalize a 1688 company/shop URL before dispatching to browser automation. */
 function normalize1688CompanyUrl(rawUrl) {
@@ -93,6 +96,7 @@ function toCanonical1688CollectSource(product, company, fetchedAt) {
 class Ali1688Service {
   constructor(options = {}) {
     this.repository = options.repository;
+    this.production = new ProductionRunService(this.repository?.production, this, options.authService);
     this.mcpClient = options.mcpClient;
     this.processManager = options.processManager || null;
     this.collection = options.collection || null;
@@ -128,7 +132,7 @@ class Ali1688Service {
   }
 
   browserRoutes(tenant) {
-    return { routes:this.listShops(tenant).map(s=>({ id:"cdp-"+s.id,shop_id:s.id,shop:s.name,
+    return { routes:this.listShops(tenant).map(s=>({ id:shopRouteId(s),shop_id:s.id,shop:s.name,
       config:s.cdp,login_status:s.login_status })) };
   }
 
@@ -424,7 +428,7 @@ class Ali1688Service {
     }
   }
 
-  async preparePublish(input, explicitTenantId) {
+  async preparePublish(input, explicitTenantId, { production = false } = {}) {
     const tenantId = requireTenantId(explicitTenantId);
     const shops = new Map(this.listShops(tenantId).map(s => [s.id, s]));
     const archived = new Set(this.repository.sellerSummaries(tenantId).filter(s => s.source === "archive").map(s => s.shop_id));
@@ -442,6 +446,7 @@ class Ali1688Service {
       this._assertPublishVersion(item.product_platform, item.product_platform_id, p.product_version);
       await check(live, () => this._checkMinimumOrder(p, "live"));
       if (!p.gallery_image_urls.length) live.push({ code: "NO_MAIN_IMAGE", message: "缺少主图" });
+      if (!p.sku.length) blockers.push({ code: "NO_SKU", message: "缺少规格、单价和库存" });
       if (!p.sku.some(s => Number(s.sku_stock) > 0)) live.push({ code: "NO_STOCK", message: "缺少可售库存" });
       if (p.sku.some(s => !/^\d+(\.\d{1,2})?$/.test(String(s.sku_price)) || !(Number(s.sku_price) > 0)
         || !/^\d+$/.test(String(s.sku_stock)) || Number(s.sku_stock) > 2147483647)) {
@@ -450,15 +455,18 @@ class Ali1688Service {
       for (const shop_id of item.shop_ids) {
         const shop = shops.get(shop_id);
         const errors = [...blockers];
-        if (!shop || archived.has(shop_id)) errors.push({ code: shop ? "SELLER_ARCHIVE_ONLY" : "ALI1688_SHOP_NOT_FOUND" });
+        if (!shop || archived.has(shop_id)) errors.push({ code: shop ? "SELLER_ARCHIVE_ONLY" : "ALI1688_SHOP_NOT_FOUND",
+          message: shop ? "归档店铺只能查看" : "当前工作区找不到目标店铺" });
         else await check(errors, () => this._availablePublishSlot(tenantId, item, shop_id));
-        const cat_id = p.cat_id || shop?.publish_config?.default_cat_id || "1037271";
-        if (!/^[1-9]\d{0,19}$/.test(cat_id)) errors.push({ code: "INVALID_CATEGORY" });
-        rows.push({ shop_id, shop_name: shop?.name, login_status: shop?.login_status, cat_id,
+        const cat_id = p.cat_id || (production ? this.repository.production.shopCategory(shop_id, tenantId)
+          : shop?.publish_config?.default_cat_id || "1037271");
+        if (shop && !/^[1-9]\d{0,19}$/.test(cat_id)) errors.push({ code: "INVALID_CATEGORY", message: "请核对商品类目或店铺默认类目" });
+        rows.push({ shop_id, shop_name: shop?.name, cdp_id: shop && shopRouteId(shop), login_status: shop?.login_status, cat_id,
           platform: item.product_platform, platform_id: item.product_platform_id, version: p.product_version,
           title: p.title, cargo_number: p.cargo_number, min_order: p.min_order, unit: p.unit, unverified: p.unverified,
           main_images: p.gallery_image_urls.length, detail_images: p.detail_image_urls.length,
-          sku_count: p.sku.length, stock: p.sku.reduce((sum, s) => sum + (Number(s.sku_stock) || 0), 0),
+          sku_count: p.sku.length, stock: p.sku.length && p.sku.every(s => /^\d+$/.test(String(s.sku_stock)))
+            ? p.sku.reduce((sum, s) => sum + Number(s.sku_stock), 0) : null,
           sku_image_count: p.sku.filter(s => s.sku_image_url || s.sku_image_urls?.length).length,
           prices: [...new Set(p.sku.map(s => String(s.sku_price ?? "")))],
           blockers: errors, live_only_blockers: live });
@@ -486,7 +494,7 @@ class Ali1688Service {
     return { ...result, tasks: this.repository.publishBatchTasks(batchId, tenantId), delivery };
   }
 
-  async startMultiShopPublish(input, explicitTenantId, requestId) {
+  async startMultiShopPublish(input, explicitTenantId, requestId, { productionRun } = {}) {
     const tenantId = requireTenantId(explicitTenantId);
     const mode = input.mode === "live" ? "live" : "draft";
     if (mode === "live" && input.confirm !== true) {
@@ -494,7 +502,8 @@ class Ali1688Service {
     }
     const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
     const key = input.request_key;
-    const batchId = "pub1688_" + (key ? digest([tenantId, key]) : randomUUID().replace(/-/g, "")).slice(0, 16);
+    const identity = productionRun ? [tenantId, "production", productionRun.id] : [tenantId, key];
+    const batchId = "pub1688_" + (key ? digest(identity) : randomUUID().replace(/-/g, "")).slice(0, 16);
     const signature = key ? digest([tenantId, key, mode, input.items, !!input.verify_after_submit]) : undefined;
     if (key) {
       const preparing = this.pendingPublishReads.get(batchId);
@@ -509,11 +518,11 @@ class Ali1688Service {
       }
     }
     const tasks = await this._withPublishSlots(tenantId, input.items, key && batchId, () =>
-      this._queuePublishBatch(input, mode, batchId, signature, tenantId, requestId));
+      this._queuePublishBatch(input, mode, batchId, signature, tenantId, requestId, productionRun));
     return this._publishResult(batchId, tasks, tenantId, input.wait_seconds);
   }
 
-  async _queuePublishBatch(input, mode, batchId, signature, tenantId, requestId) {
+  async _queuePublishBatch(input, mode, batchId, signature, tenantId, requestId, productionRun) {
     // Read a product's assets once for all target shops. No transaction spans disk I/O.
     const checked = [];
     for (const item of input.items) {
@@ -570,7 +579,7 @@ class Ali1688Service {
     }
 
     // All targets must be valid and committed before a shop lane starts.
-    const createdTasks = this.repository.createPublishBatch(pending, tenantId, Boolean(input.request_key));
+    const createdTasks = this.repository.createPublishBatch(pending, tenantId, Boolean(input.request_key), productionRun);
     for (const task of createdTasks) this.images?.retainAssets([...inputRefs(task.payload).values()], task.id);
     for (const task of createdTasks) {
       if (!groupedByShop.has(task.shop_id)) groupedByShop.set(task.shop_id, []);
@@ -593,7 +602,7 @@ class Ali1688Service {
             }, tenantId);
             continue;
           }
-          const outcome = await this._executeSinglePublishTask(entry.task.id, entry.shop, tenantId, requestId);
+          const outcome = await this._executeSinglePublishTask(entry.task.id, entry.shop, tenantId, requestId, productionRun);
           if (outcome?.task?.status === "submitted") submitted = true;
           if (outcome && outcome.paused) {
             shopPausedError = outcome;
@@ -637,11 +646,12 @@ class Ali1688Service {
     if (task.mode === "live" && input?.confirm !== true) {
       throw Object.assign(new Error("重试正式上架需要明确确认。"), { statusCode: 403, code: "EXTERNAL_ACTION_CONFIRMATION_REQUIRED" });
     }
+    const productionRun = this.production.retryContext(taskId, tenantId, input?.version);
     return this._withPublishSlots(tenantId, [{ ...task, shop_ids: [task.shop_id] }], null,
-      () => this._queuePublishRetry(task, input, tenantId, requestId));
+      () => this._queuePublishRetry(task, input, tenantId, requestId, productionRun));
   }
 
-  async _queuePublishRetry(task, input, tenantId, requestId) {
+  async _queuePublishRetry(task, input, tenantId, requestId, productionRun) {
     const product = this._publishProduct(task.product_platform, task.product_platform_id, {
       version: input?.version, product_name: task.product_name, cat_id: task.cat_id, cargo_number: task.cargo_number
     });
@@ -658,16 +668,16 @@ class Ali1688Service {
       throw Object.assign(new Error("归档店铺不能重试铺货。"), { statusCode: 409, code: "SELLER_ARCHIVE_ONLY" });
     }
     payload.shop_config = shop.publish_config;
-    const reset = this.repository.requeuePublishTask(task.id, tenantId, payload);
+    const reset = this.repository.requeuePublishTask(task.id, tenantId, payload, productionRun);
     this.images?.retainAssets([...inputRefs(payload).values()], task.id);
     const authSnapshot = getTenantContext() || { tenantId, userId: null };
     this._enqueueShopPublishLane(shop.id, () => runWithTenantContext(authSnapshot, () =>
-      this._executeSinglePublishTask(task.id, shop, tenantId, requestId)
+      this._executeSinglePublishTask(task.id, shop, tenantId, requestId, productionRun)
     ));
     return reset;
   }
 
-  async _executeSinglePublishTask(taskId, shop, tenantId, requestId) {
+  async _executeSinglePublishTask(taskId, shop, tenantId, requestId, productionRun) {
     this.runningJobs.add(taskId);
     let sent = false;
     let returned = false;
@@ -676,6 +686,7 @@ class Ali1688Service {
       const current = this.repository.findPublishTask(taskId, tenantId);
       if (!current) return null;
       held = [...inputRefs(current.payload).values()];
+      if (productionRun) this.production.authorize(productionRun);
       const assets = await publishAssets(current.payload, this.images);
       this.repository.updatePublishTask(taskId, { status: "running", stage: "connecting" }, tenantId);
       await this._ensureDaemonReady(shop);
@@ -688,6 +699,7 @@ class Ali1688Service {
         }
       }
       this._assertPublishVersion(current.product_platform, current.product_platform_id, current.payload.product_version);
+      if (productionRun) this.production.authorize(productionRun);
       this.repository.updatePublishTask(taskId, { status: "running", stage: "uploading_images" }, tenantId);
       sent = true;
       const res = await this.mcpClient.publishOffer(shop, {
@@ -754,7 +766,7 @@ class Ali1688Service {
       return { paused: isHumanPause, code, message };
     } finally {
       this.runningJobs.delete(taskId);
-      if (held.length) this.images?.releaseAssets(held, taskId);
+      if (held.length) this.images?.releaseAssets(held, taskId, { keepUntilExpiry: Boolean(productionRun) });
     }
   }
 
@@ -795,8 +807,7 @@ class Ali1688Service {
       else if (row.status === "draft" && row.draft_id) counts.drafts++;
       else if (row.status === "failed") counts.failed++;
       else counts.pending++;
-      const draft_url = row.status === "draft" && /^[1-9]\d{0,23}$/.test(row.draft_id)
-        ? `https://offer.1688.com/offer/post/fillProductInfo.htm?operator=draft2offer&offerDraftId=${row.draft_id}` : null;
+      const draft_url = row.status === "draft" ? draftUrl(row.draft_id) : null;
       return { ...row, verified, draft_url, url: verified ? `https://detail.1688.com/offer/${row.offer_id}.html` : null };
     });
     return { batch_id: batchId, counts, items };
@@ -817,8 +828,9 @@ class Ali1688Service {
     return { ...this.publishDelivery(batchId, tenantId), checks };
   }
 
-  sellerOverview(tenantId) {
-    return { shops: this.repository.sellerSummaries(requireTenantId(tenantId)) };
+  sellerOverview(tenantId, includeProduction = false) {
+    return { shops: this.repository.sellerSummaries(requireTenantId(tenantId)),
+      ...(includeProduction ? { production_runs: this.production.recent(tenantId) } : {}) };
   }
 
   sellerShop(shopId, tenantId) {

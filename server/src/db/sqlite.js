@@ -540,6 +540,41 @@ CREATE INDEX IF NOT EXISTS idx_ali1688_pub_tenant ON ali1688_publish_tasks(tenan
 CREATE INDEX IF NOT EXISTS idx_ali1688_pub_batch ON ali1688_publish_tasks(tenant_id, batch_id);
 CREATE INDEX IF NOT EXISTS idx_ali1688_pub_shop ON ali1688_publish_tasks(tenant_id, shop_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS production_runs (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  actor_json TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  platform_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  shop_id INTEGER NOT NULL,
+  goal TEXT NOT NULL CHECK (goal IN ('preflight', 'draft')),
+  status TEXT NOT NULL DEFAULT 'queued',
+  stage TEXT NOT NULL DEFAULT 'queued',
+  preflight_json TEXT,
+  batch_id TEXT,
+  task_id TEXT UNIQUE,
+  draft_id TEXT,
+  error_code TEXT,
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(tenant_id, request_key)
+);
+CREATE INDEX IF NOT EXISTS idx_production_recent ON production_runs(tenant_id, updated_at DESC);
+
+-- The shop worker, explicit retries and crash recovery all update the same receipt.
+CREATE TRIGGER IF NOT EXISTS production_draft_progress
+AFTER UPDATE OF status, stage ON ali1688_publish_tasks
+WHEN NEW.mode='draft'
+BEGIN
+  UPDATE production_runs SET status=NEW.status, stage=NEW.stage, updated_at=NEW.updated_at,
+    draft_id=CASE WHEN NEW.status='draft' THEN NEW.draft_id END,
+    error_code=NULLIF(NEW.error_code,''), error_message=NULLIF(NEW.error_message,'')
+  WHERE tenant_id=NEW.tenant_id AND task_id=NEW.id AND batch_id=NEW.batch_id;
+END;
+
 CREATE TABLE IF NOT EXISTS ali1688_traffic_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

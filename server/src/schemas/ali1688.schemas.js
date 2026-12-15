@@ -51,6 +51,18 @@ const importCookiesSchema = z.object({
 });
 
 const minOrderSchema = z.number().int().positive().max(2147483647).optional();
+const productionRunSchema = z.strictObject({
+  platform: z.enum(["temu", "tiktok", "shein", "1688"]),
+  platform_id: z.string().trim().min(1).max(120),
+  version: z.number().int().positive(),
+  shop_id: z.number().int().positive(),
+  goal: z.enum(["preflight", "draft"]),
+  request_key: z.string().trim().min(1).max(120)
+});
+const productionRunParams = z.strictObject({ id: z.string().regex(/^run_[a-f0-9]{32}$/) });
+const productionRunQuery = z.strictObject({
+  detail: z.enum(["0", "1", "false", "true"]).optional().transform(value => value === "1" || value === "true")
+});
 const publishBatchSchema = z.object({
   mode: z.enum(["draft", "live"]).default("draft"),
   confirm: z.boolean().optional(),
@@ -143,6 +155,7 @@ module.exports = {
   scrapeCompanySchema,
   importCookiesSchema,
   publishBatchSchema,
+  productionRunSchema, productionRunParams, productionRunQuery,
   minOrderSchema,
   ingestTrafficSchema,
   syncTrafficSchema,

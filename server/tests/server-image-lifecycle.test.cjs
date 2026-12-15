@@ -186,3 +186,87 @@ test("unconfigured server reports local-only storage and still reads legacy disk
     assert.throws(() => openImageStore({ ...f.config.storage, privateImagesDirectory: invalid }), { code: "IMAGE_STORE_CONFIG_INVALID" });
   }
 });
+
+test("生产任务重启后按摘要恢复原图，损坏拦截草稿，补传后跨入口重放只提交一次", async t => {
+  const f = await fixture(t);
+  const a = await f.account("disk_production");
+  const shop = f.app.locals.ali1688.upsertShop({ name: "模拟生产店铺" }, a.tenantId);
+  const upload = async bytes => {
+    const response = await a.upload(bytes);
+    assert.equal(response.status, 200);
+    return (await response.json()).data.image_url;
+  };
+  const [main, detail] = await Promise.all([upload(original), upload(result)]);
+  const { product } = await a.invoke("canvas_save_product_draft", {
+    platform: "1688", product_name: "耳钉", cargo_number: "F-00221-镂空四叶草十字架", category_id: "23345",
+    min_order: 2, unit: "只", gallery_image_urls: [main], detail_image_urls: [detail, main],
+    sku: [{ sku_id: "F0022101", sku_image_url: main, sku_price: 4.24, sku_stock: 1 }]
+  });
+  const target = { platform: "1688", platform_id: product.platform_id, version: product.version, shop_id: shop.id };
+  const submit = (goal, request_key) => a.invoke("ali1688_create_production_run", { ...target, goal, request_key });
+  async function wait({ run: { id } }) {
+    for (let i = 0; i < 100; i++) {
+      const response = await a.request("/api/v1/production/runs/" + id + "?detail=1");
+      assert.equal(response.status, 200);
+      const { run } = (await response.json()).data;
+      if (!["queued", "running"].includes(run.status)) return run;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.fail("生产任务未结束 " + id);
+  }
+
+  await f.restart();
+  assert.equal(f.app.locals.images.pool.bytes, 0);
+  const checked = await wait(await submit("preflight", "disk-check"));
+  assert.equal(checked.status, "completed");
+  assert.equal(checked.preflight.image_storage.mode, "server");
+  assert.equal(checked.can_queue_draft, true);
+  assert.equal(checked.can_queue_live, false);
+  assert.equal(checked.batch_id, null);
+  assert.equal(f.calls.length, 0);
+
+  // Keep the size intact to exercise verification of the actual file contents.
+  const { db } = f.app.locals;
+  const row = db.prepare("SELECT object_key FROM image_assets WHERE tenant_id=? AND sha256=?")
+    .get(a.tenantId, sha(result));
+  const damaged = Buffer.from(result);
+  damaged[damaged.length - 1] ^= 1;
+  fs.writeFileSync(path.join(f.config.storage.privateImagesDirectory, row.object_key), damaged);
+  const blocked = await wait(await submit("draft", "disk-damaged"));
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.batch_id, null);
+  const issue = blocked.blockers.find(b => b.code === "IMAGE_INTEGRITY_MISMATCH");
+  assert.match(issue?.message, /F-00221-镂空四叶草十字架.*详情图.*1/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM ali1688_publish_tasks").get().n, 0);
+  assert.equal(f.calls.length, 0);
+
+  await upload(result);
+  await f.restart();
+  const previous = await submit("draft", "disk-damaged");
+  assert.equal(previous.replayed, true);
+  assert.equal(previous.run.id, blocked.id);
+  assert.equal(previous.run.status, "blocked");
+  const draft = await wait(await submit("draft", "disk-repaired"));
+  assert.equal(draft.status, "draft", JSON.stringify(draft));
+  assert.equal(draft.draft_id, "789");
+  assert.ok(draft.task_id && draft.batch_id);
+  await f.restart();
+  const replay = await a.request("/api/v1/production/runs", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...target, goal: "draft", request_key: "disk-repaired" }) });
+  assert.equal(replay.status, 202);
+  const { data } = await replay.json();
+  assert.equal(data.replayed, true);
+  for (const key of ["id", "task_id", "batch_id", "draft_id"]) assert.equal(data.run[key], draft[key]);
+  assert.equal(f.app.locals.db.prepare("SELECT COUNT(*) n FROM ali1688_publish_tasks").get().n, 1);
+  assert.equal(f.calls.length, 1);
+  const sent = f.calls[0];
+  assert.equal(sent.shop, shop.id);
+  assert.equal(sent.payload.mode, "draft");
+  assert.equal(sent.payload.task_id, draft.task_id);
+  assert.equal(sent.payload.product.product_version, product.version);
+  assert.equal(sent.assets.size, 2);
+  assert.deepEqual(sent.assets.get(sha(original)).buffer, original);
+  assert.deepEqual(sent.assets.get(sha(result)).buffer, result);
+  assert.doesNotMatch(JSON.stringify(sent.payload), /sig=|base64|object_key/);
+});
