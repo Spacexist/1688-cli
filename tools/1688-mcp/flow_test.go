@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/proto"
 	"github.com/stretchr/testify/require"
 	"starspace/ali1688-mcp/browser"
 )
@@ -24,19 +25,69 @@ type fixtureBrowser struct{ b *rod.Browser }
 func (b fixtureBrowser) Close() {}
 func (b fixtureBrowser) NewPage() *rod.Page {
 	p := b.b.MustPage()
+	if err := b.b.SetCookies([]*proto.NetworkCookieParam{{
+		Name: "__cn_logon_id__", Value: "test", Domain: ".1688.com", Path: "/", Secure: true,
+	}}); err != nil {
+		panic(err)
+	}
 	router := p.HijackRequests()
 	router.MustAdd("*", func(h *rod.Hijack) {
+		u := h.Request.URL()
+		if u.Host == "offer.1688.com" && u.Query().Get("offerDraftId") == "789" {
+			h.Response.Payload().ResponseCode = http.StatusFound
+			h.Response.SetHeader("Location", "https://offer-new.1688.com/popular/publish.htm?offerDraftId=789").SetBody("")
+			return
+		}
+		if u.Host == "offer-new.1688.com" && u.Path == "/popular/publish.htm" {
+			h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody(singleDraftHTML)
+			return
+		}
+		if h.Request.URL().Path == "/app/pages-group/manage-home/index.html" {
+			h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody(`<!doctype html>
+        <div data-draft-list data-total="0" data-complete="true">草稿箱</div><script>
+          if (localStorage.saved) {
+            const list = document.querySelector("[data-draft-list]");
+            list.dataset.total="1";
+            const row=document.createElement("div");
+            row.dataset.draftId="456";
+            row.dataset.cargoNumber=JSON.parse(localStorage.saved).cargoNumber;
+            row.innerText="已保存";
+            list.append(row);
+          }
+        </script>`)
+			return
+		}
 		h.Response.SetHeader("Content-Type", "text/html; charset=utf-8").SetBody(`<!doctype html>
+    <input type="hidden" name="catId" value="1037271">
+    <input name="SubSku1"><input name="SubSku2"><input name="skuCode">
+    <input name="cargoNumber"><input name="unit"><input name="minOrder">
     <input name="subject"><input name="price"><input name="stock">
-    <input type="file" name="images"><input name="材质"><textarea name="description"></textarea>
+    <div class="main-image"><input type="file" name="images"></div>
+    <input name="材质"><textarea name="description"></textarea>
     <button onclick="submitFixture(true)">保存草稿</button>
     <button onclick="submitFixture(false)">立即发布</button>
     <script>
-      function submitFixture(draft) {
+      const inputs = [...document.querySelectorAll('input:not([type=file]),textarea')];
+      if(new URL(location.href).searchParams.get("offerDraftId")==="456"){
+        const saved=JSON.parse(localStorage.saved);
+        for(const el of inputs) el.value=saved[el.name];
+        const img=document.createElement("img");
+        img.dataset.sha256=saved.sha;
+        document.querySelector(".main-image").append(img);
+      }
+      async function submitFixture(draft) {
         const val=name=>document.querySelector('[name="'+name+'"]').value;
         if(val("subject")!=="Edited" || val("price")!=="83.23" || val("stock")!=="31"
           || val("材质")!=="925银" || val("description")!=="shop details"
           || !document.querySelector('[name=images]').files[0]?.size) return;
+        if(draft){
+          if (localStorage.saved) return;
+          const data=Object.fromEntries(inputs.map(el=>[el.name,el.value]));
+          const bytes=await document.querySelector('[name=images]').files[0].arrayBuffer();
+          data.sha=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))]
+            .map(b=>b.toString(16).padStart(2,"0")).join("");
+          localStorage.saved=JSON.stringify(data);
+        }
         const receipt=document.createElement('div');
         receipt.className="publish-success";
         receipt.innerText=draft?"草稿保存成功":"发布成功";
@@ -62,6 +113,7 @@ func TestNodeToShop(t *testing.T) {
 	l := launcher.New().Bin(bin).UserDataDir(filepath.Join(dir, "profile")).Headless(true).
 		Set("disable-background-networking").Set("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1").Set("no-proxy-server")
 	b := rod.New().ControlURL(l.MustLaunch()).MustConnect()
+	defer l.Cleanup()
 	svc := NewAli1688Service()
 	svc.pool.factory = func() browser.Instance { return fixtureBrowser{b} }
 	svc.pool.cookiePathFn = func() string { return filepath.Join(dir, "fixture.json") }
@@ -90,7 +142,62 @@ func TestNodeToShop(t *testing.T) {
 	}
 	require.NoError(t, err, "%s", logs)
 	require.Contains(t, string(logs), "Company scrape")
+	t.Run("single_sku_draft", func(t *testing.T) {
+		t.Setenv("ALI1688_PUBLISH_URL", "https://offer-new.1688.com/popular/publish.htm?catId={cat_id}")
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=F-00221 单店单档", "tests/production-runs.test.cjs")
+		cmd.Dir = filepath.Join("..", "..", "server")
+		cmd.Env = append(os.Environ(), "STARSPACE_TEST_SHOP="+s.URL)
+		logs, err := cmd.CombinedOutput()
+		if len(logs) > 3500 {
+			logs = logs[len(logs)-3500:]
+		}
+		require.NoError(t, err, "%s", logs)
+		require.Contains(t, string(logs), "F-00221 单店单档")
+	})
 }
+
+// Persistence here belongs to the temporary simulated merchant, so a new
+// browser tab can only read values and image digests that were actually saved.
+const singleDraftHTML = `<!doctype html><meta charset="utf-8">
+  <input type="hidden" name="catId" value="1037271">
+  <input name="subject"><input name="cargoNumber"><input name="unit">
+  <input name="饰头材质"><input name="杆材质"><input name="饰头尺寸"><input name="穿戴规格"><input name="螺纹类型">
+  <input name="minOrder"><input name="price"><input name="stock">
+  <input name="SubSku1"><input name="SubSku2"><input name="skuCode">
+  <div id="guid-image"><input type="file" name="images"></div>
+  <div class="sku-image"><input type="file" name="skuImage"></div>
+  <div class="detail-image"><input type="file" name="detailImages" multiple></div>
+  <textarea name="description"></textarea>
+  <button onclick="save()">保存为草稿</button>
+  <script>
+    const inputs=[...document.querySelectorAll('input:not([type=file]),textarea')];
+    const uploads=[...document.querySelectorAll('input[type=file]')];
+    if (location.search.includes("offerDraftId=")) {
+      const saved=JSON.parse(localStorage.clover);
+      for(const el of inputs) el.value=saved[el.name];
+      for(const el of uploads) for(const hash of saved[el.name]) {
+        const img=document.createElement("img");
+        img.dataset.sha256=hash;
+        el.parentNode.append(img);
+      }
+    }
+    async function save() {
+      if (localStorage.clover) return;
+      const data=Object.fromEntries(inputs.map(el=>[el.name,el.value]));
+      for(const el of uploads) {
+        data[el.name]=[];
+        for(const file of el.files) {
+          const bytes=await file.arrayBuffer();
+          const digest=await crypto.subtle.digest("SHA-256",bytes);
+          data[el.name].push([...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,"0")).join(""));
+        }
+      }
+      localStorage.clover=JSON.stringify(data);
+      document.body.insertAdjacentHTML("beforeend",'<div class="success" data-draft-id="789">保存草稿成功</div>');
+    }
+  </script>`
 
 func testPublishAssets(t *testing.T, b *rod.Browser) {
 	mux := http.NewServeMux()

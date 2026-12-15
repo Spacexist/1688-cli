@@ -522,12 +522,13 @@ test("Quantity pricing preserves the minimum for drafts and blocks short stock b
     const service = new Ali1688Service({
       repository, events: new EventHub(),
       products: { getProduct: () => ({ product_name: "stud", sku: [{ sku_price: "4.24", sku_stock: 1 }] }) },
-      mcpClient: { async publishOffer(shop, req) {
+      mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, req) {
         sent.push(req.product.min_order);
         return { task_id: req.task_id, draft_id: "222" };
       } }
     });
     const shop = service.upsertShop({ shop_key: "minimum", name: "Test", port: 18071 }, 1);
+    repository.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
     const item = { product_platform: "1688", product_platform_id: "stud", min_order: 2, shop_ids: [shop.id] };
     assert.equal(publishBatchSchema.safeParse({ items: [{ ...item, min_order: 0 }] }).success, false);
     const batch = mode => runWithTenantContext({ tenantId: 1, userId: 10 }, () =>

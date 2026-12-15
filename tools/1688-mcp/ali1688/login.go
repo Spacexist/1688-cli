@@ -31,11 +31,14 @@ func extract1688CookieIdentity(page *rod.Page) (loggedIn bool, nick string) {
 		"https://www.1688.com",
 		"https://work.1688.com",
 		"https://login.1688.com",
+		"https://offer.1688.com",
+		"https://offer-new.1688.com",
 	})
 	if err != nil {
 		return false, ""
 	}
 	hasAuthCookie := false
+	identity := make(map[string]string)
 	for _, ck := range cks {
 		name := strings.TrimSpace(ck.Name)
 		val := strings.TrimSpace(ck.Value)
@@ -47,13 +50,23 @@ func extract1688CookieIdentity(page *rod.Page) (loggedIn bool, nick string) {
 		}
 		if name == "__cn_logon_id__" || name == "lid" || name == "_nk_" {
 			if decoded, err := url.QueryUnescape(val); err == nil && decoded != "" {
-				nick = decoded
-			} else if nick == "" {
-				nick = val
+				val = decoded
+			}
+			if previous, seen := identity[name]; seen && previous != val {
+				// Conflicting values for the same identity on different domains.
+				identity[name] = ""
+			} else {
+				identity[name] = val
 			}
 		}
 	}
-	return hasAuthCookie && nick != "", nick
+	// CDP cookie order is unspecified. A nickname cannot override a login ID.
+	for _, key := range []string{"__cn_logon_id__", "lid", "_nk_"} {
+		if value, seen := identity[key]; seen {
+			return hasAuthCookie && value != "", value
+		}
+	}
+	return false, ""
 }
 
 func (a *LoginAction) CheckLoginStatus(ctx context.Context) (bool, *CurrentUser, error) {

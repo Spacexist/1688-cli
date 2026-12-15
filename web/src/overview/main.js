@@ -289,7 +289,7 @@ function scheduleBackgroundPolls(refreshProduction = false) {
     }, 2200);
   }
 
-  const active = task => task.status === "queued" || task.status === "running";
+  const active = task => task.status === "queued" || task.status === "running" || task.stage === "draft_received";
   if ((refreshProduction || store.seller.runs.some(active) || store.publishTasks.some(active)) && !pubPollTimer && !store.disposed) {
     pubPollTimer = setTimeout(async () => {
       pubPollTimer = null;

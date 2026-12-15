@@ -76,7 +76,7 @@ func readPublishRequest(r *http.Request) (ali1688.OfferRequest, error) {
 func (s *AppServer) publishOfferHandler(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 51<<20)
 	req, err := readPublishRequest(c.Request)
-	if err != nil {
+	if err != nil || !matchesShopRoute(req.ShopID) {
 		respondError(c, http.StatusBadRequest, "PUBLISH_INVALID", "请检查类目、标题、图片、SKU 和发布确认", nil)
 		return
 	}

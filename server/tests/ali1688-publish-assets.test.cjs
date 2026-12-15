@@ -32,10 +32,11 @@ function fixture(t) {
   const sent = [];
   const images = { async readAssetById() { return image; }, retainAssets() {}, releaseAssets() {} };
   const service = new Ali1688Service({ repository, images, products: { getProduct: () => product },
-    mcpClient: { async publishOffer(_, payload, parts) {
+    mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(_, payload, parts) {
       sent.push({ payload, parts });
       return { task_id: payload.task_id, draft_id: "123" };
     } } });
+  repository.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
   const wait = () => Promise.all(service.shopPublishQueues.values());
   return { service, repository, product, input, images, sent, wait };
 }

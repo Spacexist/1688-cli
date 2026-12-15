@@ -43,6 +43,7 @@ func setupRoutes(appServer *AppServer) *gin.Engine {
 		api.DELETE("/login/cookies", appServer.deleteCookiesHandler)
 		api.POST("/company/scrape", appServer.scrapeCompanyHandler)
 		api.POST("/offer/publish", appServer.publishOfferHandler)
+		api.POST("/offer/draft/check", appServer.checkDraftHandler)
 		api.POST("/admin/shutdown", appServer.shutdownHandler)
 	}
 

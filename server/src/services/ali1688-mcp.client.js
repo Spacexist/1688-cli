@@ -103,6 +103,10 @@ class Ali1688McpClient {
     return this._request(shop, "POST", "/api/v1/company/scrape", payload, 180000);
   }
 
+  checkDraft(shop, payload) {
+    return this._request(shop, "POST", "/api/v1/offer/draft/check", payload, 90000);
+  }
+
   publishOffer(shop, payload, assets) {
     let body = payload;
     if (assets?.size) {

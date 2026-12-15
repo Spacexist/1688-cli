@@ -1,10 +1,7 @@
 const { requireAuthContext, requireTenantId, runWithTenantContext } = require("../db/tenant-context");
 const { appError } = require("../kernel/errors");
 
-function draftUrl(id) {
-  return /^[1-9]\d{0,23}$/.test(id) ?
-    "https://offer.1688.com/offer/post/fillProductInfo.htm?operator=draft2offer&offerDraftId=" + id : null;
-}
+const { draftUrl, shopBinding } = require("./ali1688-draft.service");
 
 // Only the check summary and the confirmed draft receipt leave the service.
 function present(row, detail = false) {
@@ -12,6 +9,7 @@ function present(row, detail = false) {
     error_code, error_message, created_at, updated_at } = row;
   const run = { id, platform, platform_id, version, shop_id, goal, status, stage, batch_id, task_id,
     draft_id, draft_url: draftUrl(draft_id), error_code, error_message, created_at, updated_at };
+  if (row.draft_check_json) run.draft_check = JSON.parse(row.draft_check_json);
   if (row.preflight_json) {
     const preflight = JSON.parse(row.preflight_json);
     const item = preflight.items[0];
@@ -35,7 +33,8 @@ class ProductionRunService {
   create(input, tenant, requestId) {
     const auth = requireAuthContext();
     if (auth.tenantId !== requireTenantId(tenant)) throw appError("工作区不匹配。", 403, "TENANT_MISMATCH");
-    const { row, replayed } = this.repository.reserve(input, auth);
+    const shop = this.seller.repository.findShopById(input.shop_id, tenant);
+    const { row, replayed } = this.repository.reserve(input, auth, shop && shopBinding(shop));
     if (!replayed) this.schedule(row, requestId);
     return { run: present(row), replayed };
   }
@@ -95,23 +94,25 @@ class ProductionRunService {
 
   async execute(row, requestId) {
     const { platform, platform_id, shop_id, version, tenant_id: tenant } = row;
-    const item = { product_platform: platform, product_platform_id: platform_id, version, shop_ids: [shop_id] };
+    const item = { product_platform: platform, product_platform_id: platform_id, version, shop_ids: [shop_id],
+      existing_draft_id: row.existing_draft_id || undefined };
     const check = await this.seller.preparePublish({ items: [item] }, tenant, { production: true });
     const result = check.items[0];
-    const existing = this.repository.knownDraft(item, shop_id, tenant);
-    if (existing) {
-      result.existing_draft_id = existing;
-      result.blockers.push({ code: "ALI1688_DRAFT_EXISTS", message: "该店已有草稿 " + existing + "，请先核对。" });
-      check.can_queue_draft = check.can_queue_live = false;
+    const existing = result.existing_draft_id;
+    // Reopening a known draft uses the expected digests. Retain local file problems in the report.
+    if (existing && row.goal === "draft") {
+      const issues = result.blockers.filter(b => ["ALI1688_IMAGE_MISSING", "IMAGE_INTEGRITY_MISMATCH"].includes(b.code));
+      if (issues.length) result.local_image_issues = issues;
+      result.blockers = result.blockers.filter(b => !issues.includes(b));
     }
-    const status = !check.can_queue_draft ? "blocked" : row.goal === "draft" ? "running" : "completed";
+    const status = result.blockers.length ? "blocked" : row.goal === "draft" ? "running" : "completed";
     this.repository.recordCheck(row, check, status);
     if (status !== "running") return;
 
     // A single draft is the only possible side effect. A retry reads the linked batch.
     this.authorize(row);
     await this.seller.startMultiShopPublish({
-      items: [{ ...item, cat_id: result.cat_id }], mode: "draft", request_key: row.id
+      items: [{ ...item, cat_id: result.cat_id, existing_draft_id: existing }], mode: "draft", request_key: row.id
     }, tenant, requestId, { productionRun: row });
   }
 }

@@ -47,7 +47,7 @@
 | `ali1688_get_production_run` | 查询生产任务进度与回执 | `ali1688:read` | read |
 | `ali1688_publish_batch` | 创建店铺草稿或正式上架 | `ali1688:publish` | external_action |
 | `ali1688_retry_publish_task` | 恢复失败或暂停的发品任务 | `ali1688:publish` | external_action |
-| `ali1688_reconcile_publish_batch` | 按批次回查在售并交付 | `ali1688:traffic` | write |
+| `ali1688_reconcile_publish_batch` | 按批次回查草稿与在售结果 | `ali1688:traffic` | write |
 | `ali1688_seller_overview` | 卖家经营与订单待办 | `ali1688:read` | read |
 | `ali1688_list_seller_offers` | 检索店铺商品 | `ali1688:read` | read |
 | `ali1688_get_seller_offer` | 查询单品状态与诊断 | `ali1688:read` | read |

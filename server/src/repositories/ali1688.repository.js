@@ -127,6 +127,7 @@ function toPublishTaskRecord(row) {
     stage: String(row.stage || "queued"),
     offer_id: String(row.offer_id || ""),
     draft_id: String(row.draft_id || ""),
+    draft_check: safeJsonParse(row.draft_check_json, null),
     error_code: String(row.error_code || ""),
     error_message: String(row.error_message || ""),
     payload: safeJsonParse(row.payload_json, {}),
@@ -296,10 +297,11 @@ class Ali1688Repository {
   deliveryRows(batchId, tenantId) {
     return this.db.prepare(`SELECT t.id AS task_id, t.shop_id, s.name AS shop_name,
       t.product_platform, t.product_platform_id, t.product_name, t.cargo_number, t.mode,
-      t.status, t.stage, t.offer_id, t.draft_id, t.error_code, t.error_message, t.updated_at,
+      t.status, t.stage, t.offer_id, t.draft_id, t.draft_check_json, t.error_code, t.error_message, t.updated_at,
       json_extract(t.payload_json, '$.product_version') AS product_version
       FROM ali1688_publish_tasks t JOIN ali1688_shops s ON s.tenant_id=t.tenant_id AND s.id=t.shop_id
-      WHERE t.tenant_id=? AND t.batch_id=? ORDER BY t.shop_id, t.id`).all(requireTenantId(tenantId), batchId);
+      WHERE t.tenant_id=? AND t.batch_id=? ORDER BY t.shop_id, t.id`).all(requireTenantId(tenantId), batchId)
+      .map(({ draft_check_json, ...row }) => ({ ...row, draft_check: safeJsonParse(draft_check_json, null) }));
   }
 
   sellerOffers(shopId, { filter, page, query }, explicitTenantId) {
@@ -748,8 +750,9 @@ class Ali1688Repository {
   assertPublishSlotFree(task, tenantId) {
     const active = this.db.prepare(
       `SELECT id FROM ali1688_publish_tasks WHERE tenant_id = ? AND shop_id = ?
-       AND product_platform = ? AND product_platform_id = ? AND status IN ('queued', 'running', 'submitted', 'unconfirmed') LIMIT 1`
-    ).get(requireTenantId(tenantId), task.shop_id, task.product_platform, task.product_platform_id);
+       AND ((product_platform = ? AND product_platform_id = ?) OR (cargo_number<>'' AND cargo_number=?))
+       AND status IN ('queued', 'running', 'submitted', 'unconfirmed') LIMIT 1`
+    ).get(requireTenantId(tenantId), task.shop_id, task.product_platform, task.product_platform_id, task.cargo_number || "");
     if (active) {
       throw Object.assign(new Error("同款商品在该店已有任务执行中或待核对，请先查看队列。"), {
         statusCode: 409, code: "ALI1688_PUBLISH_ACTIVE"
@@ -776,7 +779,7 @@ class Ali1688Repository {
     });
   }
 
-  requeuePublishTask(taskId, tenantId, payload, productionRun) {
+  requeuePublishTask(taskId, tenantId, payload) {
     return runInTransaction(this.db, () => {
       const task = this.findPublishTask(taskId, tenantId);
       if (!task || !["failed", "paused_human"].includes(task.status)) {
@@ -785,7 +788,6 @@ class Ali1688Repository {
         });
       }
       this.assertPublishSlotFree(task, tenantId);
-      if (productionRun) this.production.assertNoDraft(task, tenantId);
       return this.updatePublishTask(taskId, {
         status: "queued", stage: "queued", error_code: "", error_message: "", payload
       }, tenantId);
@@ -843,7 +845,8 @@ class Ali1688Repository {
     const now = new Date().toISOString();
     this.db.prepare(
       `UPDATE ali1688_publish_tasks
-       SET product_name = ?, status = ?, stage = ?, offer_id = ?, draft_id = ?, error_code = ?, error_message = ?, payload_json = ?, updated_at = ?
+       SET product_name = ?, status = ?, stage = ?, offer_id = ?, draft_id = ?, error_code = ?, error_message = ?,
+           payload_json = ?, draft_check_json = ?, updated_at = ?
        WHERE id = ? AND tenant_id = ?`
     ).run(
       String(patch.payload?.title ?? existing.product_name),
@@ -854,6 +857,7 @@ class Ali1688Repository {
       String(patch.error_code !== undefined ? patch.error_code : existing.error_code),
       String(patch.error_message !== undefined ? patch.error_message : existing.error_message),
       JSON.stringify(patch.payload !== undefined ? patch.payload : existing.payload),
+      JSON.stringify(patch.draft_check ?? existing.draft_check),
       now,
       String(taskId),
       tenantId

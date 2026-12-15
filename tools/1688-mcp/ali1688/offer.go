@@ -15,23 +15,48 @@ import (
 	"github.com/go-rod/rod"
 )
 
+// Products may store a numeric measure as a JSON string or a number. Preserve
+// empty dimensions and never infer package weight from a SKU's net weight.
+type OfferMeasure string
+
+func (m *OfferMeasure) UnmarshalJSON(raw []byte) error {
+	var value string
+	if len(raw) > 0 && raw[0] == '"' {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+	} else if string(raw) != "null" {
+		value = string(raw)
+	}
+	*m = OfferMeasure(strings.TrimSpace(value))
+	return nil
+}
+
 type OfferSKU struct {
-	Spec1  string      `json:"SubSku1"`
-	Spec2  string      `json:"SubSku2"`
-	Price  json.Number `json:"sku_price"`
-	Stock  json.Number `json:"sku_stock"`
-	Image  string      `json:"sku_image_url"`
-	Images []string    `json:"sku_image_urls"`
+	ID     string       `json:"sku_id,omitempty"`
+	Spec1  string       `json:"SubSku1"`
+	Spec2  string       `json:"SubSku2"`
+	Price  json.Number  `json:"sku_price"`
+	Stock  json.Number  `json:"sku_stock"`
+	Image  string       `json:"sku_image_url"`
+	Images []string     `json:"sku_image_urls"`
+	Weight OfferMeasure `json:"sku_weight,omitempty"`
+	Length OfferMeasure `json:"sku_length,omitempty"`
+	Width  OfferMeasure `json:"sku_width,omitempty"`
+	Height OfferMeasure `json:"sku_height,omitempty"`
 }
 
 type OfferProduct struct {
-	MinOrder   *int32                         `json:"min_order,omitempty"`
-	Title      string                         `json:"title"`
-	Gallery    []string                       `json:"gallery_image_urls"`
-	Details    []string                       `json:"detail_image_urls"`
-	SKU        []OfferSKU                     `json:"sku"`
-	Attributes []struct{ Name, Value string } `json:"attributes_json"`
-	Listing    struct {
+	Unit          string                         `json:"unit,omitempty"`
+	Process       string                         `json:"process,omitempty"`
+	PackedWeightG OfferMeasure                   `json:"packed_weight_g,omitempty"`
+	MinOrder      *int32                         `json:"min_order,omitempty"`
+	Title         string                         `json:"title"`
+	Gallery       []string                       `json:"gallery_image_urls"`
+	Details       []string                       `json:"detail_image_urls"`
+	SKU           []OfferSKU                     `json:"sku"`
+	Attributes    []struct{ Name, Value string } `json:"attributes_json"`
+	Listing       struct {
 		Description string   `json:"description"`
 		Bullets     []string `json:"bullet_points"`
 		Highlights  []string `json:"highlights"`
@@ -44,13 +69,16 @@ type OfferProduct struct {
 	} `json:"shop_config"`
 }
 type OfferRequest struct {
-	TaskID  string            `json:"task_id"`
-	Mode    string            `json:"mode"`
-	Confirm bool              `json:"confirm"`
-	CatID   string            `json:"cat_id"`
-	Cargo   string            `json:"cargo_number"`
-	Product OfferProduct      `json:"product"`
-	Assets  map[string][]byte `json:"-"`
+	ExpectedUsername string            `json:"expected_username,omitempty"`
+	ShopID           int64             `json:"shop_id,omitempty"`
+	DraftID          string            `json:"draft_id,omitempty"`
+	TaskID           string            `json:"task_id"`
+	Mode             string            `json:"mode"`
+	Confirm          bool              `json:"confirm"`
+	CatID            string            `json:"cat_id"`
+	Cargo            string            `json:"cargo_number"`
+	Product          OfferProduct      `json:"product"`
+	Assets           map[string][]byte `json:"-"`
 }
 type OfferReceipt struct {
 	TaskID   string `json:"task_id"`
@@ -65,6 +93,15 @@ func (e *FormError) Error() string { return e.Message }
 var ErrNoReceipt = errors.New("submission result unknown")
 var category = regexp.MustCompile("^[1-9][0-9]{0,19}$")
 var price = regexp.MustCompile("^[0-9]+([.][0-9]{1,2})?$")
+var measure = regexp.MustCompile("^[0-9]+([.][0-9]+)?$")
+
+func (m OfferMeasure) valid(allowZero bool) bool {
+	if m == "" {
+		return true
+	}
+	value, err := strconv.ParseFloat(string(m), 64)
+	return err == nil && measure.MatchString(string(m)) && (value > 0 || allowZero)
+}
 
 func (r OfferRequest) Validate() error {
 	if r.TaskID == "" || (r.Mode != "draft" && !(r.Mode == "live" && r.Confirm)) || !category.MatchString(r.CatID) || strings.TrimSpace(r.Product.Title) == "" {
@@ -74,10 +111,16 @@ func (r OfferRequest) Validate() error {
 		return &FormError{"超出商品规格或图片数量限制"}
 	}
 	var available int64
+	if !r.Product.PackedWeightG.valid(false) {
+		return &FormError{"请核对包装重量（克）"}
+	}
 	if r.Product.MinOrder != nil && *r.Product.MinOrder < 1 {
 		return &FormError{"起订量须为正整数"}
 	}
 	for _, sku := range r.Product.SKU {
+		if !sku.Weight.valid(true) || !sku.Length.valid(false) || !sku.Width.valid(false) || !sku.Height.valid(false) {
+			return &FormError{"请核对 SKU 重量（克）和长宽高（厘米）"}
+		}
 		p, err := sku.Price.Float64()
 		n, e := strconv.ParseInt(sku.Stock.String(), 10, 32)
 		if err != nil || e != nil || !price.MatchString(sku.Price.String()) || p <= 0 || n < 0 {
@@ -97,6 +140,15 @@ func (r OfferRequest) Validate() error {
 //go:embed offer_form.js
 var offerForm string
 
+//go:embed offer_fields.js
+var offerFields string
+
+// Both the writer and the independent readback run with the same controls
+// and unit conversions. The catalog contains only embedded source code.
+func withOfferFields(script string) string {
+	return "(...args) => (" + script + ")((" + offerFields + ")(), ...args)"
+}
+
 //go:embed offer_receipt.js
 var offerReceipt string
 
@@ -105,12 +157,15 @@ func PublishOffer(ctx context.Context, p *rod.Page, in OfferRequest) (OfferRecei
 	if err := in.Validate(); err != nil {
 		return none, err
 	}
+	if in.DraftID != "" {
+		return none, &FormError{"已知草稿号，请先回查，不能新建"}
+	}
 	raw := os.Getenv("ALI1688_PUBLISH_URL")
 	if raw == "" {
 		raw = "https://offer.1688.com/offer/post/fillProductInfo.htm?catId={cat_id}"
 	}
 	u, err := url.Parse(strings.ReplaceAll(raw, "{cat_id}", in.CatID))
-	if err != nil || u.Scheme != "https" || u.Host != "offer.1688.com" || u.User != nil || !strings.HasPrefix(u.Path, "/offer/post/") {
+	if err != nil || !newOfferPage(u, in) {
 		return none, &FormError{"请核对发布表单地址"}
 	}
 	pp := p.Context(ctx)
@@ -120,18 +175,65 @@ func PublishOffer(ctx context.Context, p *rod.Page, in OfferRequest) (OfferRecei
 	if err = pp.WaitLoad(); err != nil {
 		return none, &FormError{"发布页未完成加载"}
 	}
+	if err = CheckPageBlocked(pp); err != nil {
+		return none, err
+	}
 	info, err := pp.Info()
 	if err != nil {
 		return none, &FormError{"无法核对发布页"}
 	}
-	origin := "https://offer.1688.com"
-	if current, e := url.Parse(info.URL); e == nil && current.Scheme == "https" && current.Host == "offer-new.1688.com" && current.User == nil && current.Path == "/popular/publish.htm" {
-		if in.Mode != "draft" || current.Query().Get("catId") != in.CatID || current.Query().Has("draftId") || current.Query().Has("offerDraftId") {
-			return none, &FormError{"新版发品页仅支持同类目新建草稿"}
-		}
-		origin = "https://offer-new.1688.com"
+	current, err := url.Parse(info.URL)
+	if err != nil || !newOfferPage(current, in) {
+		return none, &FormError{"请核对发布页、商品类目和草稿状态，新版仅支持同类目新建草稿"}
 	}
-	return fillAndSubmit(ctx, pp, in, origin)
+	if current.Host == "offer-new.1688.com" {
+		if err := in.validateSingleDraft(); err != nil {
+			return none, err
+		}
+	}
+	return fillAndSubmit(ctx, pp, in, "https://"+current.Host)
+}
+
+func (in OfferRequest) validateSingleDraft() error {
+	var missing []string
+	if strings.TrimSpace(in.Cargo) == "" {
+		missing = append(missing, "完整货号")
+	}
+	if strings.TrimSpace(in.Product.Unit) == "" {
+		missing = append(missing, "销售单位")
+	}
+	if len(in.Product.Gallery) == 0 {
+		missing = append(missing, "主图")
+	}
+	if len(in.Product.SKU) != 1 {
+		missing = append(missing, "单规格 SKU")
+	}
+	if in.Product.MinOrder == nil {
+		missing = append(missing, "起订量")
+	}
+	if len(missing) > 0 {
+		return &FormError{"请补齐或核对新版草稿字段：" + strings.Join(missing, "、")}
+	}
+	return nil
+}
+
+func newOfferPage(u *url.URL, in OfferRequest) bool {
+	if u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || q.Has("draftId") || q.Has("offerDraftId") || q.Has("offerId") || q.Get("operator") == "draft2offer" {
+		return false
+	}
+	for _, key := range []string{"catId", "categoryId"} {
+		if q.Has(key) && (len(q[key]) != 1 || q.Get(key) != in.CatID) {
+			return false
+		}
+	}
+	if u.Host == "offer-new.1688.com" {
+		return u.Path == "/popular/publish.htm" && in.Mode == "draft" && q.Get("catId") == in.CatID
+	}
+	return u.Host == "offer.1688.com" && strings.HasPrefix(u.Path, "/offer/post/")
 }
 
 // There is exactly one submit attempt. Navigation can destroy the JS context
@@ -141,11 +243,16 @@ func fillAndSubmit(ctx context.Context, p *rod.Page, in OfferRequest, origin str
 	if err := CheckPageBlocked(p); err != nil {
 		return none, err
 	}
+	username := in.ExpectedUsername
+	in.ExpectedUsername = ""
+	if err := checkOfferAccount(p, username); err != nil {
+		return none, err
+	}
 	images, err := in.images(ctx)
 	if err != nil {
 		return none, err
 	}
-	result, err := p.Eval(offerForm, in, images, origin)
+	result, err := p.Eval(withOfferFields(offerForm), in, images, origin)
 	if err != nil {
 		return none, &FormError{"无法填写当前商家的发布表单"}
 	}
@@ -161,6 +268,9 @@ func fillAndSubmit(ctx context.Context, p *rod.Page, in OfferRequest, origin str
 	prior, err := p.Eval(offerReceipt, origin, in.Mode)
 	if err != nil || prior.Value.Str() != "" {
 		return none, &FormError{"页面已有旧回执，未再次提交"}
+	}
+	if err := checkOfferAccount(p, username); err != nil {
+		return none, err
 	}
 	clicked, err := p.Eval(`(origin,id) => {
       if(location.origin!==origin || !window.__starspaceOffer || window.__starspaceOffer.id!==id) return false;

@@ -40,8 +40,8 @@ async function prepareProduct(dir, input, attach, invoke) {
   const gallery = [], details = [], sku = [];
   for (const file of d.gallery) gallery.push(await image(file));
   for (const file of d.details ?? []) details.push(await image(file));
-  for (const { sku_id, SubSku1, SubSku2, sku_price, sku_stock, sku_image, sku_weight } of d.sku) {
-    sku.push({ sku_id, SubSku1, SubSku2, sku_price, sku_stock, sku_weight,
+  for (const { sku_id, SubSku1, SubSku2, sku_price, sku_stock, sku_image, sku_weight, sku_length, sku_width, sku_height } of d.sku) {
+    sku.push({ sku_id, SubSku1, SubSku2, sku_price, sku_stock, sku_weight, sku_length, sku_width, sku_height,
       ...(sku_image ? { sku_image_url: await image(sku_image) } : {}) });
   }
   const saved = await invoke("canvas_save_product_draft", {

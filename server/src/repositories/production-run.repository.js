@@ -3,27 +3,31 @@ const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId } = require("../db/tenant-context");
 const { appError } = require("../kernel/errors");
 
+const withReceipt = `SELECT r.*, t.draft_check_json FROM production_runs r
+  LEFT JOIN ali1688_publish_tasks t ON t.tenant_id=r.tenant_id AND t.id=r.task_id AND t.batch_id=r.batch_id`;
+
 class ProductionRunRepository {
   constructor(db) {
     this.db = db;
   }
 
-  actor(auth) {
+  actor(auth, shopBinding) {
     const binding = this.db.prepare(`SELECT u.token_version, d.session_version FROM users u
       LEFT JOIN user_devices d ON d.user_id=u.id AND d.id=? WHERE u.id=? AND u.tenant_id=?`)
       .get(auth.deviceId || null, auth.userId, requireTenantId(auth.tenantId));
     if (!binding) throw appError("账号不可用。", 403, "PRODUCTION_ACTOR_INVALID");
     return JSON.stringify({ user: auth.userId, device: auth.deviceId || null, token: auth.apiTokenId || null,
-      ip: auth.clientIp, ...binding });
+      ip: auth.clientIp, shop_binding: shopBinding, ...binding });
   }
 
-  reserve(input, auth) {
+  reserve(input, auth, binding) {
     const tenant = requireTenantId(auth.tenantId);
     return runInTransaction(this.db, () => {
-      const prior = this.db.prepare("SELECT * FROM production_runs WHERE tenant_id=? AND request_key=?")
+      const prior = this.db.prepare(withReceipt + " WHERE r.tenant_id=? AND r.request_key=?")
         .get(tenant, input.request_key);
       if (prior) {
-        if (["platform", "platform_id", "version", "shop_id", "goal"].some(key => prior[key] !== input[key])) {
+        if (["platform", "platform_id", "version", "shop_id", "goal", "existing_draft_id"]
+          .some(key => prior[key] !== (input[key] ?? null))) {
           throw appError("请求标识已用于其他生产任务，请核对原任务。", 409, "PRODUCTION_REQUEST_CONFLICT");
         }
         return { row: prior, replayed: true };
@@ -31,15 +35,16 @@ class ProductionRunRepository {
       const id = "run_" + randomUUID().replaceAll("-", "");
       const now = new Date().toISOString();
       const row = this.db.prepare(`INSERT INTO production_runs
-        (id, tenant_id, actor_json, request_key, platform, platform_id, version, shop_id, goal, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(id, tenant, this.actor(auth), input.request_key,
-        input.platform, input.platform_id, input.version, input.shop_id, input.goal, now, now);
+        (id, tenant_id, actor_json, request_key, platform, platform_id, version, shop_id, goal, existing_draft_id, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(id, tenant,
+        this.actor(auth, binding), input.request_key,
+        input.platform, input.platform_id, input.version, input.shop_id, input.goal, input.existing_draft_id ?? null, now, now);
       return { row, replayed: false };
     });
   }
 
   get(id, tenant) {
-    return this.db.prepare("SELECT * FROM production_runs WHERE tenant_id=? AND id=?")
+    return this.db.prepare(withReceipt + " WHERE r.tenant_id=? AND r.id=?")
       .get(requireTenantId(tenant), id);
   }
 
@@ -49,8 +54,8 @@ class ProductionRunRepository {
   }
 
   recent(tenant) {
-    return this.db.prepare(`SELECT * FROM production_runs WHERE tenant_id=?
-      ORDER BY updated_at DESC, rowid DESC LIMIT 20`).all(requireTenantId(tenant));
+    return this.db.prepare(withReceipt + ` WHERE r.tenant_id=?
+      ORDER BY r.updated_at DESC, r.rowid DESC LIMIT 20`).all(requireTenantId(tenant));
   }
 
   claim(id, tenant) {
@@ -81,21 +86,24 @@ class ProductionRunRepository {
   }
 
   knownDraft(item, shopId, tenant) {
-    return this.db.prepare(`SELECT draft_id FROM ali1688_publish_tasks
-      WHERE tenant_id=? AND shop_id=? AND product_platform=? AND product_platform_id=?
-      AND status='draft' AND draft_id<>'' ORDER BY updated_at DESC LIMIT 1`)
-      .get(requireTenantId(tenant), shopId, item.product_platform, item.product_platform_id)?.draft_id;
-  }
-
-  assertNoDraft(task, tenant) {
-    if (this.knownDraft(task, task.shop_id, tenant)) {
-      throw appError("该店已有同款草稿，请先核对。", 409, "ALI1688_DRAFT_EXISTS");
+    const ids = this.db.prepare(`SELECT DISTINCT draft_id FROM ali1688_publish_tasks
+      WHERE tenant_id=? AND shop_id=? AND ((product_platform=? AND product_platform_id=?)
+        OR (cargo_number<>'' AND cargo_number=?)) AND status='draft' AND draft_id<>'' LIMIT 2`)
+      .all(requireTenantId(tenant), shopId, item.product_platform, item.product_platform_id, item.cargo_number || "");
+    if (ids.length > 1 || (ids.length && item.existing_draft_id && ids[0].draft_id !== item.existing_draft_id)) {
+      throw appError("该店的草稿号有冲突，请先核对草稿箱。", 409, "ALI1688_DRAFT_CONFLICT");
     }
+    if (ids.length || item.existing_draft_id) return ids[0]?.draft_id || item.existing_draft_id;
+    // An unmatched candidate is evidence against creating a new draft, never a confirmed binding.
+    const rejected = this.db.prepare(`SELECT 1 FROM ali1688_publish_tasks
+      WHERE tenant_id=? AND shop_id=? AND ((product_platform=? AND product_platform_id=?)
+        OR (cargo_number<>'' AND cargo_number=?)) AND error_code='DRAFT_IDENTITY_MISMATCH' LIMIT 1`)
+      .get(requireTenantId(tenant), shopId, item.product_platform, item.product_platform_id, item.cargo_number || "");
+    if (rejected) throw appError("草稿与货号不符，请提供正确的草稿号回查。", 409, "DRAFT_IDENTITY_MISMATCH");
   }
 
   // Called inside the publish-batch transaction, before a shop worker can start.
   attach(row, task) {
-    this.assertNoDraft(task, row.tenant_id);
     const result = this.db.prepare(`UPDATE production_runs SET task_id=?, batch_id=?, stage='draft',
       status='queued', updated_at=? WHERE tenant_id=? AND id=? AND goal='draft' AND status='running'
       AND task_id IS NULL AND shop_id=? AND platform=? AND platform_id=? AND version=?`)
@@ -108,15 +116,16 @@ class ProductionRunRepository {
   recover() {
     return runInTransaction(this.db, () => {
       const now = new Date().toISOString();
+      this.db.prepare(`UPDATE ali1688_publish_tasks SET stage='draft_check_pending', updated_at=?,
+        error_code='PRODUCTION_INTERRUPTED', error_message='重启前已收到草稿号，请只回查原批次。'
+        WHERE mode='draft' AND status='draft' AND stage='draft_received' AND draft_id<>''`).run(now);
       this.db.prepare(`UPDATE ali1688_publish_tasks SET
         status=CASE WHEN stage='uploading_images' THEN 'unconfirmed' ELSE 'failed' END,
         stage=CASE WHEN stage='uploading_images' THEN 'unconfirmed' ELSE 'failed' END,
         error_code='PRODUCTION_INTERRUPTED',
         error_message=CASE WHEN stage='uploading_images' THEN '提交中断，请先核对店铺草稿箱。'
           ELSE '服务重启时尚未提交，请核对后重试原任务。' END, updated_at=?
-        WHERE status IN ('queued','running') AND mode='draft'
-        AND EXISTS (SELECT 1 FROM production_runs r WHERE r.tenant_id=ali1688_publish_tasks.tenant_id
-          AND r.task_id=ali1688_publish_tasks.id)`).run(now);
+        WHERE status IN ('queued','running') AND mode='draft'`).run(now);
       return this.db.prepare(`UPDATE production_runs SET status='queued', stage='queued', updated_at=?
         WHERE task_id IS NULL AND status IN ('queued','running') RETURNING tenant_id,id`).all(now);
     });

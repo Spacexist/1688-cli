@@ -1,33 +1,23 @@
-async (request, images, origin) => {
+async (fields, request, images, origin) => {
   if (location.origin !== origin) return "请在当前店铺登录发布页";
+  const href = location.href;
   const product = request.product;
-  const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
-  const one = (root, selector, hidden = false) => {
-    const found = [...root.querySelectorAll(selector)].filter(el => hidden || visible(el));
-    return found.length === 1 ? found[0] : null;
-  };
-  const wait = async (fn, attempts = 50) => {
-    for (let i = 0; i < attempts; i++) {
-      const value = fn();
-      if (value) return value;
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-  };
-  const subject = await wait(() => one(document,
-    'input[name="subject"],input[name="title"],input[placeholder*="商品标题"],input[placeholder*="产品标题"],input[placeholder*="信息标题"],#guid-title .module-cbu-title input'));
+  const { selectors: sel, one, visible, wait, column, missing } = fields;
+  const subject = await wait(() => one(document, sel.title));
   if (!subject) return "未找到唯一的标题输入框，请核对店铺类目和发布页";
   const checks = [];
+  const uploads = [];
   const fail = message => { throw new Error(message); };
   function set(el, value, label) {
-    if (!el || el.disabled || el.readOnly) fail("请核对" + label + "控件");
+    if (!el || el.disabled || el.readOnly || el.type === "file" || el.type === "hidden") fail("请核对" + label + "控件");
     let text = String(value);
     if (el.isContentEditable) {
       el.innerText = text;
     } else {
       if (el instanceof HTMLSelectElement) {
-        const option = [...el.options].find(o => o.textContent.trim() === text || o.value === text);
-        if (!option) fail("找不到" + label + "对应选项");
-        text = option.value;
+        const choices = [...el.options].filter(o => !o.disabled && (o.textContent.trim() === text || o.value === text));
+        if (choices.length !== 1) fail("找不到唯一的" + label + "对应选项");
+        text = choices[0].value;
       }
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
       if (!setter) fail("无法填写" + label);
@@ -39,64 +29,84 @@ async (request, images, origin) => {
   const put = (selector, value, label, root = document) => {
     if (value !== undefined && value !== null && value !== "") set(one(root, selector), value, label);
   };
-  function files(root, selector, urls, label) {
+  function files(root, name, containers, urls, label) {
     if (!urls.length) return;
-    const input = one(root, selector, true);
-    if (!input || input.disabled || (!input.multiple && urls.length > 1)) fail("请核对" + label + "上传控件");
-    const transfer = new DataTransfer();
-    urls.forEach((url, i) => {
+    const selector = 'input[type="file"][name="' + name + '"],:is(' + containers + ') input[type="file"]';
+    const inputs = [...root.querySelectorAll(selector)];
+    const multi = inputs.length === 1 && inputs[0].multiple;
+    if ((!multi && inputs.length !== urls.length) || inputs.some(el => el.disabled)) fail("请核对" + label + "上传控件");
+    // Some uploaders clear their file input. For those require new, completed
+    // previews in the right container, never an old thumbnail or a blob URL.
+    const previews = () => [...root.querySelectorAll(':is(' + containers + ') img')].map(img =>
+      img.dataset.originalSrc || img.getAttribute("src") || "");
+    const before = new Set(previews());
+    const files = urls.map((url, i) => {
       const image = images[url];
       if (!image) fail(label + "素材不完整");
       const bytes = Uint8Array.from(atob(image.Data), ch => ch.charCodeAt(0));
-      transfer.items.add(new File([bytes], "product-" + (i + 1) + "." + image.Mime.split("/")[1], {type:image.Mime}));
+      return new File([bytes], name + "-" + (i + 1) + "." + image.Mime.split("/")[1], {type:image.Mime});
     });
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", {bubbles:true}));
+    const selection = inputs.map((input, index) => {
+      if (!input.isConnected) fail(label + "上传控件已变化");
+      const transfer = new DataTransfer();
+      const selected = multi ? files : [files[index]];
+      for (const file of selected) transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+      input.dispatchEvent(new Event("change", {bubbles:true}));
+      return () => input.isConnected && selected.length === input.files.length &&
+        selected.every((file, i) => file === input.files[i]);
+    });
+    uploads.push(() => {
+      if (selection.every(check => check())) return true;
+      const uploaded = previews();
+      return uploaded.length === urls.length && uploaded.every(url =>
+        !before.has(url) && /^https:\/\/[^/]+\.(alicdn|aliimg)\.com\//i.test(url));
+    });
   }
   const labels = request.mode === "live" ? ["发布", "确认发布", "立即发布", "发布商品", "同意协议并发布"] :
     ["保存草稿", "保存为草稿", "存为草稿", "存草稿", "保存到草稿箱"];
   const buttons = () => [...document.querySelectorAll('button, [role="button"], input[type="submit"],a.next-btn,a#saveDraftButton')]
     .filter(el => visible(el) && labels.includes((el.innerText || el.value || "").trim()));
-  const busy = () => [...document.querySelectorAll('.next-upload-list-item-uploading,.ant-upload-list-item-uploading,[aria-busy="true"],.uploading')].some(visible);
-  const invalid = () => document.querySelector('[aria-invalid="true"],.next-upload-list-item-error,.ant-upload-list-item-error');
+  const busy = () => document.querySelector('.next-upload-list-item-uploading,.ant-upload-list-item-uploading,[data-upload-status="uploading"],[aria-busy="true"],.uploading');
+  const uploadError = () => document.querySelector('.next-upload-list-item-error,.ant-upload-list-item-error,[data-upload-status="error"]');
   try {
-    const cat = one(document, '[name="catId"],[name="categoryId"]', true);
-    const category = cat?.value || new URL(location.href).searchParams.get("catId") || new URL(location.href).searchParams.get("categoryId");
-    if (category !== request.cat_id) return "当前发布页类目与任务不一致";
+    const newDraftPage = () => {
+      const params = new URL(location.href).searchParams;
+      if (params.has("draftId") || params.has("offerDraftId") || params.has("offerId") || params.get("operator") === "draft2offer") return false;
+      const ids = [...params.getAll("catId"), ...params.getAll("categoryId"), ...[...document.querySelectorAll(sel.category)].map(el => el.value)];
+      return location.href === href && ids.length && ids.every(id => id === request.cat_id) &&
+        ![...document.querySelectorAll('[name="draftId"],[name="offerDraftId"],[name="offerId"]')].some(el => el.value && el.value !== "0");
+    };
+    if (!newDraftPage()) return "当前发布页类目或商品状态与任务不一致";
+    checks.push(newDraftPage);
     set(subject, product.title, "标题");
-    put('[name="cargoNumber"],[name="cargoNo"],input[placeholder*="货号"],.decorate-cat-prop[cat-prop-id="1398"] input', request.cargo_number, "货号");
+    put(sel.cargo, request.cargo_number, "货号");
+    put(sel.unit, product.unit, "销售单位");
+    put(sel.process, product.process, "处理工艺");
     const shop = product.shop_config;
     put('[name="sendAddress"],[name="sendAddressId"]', shop.send_address, "发货地址");
     put('[name="freightTemplate"],[name="freightTemplateId"]', shop.freight_template, "运费模板");
     put('[name="userCategory"],[name="userCategoryId"]', shop.user_category, "店铺分类");
-    const listing = product.listing_json;
-    const description = [...(listing.bullet_points || []), ...(listing.highlights || []), listing.description, listing.keywords].filter(Boolean).join("\n");
-    put('textarea[name="description"],[contenteditable="true"][name="description"],.ql-editor[contenteditable="true"]', description, "详情描述");
+    put(sel.description, fields.description(product), "详情描述");
     for (const a of product.attributes_json || []) {
-      const key = CSS.escape(a.Name);
-      put('[name="' + key + '"],[data-attr-name="' + key + '"] input', a.Value, "商品属性 " + a.Name);
+      if (a.Value) set(fields.attribute(a.Name), a.Value, "商品属性 " + a.Name);
     }
     const skus = product.sku || [];
-    const interval = one(document, ".module-cbu-interval-table");
-    const skuTable = one(document, ".module-sku-table-container");
+    const interval = one(document, sel.interval);
+    const skuTable = one(document, sel.skuTable);
     // Quantity pricing and SKU stock live in separate tables. Only map a
     // single tier when the visible column labels and SKU match exactly.
-    const column = (root, row, label) => {
-      const headers = [...root.querySelectorAll("th")].filter(visible);
-      const matches = headers.filter(h => h.innerText.trim().split("\n")[0].trim() === label);
-      if (matches.length !== 1) fail("无法核对" + label + "列");
-      return one(row, 'td[data-next-table-col="' + headers.indexOf(matches[0]) + '"] input');
-    };
     if (interval) {
       const tier = one(interval, "tbody tr");
       if (!tier || skus.length !== 1 || !skuTable || !product.min_order) return "请核对起订量、阶梯报价和规格，目前仅支持单档单规格";
       set(column(interval, tier, "购买数量"), product.min_order, "起订量");
       set(column(interval, tier, "单价"), skus[0].sku_price, "单价");
     } else {
-      put('input[name="minOrder"],input[name="beginAmount"],input[placeholder*="起订量"]', product.min_order, "起订量");
+      put(sel.min_order, product.min_order, "起订量");
     }
     const rows = skuTable ? [...skuTable.querySelectorAll('tbody tr')].filter(visible)
-      : [...document.querySelectorAll('[data-sku-row],.sku-table tbody tr,.sku-row')].filter(visible);
+      : [...document.querySelectorAll(sel.rows)].filter(visible);
     if ((rows.length || skus.length > 1) && rows.length !== skus.length) return "SKU 行数不一致，请先核对销售属性";
     for (let i = 0; i < skus.length; i++) {
       const row = rows[i] || document, sku = skus[i];
@@ -104,26 +114,36 @@ async (request, images, origin) => {
         if (!sku[name]) continue;
         const spec = one(row, 'input[name="' + name + '" i]');
         if (spec) set(spec, sku[name], "SKU 规格");
-        else if (skuTable ? ![...row.querySelectorAll("td")].some(td => td.innerText.trim() === sku[name].replace(/^[^:：]+[:：]/, "").trim())
-          : skus.length > 1 && !row.innerText.includes(sku[name].split(":").pop())) return "SKU 规格不匹配";
+        else {
+          if (!rows.length || !fields.specMatches(row, name, sku[name])) return "SKU 规格不匹配";
+          checks.push(() => row.isConnected && fields.specMatches(row, name, sku[name]));
+        }
       }
-      if (!interval) put('input[name="price"],input[name="sku_price"],input[placeholder*="单价"]', sku.sku_price, "SKU 价格", row);
+      if (!interval) put(sel.sku_price, sku.sku_price, "SKU 价格", row);
       if (skuTable) set(column(skuTable, row, "可售数量"), sku.sku_stock, "SKU 库存");
-      else put('input[name="stock"],input[name="sku_stock"],input[name="amountOnSale"],input[placeholder*="库存"]', sku.sku_stock, "SKU 库存", row);
-      const refs = [...new Set([sku.sku_image_url, ...(sku.sku_image_urls || [])].filter(Boolean))];
-      if (skus.length > 1 || refs.some(ref => ref !== product.gallery_image_urls?.[0])) {
-        files(row, 'input[type="file"][name="skuImage"],.sku-image input[type="file"]', refs, "SKU 图");
+      else put(sel.sku_stock, sku.sku_stock, "SKU 库存", row);
+      const code = one(row, sel.sku_id) || (skuTable && column(skuTable, row, "商家编码"));
+      if (code && sku.sku_id && !/^sku-[0-9a-f-]{36}$/i.test(sku.sku_id)) set(code, sku.sku_id, "SKU 编码");
+      for (const {label, el, value} of fields.measurements(product, sku, row)) {
+        if (!Number.isFinite(value)) fail("无法确认" + label + "的单位");
+        set(el, value, label);
       }
     }
-    files(document, 'input[type="file"][name="images"],[data-field="mainImage"] input[type="file"],.main-image input[type="file"]', product.gallery_image_urls || [], "主图");
-    files(document, 'input[type="file"][name="detailImages"],.detail-image input[type="file"]', product.detail_image_urls || [], "详情图");
+    files(document, "images", sel.gallery, product.gallery_image_urls || [], "主图");
+    for (let i = 0; i < skus.length; i++) {
+      files(skus.length === 1 ? document : rows[i], "skuImage", sel.skuImage, fields.skuImages(skus[i]), "SKU 图");
+    }
+    files(document, "detailImages", sel.details, product.detail_image_urls || [], "详情图");
     await new Promise(resolve => setTimeout(resolve, 500));
-    const ready = () => !busy() && buttons().length === 1 && !buttons()[0].disabled;
-    if (!await wait(ready, 150) || invalid()) return "上传未完成、表单有误或找不到唯一的提交按钮";
+    const ready = () => !busy() && uploads.every(check => check()) && buttons().length === 1 &&
+      !buttons()[0].disabled && buttons()[0].getAttribute("aria-disabled") !== "true";
+    if (!await wait(() => uploadError() || !busy() && (missing().length || ready()), 150)) return "上传未完成或找不到唯一可用的提交按钮";
+    if (uploadError()) return "图片上传失败，请核对主图、规格图和详情图";
+    const issues = missing();
+    if (issues.length) return "请补齐或核对平台字段：" + issues.join("、");
     const button = buttons()[0];
     window.__starspaceOffer = { id: request.task_id, submit() {
-      if (!ready() || invalid() || buttons()[0] !== button || checks.some(check => !check())) return false;
-      if (button.getAttribute("aria-disabled") === "true") return false;
+      if (!ready() || uploadError() || missing().length || buttons()[0] !== button || checks.some(check => !check())) return false;
       button.click();
       return true;
     }};
