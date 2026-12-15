@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID, createHash } = require("node:crypto");
 const { requireTenantId } = require("../db/tenant-context");
+const { appError } = require("../kernel/errors");
 const { productFactsSchema } = require("../schemas/product-draft.schema");
 
 /** Product application service that owns mutations, versions and undo behavior. */
@@ -131,6 +132,17 @@ class ProductService {
     return rows;
   }
 
+  getStudioCards({ platform, q }) {
+    if ((platform && !["temu", "tiktok", "shein", "1688"].includes(platform)) ||
+        (q !== undefined && (typeof q !== "string" || q.length > 200))) {
+      throw appError("商品筛选参数无效。", 400, "WORKBENCH_QUERY_INVALID");
+    }
+    const flags = this.getWorkbenchSummaryCompliance();
+    return this.repository.products.listStudioCards({ platform, q }).map(row => ({
+      ...row, compliance: flags.get(row.id)?.compliance
+    }));
+  }
+
   /** Return a bounded page of list cards while leaving complete SKU data to the indexed product endpoint. */
   getWorkbenchSummary(query = {}) {
     const platform = String(query.platform || "").trim().toLowerCase();
@@ -220,14 +232,20 @@ class ProductService {
   }
 
   /** Delete one cached product using its stable platform identifier. */
-  async deleteOne(platform, platformId, requestId) {
+  async deleteOne(platform, platformId, requestId, version) {
+    const expectedVersion = typeof version === "string" && /^[1-9]\d*$/.test(version) ? Number(version) : version;
+    if (expectedVersion !== undefined && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1)) {
+      throw appError("删除时请提供有效的商品版本号。", 400, "PRODUCT_VERSION_INVALID");
+    }
     const service = this;
-    const transaction = await this.repository.mutate(async function mutateOneProductDelete(payload) {
+    const transaction = await this.repository.mutateSynchronously(function mutateOneProductDelete(payload) {
       const found = service.findRecord(payload.records, platform, platformId);
-      if (!found) {
-        const missingError = new Error("商品不存在或已被删除。");
-        missingError.statusCode = 404;
-        throw missingError;
+      if (!found) throw appError("商品不存在或已被删除。", 404, "PRODUCT_NOT_FOUND");
+      const currentVersion = Number(found.record.version || 1);
+      if (expectedVersion !== undefined && expectedVersion !== currentVersion) {
+        throw appError("商品版本已变化，请重新核对后再删除。", 409, "PRODUCT_VERSION_CONFLICT", {
+          expected_version: expectedVersion, current_version: currentVersion
+        });
       }
       service.repository.createHistorySnapshot(found.record, "delete");
       const deletedRecord = found.record;
@@ -253,7 +271,7 @@ class ProductService {
   /** Clear every cached product belonging to one platform. */
   async clearPlatform(platform, requestId) {
     const service = this;
-    const transaction = await this.repository.mutate(async function mutatePlatformClear(payload) {
+    const transaction = await this.repository.mutateSynchronously(function mutatePlatformClear(payload) {
       const retainedRecords = [];
       const deletedRecords = [];
       for (let index = 0; index < payload.records.length; index += 1) {
@@ -678,7 +696,7 @@ class ProductService {
   }
 
   /** Create or update one complete workbench product directly from Free Canvas configuration. */
-  async upsertCanvasProduct(input, requestId, { assemblyReceipt } = {}) {
+  async upsertCanvasProduct(input, requestId, { assemblyReceipt, validateBeforeSave } = {}) {
     require("../storage/image-metadata").assertImageMetadataOnly(input);
     const rawPlatform = String(input?.platform || "temu").trim().toLowerCase();
     const platform = ["temu", "tiktok", "shein", "1688"].includes(rawPlatform) ? rawPlatform : "temu";
@@ -814,6 +832,8 @@ class ProductService {
       }
       if (assemblyReceipt) target._scene_assembly = assemblyReceipt;
       const productVm = service.viewModels.normalizeRecord(target);
+      // A rejected inline approval must roll back the pending draft and undo record together.
+      if (validateBeforeSave) validateBeforeSave(productVm, previous);
       if (service.riskWords && String(productVm.platform || "").toLowerCase() !== "1688") {
         productVm.compliance = service.riskWords.evaluateProductCompliance(productVm);
       }

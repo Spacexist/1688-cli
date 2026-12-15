@@ -1,0 +1,149 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const { EventEmitter } = require("node:events");
+const { DatabaseSync } = require("node:sqlite");
+const { createApp } = require("../src/app");
+const { attachGracefulShutdown } = require("../src/server-lifecycle");
+const { runWithTenantContext } = require("../src/db/tenant-context");
+const { SettingsController } = require("../src/controllers/admin/settings.controller");
+const { makeTestConfig } = require("./temporary-config.cjs");
+
+async function fixture(t, priorPolicy) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "starspace-queue-"));
+  const config = makeTestConfig(dir);
+  let lifecycle;
+  t.after(async () => {
+    await lifecycle?.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  if (priorPolicy) {
+    // Simulate a pre-upgrade database before the current schema or seeds have run.
+    const db = new DatabaseSync(config.storage.dbFilePath);
+    try {
+      db.exec("CREATE TABLE system_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)");
+      db.prepare("INSERT INTO system_settings VALUES ('image_queue_policy', ?, '2026-01-01')").run(JSON.stringify(priorPolicy));
+    } finally { db.close(); }
+  }
+
+  async function start() {
+    await lifecycle?.shutdown();
+    const app = createApp({ config, autoBanLoopback: false, ali1688ProcessManager: null });
+    lifecycle = attachGracefulShutdown(http.createServer(app), app, { signals: new EventEmitter(), timeoutMs: 2000 });
+    const { authService, imageTaskQueue, toolbox, canvasBoard } = app.locals;
+    const controller = new SettingsController({ auth: authService, imageTaskQueue });
+    function settings(body) {
+      const method = body ? "updateImageConcurrency" : "getImageConcurrency";
+      let result;
+      controller[method]({ body, auth: { userId: 1 } }, { json: reply => { result = reply.data; } }, err => { throw err; });
+      return result;
+    }
+    return { settings, queue: imageTaskQueue, providers: toolbox.providers, canvasBoard, restart: start };
+  }
+  return start();
+}
+
+// Use the production admission path but never call a model, send an image or touch billing.
+function gatedTasks(providers) {
+  const gate = Promise.withResolvers();
+  const started = [];
+  const jobs = [];
+  function submit(tenantId, count) {
+    runWithTenantContext({ tenantId, userId: tenantId }, () => {
+      for (let i = 0; i < count; i++) {
+        jobs.push(providers.enqueueQueuedImageWork({}, "edit", "test-" + jobs.length, source => {
+          started.push(source._actor_tenant_id);
+          return gate.promise;
+        }));
+      }
+    });
+  }
+  async function drain() {
+    gate.resolve();
+    await Promise.all(jobs);
+  }
+  return { submit, started, drain };
+}
+
+test("image queue starts 100 tasks for a tenant and lets another tenant pass its waiting 101st task", async t => {
+  const { queue, settings, providers, canvasBoard } = await fixture(t);
+  const { policy, defaults } = settings();
+  assert.equal(defaults.per_account_max_concurrency, 100);
+  assert.equal(policy.per_account_max_concurrency, 100);
+  assert.equal(policy.server_max_concurrency, 1000);
+  assert.equal(policy.submit_interval_ms, 0);
+
+  const tasks = gatedTasks(providers);
+  try {
+    tasks.submit(1, 101);
+    await Promise.resolve();
+    const first = queue.getSnapshot();
+    assert.equal(first.active, 100);
+    assert.equal(first.pending, 1);
+    assert.equal(tasks.started.length, 100);
+    tasks.submit(2, 1);
+    await Promise.resolve();
+    const both = queue.getSnapshot();
+    assert.deepEqual(both.active_by_account, { 1: 100, 2: 1 });
+    assert.equal(both.pending, 1);
+    assert.equal(both.pending_tasks[0].tenant_id, 1);
+    assert.equal(tasks.started[100], 2);
+    const status = runWithTenantContext({ tenantId: 1 }, () => canvasBoard.getQueueStatus());
+    assert.equal(status.per_account_limit, 100);
+    assert.equal(status.active, 100);
+    assert.equal(status.pending, 1);
+  } finally { await tasks.drain(); }
+  assert.equal(tasks.started.length, 102);
+  assert.equal(queue.getSnapshot().active, 0);
+  assert.equal(queue.getSnapshot().pending, 0);
+});
+
+test("admin queue changes wake pending work immediately and keep the global ceiling", async t => {
+  const { settings, queue, providers, restart } = await fixture(t);
+  settings({ per_account_max_concurrency: 2, server_max_concurrency: 4 });
+  const tasks = gatedTasks(providers);
+  try {
+    tasks.submit(1, 4);
+    tasks.submit(2, 1);
+    assert.equal(queue.getSnapshot().pending, 2);
+    const accountRaised = settings({ per_account_max_concurrency: 4 });
+    assert.equal(accountRaised.live.active, 4);
+    assert.equal(accountRaised.live.pending, 1);
+    const serverRaised = settings({ server_max_concurrency: 6 });
+    assert.equal(serverRaised.live.active, 5);
+    assert.equal(serverRaised.live.pending, 0);
+    await Promise.resolve();
+    assert.equal(tasks.started.length, 5);
+    const reduced = settings({ per_account_max_concurrency: 1 });
+    assert.equal(reduced.live.active, 5);
+    tasks.submit(1, 1);
+    assert.equal(queue.getSnapshot().pending, 1);
+  } finally { await tasks.drain(); }
+  const { policy } = (await restart()).settings();
+  assert.equal(policy.server_max_concurrency, 6);
+  assert.equal(policy.per_account_max_concurrency, 1);
+});
+
+const legacySeed = { server_max_concurrency: 1000, per_account_max_concurrency: 10, submit_interval_ms: 0 };
+
+test("startup upgrades the old automatic seed but preserves an admin's explicit choice of 10", async t => {
+  const { settings, restart } = await fixture(t, legacySeed);
+  assert.equal(settings().live.per_account_concurrency, 100);
+  settings({ per_account_max_concurrency: 10 });
+  const { policy, live } = (await restart()).settings();
+  assert.equal(policy.per_account_max_concurrency, 10);
+  assert.equal(live.per_account_concurrency, 10);
+});
+
+test("startup leaves custom legacy limits and submit intervals unchanged", async t => {
+  const { settings } = await fixture(t, { ...legacySeed, server_max_concurrency: 80, submit_interval_ms: 25 });
+  const { live } = settings();
+  assert.equal(live.server_max_concurrency, 80);
+  assert.equal(live.per_account_concurrency, 10);
+  assert.equal(live.submit_interval_ms, 25);
+});

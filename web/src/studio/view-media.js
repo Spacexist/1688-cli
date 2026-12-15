@@ -2,16 +2,10 @@
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG, findLineage, stripQuery } from "./state.js";
 
-function isTargetFlagged(state, target) {
-  return state.reworkItems.some(item => item.target === target);
-}
-
 export function renderMainStage(container, state) {
   const gallery = state.draft.gallery_image_urls || [];
   if (state.stageIndex >= gallery.length) state.stageIndex = Math.max(0, gallery.length - 1);
   const currentUrl = gallery[state.stageIndex] || "";
-  const currentTarget = `gallery[${state.stageIndex}]`;
-  const flagged = currentUrl ? isTargetFlagged(state, currentTarget) : false;
   const lineage = findLineage(state.workspace, currentUrl);
   const origUrl = lineage?.original_url || "";
   const refUrl = lineage?.reference_url || "";
@@ -55,7 +49,7 @@ export function renderMainStage(container, state) {
   } else {
     centerMediaHtml = `
       ${gallery.length > 1 ? `<button class="stage-nav-btn prev" type="button" data-act="stage-prev" title="上一张主图 (←)">‹</button><button class="stage-nav-btn next" type="button" data-act="stage-next" title="下一张主图 (→)">›</button>` : ""}
-      <div class="compare-wrap ${state.compareEnabled ? "" : "no-compare"} ${flagged ? "is-flagged" : ""}" id="compareWrap" ${state.compareEnabled ? "" : `data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="单击放大预览"`}>
+      <div class="compare-wrap ${state.compareEnabled ? "" : "no-compare"}" id="compareWrap" ${state.compareEnabled ? "" : `data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="单击放大预览"`}>
         <img class="compare-img" src="${esc(state.compareEnabled ? origUrl : currentUrl)}" alt="主图预览" draggable="false">
         ${state.compareEnabled ? `
           <div class="compare-after-clip" id="compareAfter" style="clip-path: inset(0 0 0 ${state.comparePct}%);">
@@ -73,14 +67,10 @@ export function renderMainStage(container, state) {
 
   const vDockHtml = currentUrl
     ? `<div class="v-dock">
-        <button class="v-dock-btn ${flagged ? "is-flagged" : "primary"}" type="button" data-act="flag-current-image" title="标错退回给 Agent 重做 (R)">
-          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-          ${flagged ? "已标待重做" : "标错重做"}
-        </button>
         ${canCompare ? `<button class="v-dock-btn ${state.compareEnabled ? "active" : ""}" type="button" data-act="toggle-compare">${state.compareEnabled ? "关闭对比" : "对比原图"}</button>` : ""}
         ${hasTrio ? `<button class="v-dock-btn ${state.stageMode === "trio" ? "active" : ""}" type="button" data-act="stage-mode" data-mode="${state.stageMode === "trio" ? "single" : "trio"}">${state.stageMode === "trio" ? "回单图" : "三图对照"}</button>` : ""}
         ${state.stageIndex > 0 ? `<button class="v-dock-btn" type="button" data-act="stage-set-cover">设为首图</button>` : ""}
-        <span class="v-dock-sep"></span>
+        ${canCompare || hasTrio || state.stageIndex > 0 ? `<span class="v-dock-sep"></span>` : ""}
         <button class="v-dock-btn" type="button" data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="放大预览">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
         </button>
@@ -97,7 +87,6 @@ export function renderMainStage(container, state) {
           <span>主图 ${gallery.length ? state.stageIndex + 1 : 0} / ${gallery.length}</span>
           <span style="color:var(--text-3);">·</span>
           <span style="color:var(--accent-copper-2);">${state.compareEnabled ? "拖动滑块对比原图" : "单击大图放大预览"}</span>
-          ${flagged ? `<span class="badge danger">待重做</span>` : ""}
         </div>
         <div style="display:flex;align-items:center;gap:6px;pointer-events:none;">
           ${versionHud}
@@ -109,16 +98,12 @@ export function renderMainStage(container, state) {
     </div>
 
     <div class="filmstrip-bar" data-strip="gallery">
-      ${gallery.map((url, idx) => {
-        const isFlag = isTargetFlagged(state, `gallery[${idx}]`);
-        return `<div class="film-item ${idx === state.stageIndex ? "active" : ""} ${isFlag ? "is-flagged" : ""}"
+      ${gallery.map((url, idx) => `<div class="film-item ${idx === state.stageIndex ? "active" : ""}"
           draggable="true" data-drag-group="gallery" data-drag-index="${idx}" data-act="stage-pick" data-index="${idx}" title="点击切换 · 拖拽排序">
           <img src="${esc(url)}" alt="主图 ${idx + 1}">
           <span class="film-idx">${idx + 1}</span>
-          ${isFlag ? `<span class="film-flag" title="已标待重做">!</span>` : ""}
           <button class="film-del" type="button" data-act="gallery-remove" data-index="${idx}" title="删除此主图">${CLOSE_X_SVG}</button>
-        </div>`;
-      }).join("")}
+        </div>`).join("")}
       <button class="film-upload" type="button" data-act="upload-images" data-target="gallery">
         <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         <span>上传主图</span>
@@ -172,20 +157,15 @@ export function renderDetailSection(container, state) {
     </div>
     <div class="detail-grid" data-strip="detail">
       ${details.length
-        ? details.map((url, idx) => {
-            const isFlag = isTargetFlagged(state, `detail[${idx}]`);
-            return `<div class="detail-tile ${isFlag ? "is-flagged" : ""}"
+        ? details.map((url, idx) => `<div class="detail-tile"
               draggable="true" data-drag-group="detail" data-drag-index="${idx}"
               data-act="open-detail-lightbox" data-index="${idx}" title="单击放大预览 · 拖拽排序">
               <img src="${esc(url)}" alt="详情图 ${idx + 1}" loading="lazy">
               <span class="detail-idx">${idx + 1}</span>
-              ${isFlag ? `<span class="detail-flag" title="已标待重做">!</span>` : ""}
               <div class="tile-actions">
-                <button class="tile-mini-btn ${isFlag ? "is-flagged" : ""}" type="button" data-act="flag-detail-image" data-index="${idx}" title="标错退回给 Agent">${isFlag ? "已标" : "标错"}</button>
                 <button class="tile-mini-btn del" type="button" data-act="detail-remove" data-index="${idx}" title="删除详情图">删</button>
               </div>
-            </div>`;
-          }).join("")
+            </div>`).join("")
         : `<div style="grid-column:1/-1;color:var(--text-3);font-size:12px;padding:6px 2px;">暂无详情图，可点击「使用主图一键覆盖」或「+ 上传详情图」</div>`}
     </div>
   `;

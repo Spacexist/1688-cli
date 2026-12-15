@@ -703,6 +703,13 @@ CREATE TABLE IF NOT EXISTS studio_pipelines (
 );
 CREATE INDEX IF NOT EXISTS idx_studio_pipelines_tenant ON studio_pipelines(tenant_id, updated_at DESC);
 
+-- A draft note belongs to one workspace product row, even when its external ID is later reused.
+CREATE TABLE IF NOT EXISTS studio_review_notes (
+  product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  text TEXT NOT NULL CHECK (length(text) <= 600),
+  version INTEGER NOT NULL CHECK (version > 0)
+);
+
 CREATE TABLE IF NOT EXISTS studio_revisions (
   id TEXT PRIMARY KEY,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -717,6 +724,7 @@ CREATE TABLE IF NOT EXISTS studio_revisions (
   actor_user_id INTEGER NULL,
   created_at TEXT NOT NULL,
   resolved_at TEXT NULL,
+  archived_at TEXT NULL,
   resolution_note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_studio_revisions_product ON studio_revisions(tenant_id, platform, platform_id, created_at DESC);
@@ -835,7 +843,7 @@ const DEFAULT_ANNOUNCEMENT_SETTINGS = {
 
 const DEFAULT_IMAGE_QUEUE_SETTINGS = {
   server_max_concurrency: 1000,
-  per_account_max_concurrency: 10,
+  per_account_max_concurrency: 100,
   submit_interval_ms: 0
 };
 
@@ -849,6 +857,29 @@ function migrateSchemaColumns(db) {
     }
     return false;
   };
+  if (ensureColumn("studio_revisions", "archived_at", "archived_at TEXT NULL")) {
+    // Older releases left Studio data behind when the product was removed.
+    db.exec(`
+      DELETE FROM studio_pipelines AS s WHERE NOT EXISTS (
+        SELECT 1 FROM products p WHERE p.tenant_id = s.tenant_id AND p.platform = s.platform AND p.platform_id = s.platform_id
+      );
+      UPDATE studio_revisions AS r SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE NOT EXISTS (
+        SELECT 1 FROM products p WHERE p.tenant_id = r.tenant_id AND p.platform = r.platform AND p.platform_id = r.platform_id
+      );
+    `);
+  }
+  // Single deletion, bulk replacement and workspace clear all remove product rows.
+  // Keep the audit trail but never attach old decisions to a reused product key.
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS studio_archive_product AFTER DELETE ON products
+    BEGIN
+      DELETE FROM studio_pipelines
+        WHERE tenant_id = OLD.tenant_id AND platform = OLD.platform AND platform_id = OLD.platform_id;
+      UPDATE studio_revisions SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE tenant_id = OLD.tenant_id AND platform = OLD.platform AND platform_id = OLD.platform_id AND archived_at IS NULL;
+    END;
+  `);
   const addedObjectKey = ensureColumn("image_assets", "object_key", "object_key TEXT NULL");
   ensureColumn("image_assets", "source", "source TEXT NULL");
   // Historical local files may have different paths but identical contents.
@@ -1120,7 +1151,13 @@ function seedDefaultSystemSettings(db) {
   ins.run("billing_rates", JSON.stringify(DEFAULT_BILLING_RATES), now);
   ins.run("registration", JSON.stringify(DEFAULT_REGISTRATION_SETTINGS), now);
   ins.run("announcement", JSON.stringify(DEFAULT_ANNOUNCEMENT_SETTINGS), now);
-  ins.run("image_queue_policy", JSON.stringify(DEFAULT_IMAGE_QUEUE_SETTINGS), now);
+  const queueDefaults = JSON.stringify(DEFAULT_IMAGE_QUEUE_SETTINGS);
+  ins.run("image_queue_policy", queueDefaults, now);
+  // Only the untouched seed has exactly these three fields. Admin saves also write
+  // the legacy aliases, including when the operator deliberately chooses 10.
+  const oldSeed = JSON.stringify({ server_max_concurrency: 1000, per_account_max_concurrency: 10, submit_interval_ms: 0 });
+  db.prepare("UPDATE system_settings SET value_json = ?, updated_at = ? WHERE key = 'image_queue_policy' AND value_json = ?")
+    .run(queueDefaults, now, oldSeed);
 }
 
 /** Open or create the multi-tenant SQLite database and seed base subscription plans. */

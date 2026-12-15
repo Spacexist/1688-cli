@@ -85,10 +85,10 @@ function renderConcurrencyHud() {
   const pill = document.getElementById("btnConcurrencyPill");
   const text = document.getElementById("concurrencyText");
   const pop = document.getElementById("concurrencyPopover");
-  const qs = store.queueStatus || { active: 0, per_account_limit: 10, pending: 0 };
+  const qs = store.queueStatus || {};
   const runningItems = listRunningNodeItems();
   const activeCount = Math.max(Number(qs.active || 0), runningItems.length);
-  const limit = Number(qs.per_account_limit || 10);
+  const limit = Number(qs.per_account_limit || 100);
   if (pill) pill.classList.toggle("is-active", activeCount > 0 || Number(qs.pending || 0) > 0);
   if (text) text.textContent = `${activeCount} / ${limit}${qs.pending > 0 ? ` (+${qs.pending})` : ""}`;
 

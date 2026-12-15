@@ -6,6 +6,10 @@ const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
 
+const {
+  invalid, objectValue, numberOption, parseJson, parseSkuCsv, normalizeSku, rename, listingFields, applyVersion
+} = require("./studio-input.cjs");
+
 const MIME_BY_EXT = new Map([
   [".jpg", "image/jpeg"],
   [".jpeg", "image/jpeg"],
@@ -21,8 +25,8 @@ const MAGIC_BY_MIME = {
   "image/webp": /^52494646.{8}57454250/
 };
 
-function cliError(code, message) {
-  return Object.assign(new Error(message), { code });
+function cliError(code, message, details) {
+  return Object.assign(new Error(message), { code, details });
 }
 
 function configFilePath() {
@@ -100,7 +104,8 @@ function createHttpClient(conn) {
     if (!res.ok || !json?.ok) {
       throw cliError(
         json?.error?.code || ("HTTP_" + res.status),
-        json?.error?.message || `服务器返回 HTTP ${res.status}`
+        json?.error?.message || `服务器返回 HTTP ${res.status}`,
+        json?.error?.details
       );
     }
     return json.data;
@@ -141,70 +146,214 @@ function createHttpClient(conn) {
     return out;
   }
 
-  async function resolveImageRef(ref, baseDir) {
-    const raw = String(ref || "").trim();
-    if (!raw) return "";
+  async function resolveImageRef(ref, baseDir, exportRoot) {
+    if (typeof ref !== "string" || !ref.trim()) invalid("图片路径不能为空。");
+    const raw = ref.trim();
     if (/^(?:https?:\/\/|\/api\/v1\/cache\/image\/)/i.test(raw)) return raw;
-    const target = baseDir && !path.isAbsolute(raw) ? path.resolve(baseDir, raw) : path.resolve(raw);
-    const uploaded = await uploadImage(target);
-    return uploaded.image_url;
+    let target = path.resolve(baseDir, raw);
+    if (exportRoot) {
+      // Resolve symlinks as well as ".." before accepting paths from a portable product bundle.
+      const within = (dir, file) => {
+        const rel = path.relative(dir, file);
+        return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+      };
+      if (!within(baseDir, target)) invalid("导出包中的图片必须位于商品目录内。");
+      target = await fsp.realpath(target);
+      if (!within(exportRoot, target)) invalid("导出包中的图片不能链接到商品目录外。");
+    }
+    return (await uploadImage(target)).image_url;
   }
 
-  return { request, uploadImage, resolveImageRef };
+  return { request, resolveImageRef };
 }
 
 async function scanImageFolder(dirPath) {
   const resolved = path.resolve(dirPath);
   const entries = await fsp.readdir(resolved, { withFileTypes: true });
-  return entries
+  const files = entries
     .filter(e => e.isFile() && MIME_BY_EXT.has(path.extname(e.name).toLowerCase()))
     .map(e => path.join(resolved, e.name))
     .sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+  if (!files.length) invalid("目录中没有可用的 JPG、PNG、WebP 或 GIF 图片。");
+  return files;
 }
 
-async function readJsonFile(filePath) {
-  const resolved = path.resolve(filePath);
-  const raw = (await fsp.readFile(resolved, "utf8")).replace(/^\uFEFF/, "");
-  return { dir: path.dirname(resolved), data: JSON.parse(raw) };
+function platformName(raw = "1688") {
+  const name = String(raw).trim().toLowerCase();
+  if (!["1688", "temu", "tiktok", "shein"].includes(name)) invalid("平台类型无效。");
+  return name;
 }
 
-function parseInlineAttrs(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return [];
-  if (text.startsWith("[") || text.startsWith("{")) {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) return parsed;
-    return Object.entries(parsed).map(([name, value]) => ({ name, value: String(value ?? "") }));
+function requireId(value) {
+  const id = String(value ?? "").trim();
+  if (!id || id === "." || id === ".." || id.length > 120) invalid("请提供有效的 --id 商品编号。");
+  return id;
+}
+
+function productRoute(platform, id) {
+  return "/api/v1/studio/products/" + platformName(platform) + "/" + encodeURIComponent(requireId(id));
+}
+
+function timeoutMs(value = "300") {
+  if (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) {
+    invalid("--timeout 须为正数，单位为秒。");
   }
-  return text.split(/[;\n]+/).map(part => {
-    const m = /^([^=:：]+)[=:：](.*)$/.exec(part.trim());
-    return m ? { name: m[1].trim(), value: m[2].trim() } : null;
-  }).filter(Boolean);
+  return Math.max(2000, Math.min(600000, Math.round(Number(value) * 1000)));
 }
 
-function parseSimpleCsv(raw) {
-  const lines = String(raw || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (lines.length < 2) return [];
-  const headers = lines[0].split(",").map(h => h.trim().replace(/^"|"$/g, ""));
-  return lines.slice(1).map(line => {
-    const cols = line.split(",").map(c => c.trim().replace(/^"|"$/g, ""));
-    const obj = {};
-    headers.forEach((h, i) => { obj[h] = cols[i] ?? ""; });
-    return obj;
-  });
+async function fileBody(file, step) {
+  if (!file && step === "sku") invalid("请使用 --file 提供 SKU JSON 或 CSV 文件。");
+  if (!file) return { body: {}, dir: process.cwd(), exported: false };
+  const dir = path.dirname(path.resolve(file));
+  const raw = await fsp.readFile(file, "utf8");
+  let body = step === "sku" && /\.csv$/i.test(file) ? parseSkuCsv(raw) : parseJson(raw, file);
+  if (step === "sku" && Array.isArray(body)) body = { sku: body };
+  objectValue(body, file);
+  if (step === "sku" && !Array.isArray(body.sku)) invalid("SKU 文件须为数组或包含 sku 数组的对象。");
+
+  const exported = Object.hasOwn(body, "gallery") || Object.hasOwn(body, "details") ||
+    (Array.isArray(body.sku) && body.sku.some(r => r && Object.hasOwn(r, "sku_image")));
+  if (step === "init" && Array.isArray(body.gallery) && Array.isArray(body.details) && Array.isArray(body.sku)) {
+    // The offline receipt version is unrelated to the target server's product version.
+    delete body.version;
+  }
+  if (["init", "update", "images"].includes(step)) rename(body, "gallery", "gallery_image_urls");
+  if (["init", "update", "detail"].includes(step)) rename(body, "details", "detail_image_urls");
+  if (["init", "update", "sku"].includes(step) && body.sku !== undefined) normalizeSku(body.sku);
+  return { body, dir, exported };
 }
 
-async function maybeWait(client, conn, platform, platformId, step, values) {
-  if (!values.wait) return null;
-  const timeoutSec = values.timeout ? Number(values.timeout) : 300;
-  const timeoutMs = Math.max(2000, Math.min(600000, Math.round(timeoutSec * 1000)));
-  const qs = new URLSearchParams({ step: step || "all", timeout_ms: String(timeoutMs) });
-  return client.request(
-    "GET",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/wait?${qs.toString()}`,
-    undefined,
-    { timeoutMs: timeoutMs + 10000 }
-  );
+async function resolveMedia(client, input, step) {
+  const { body, dir, exported } = input;
+  const root = exported ? await fsp.realpath(dir) : null;
+  const resolve = raw => client.resolveImageRef(raw, dir, root);
+  async function fields(target, names) {
+    for (const key of names) {
+      if (target[key] !== undefined && target[key] !== "") target[key] = await resolve(target[key]);
+    }
+  }
+  async function group(target, key) {
+    if (target[key] === undefined) return;
+    if (!Array.isArray(target[key])) invalid(key + " 须为图片数组。");
+    const urls = [];
+    for (const ref of target[key]) urls.push(await resolve(ref));
+    target[key] = urls;
+  }
+  if (["init", "update", "images"].includes(step)) {
+    await fields(body, ["main_image_url"]);
+    await group(body, "gallery_image_urls");
+  }
+  if (["init", "update", "detail"].includes(step)) await group(body, "detail_image_urls");
+  if (["init", "update", "sku"].includes(step)) {
+    for (const row of body.sku || []) {
+      await fields(row, ["sku_image_url"]);
+      await group(row, "sku_image_urls");
+    }
+  }
+  if (step !== "images" && step !== "detail") return;
+  for (const key of ["lineage", "replace_slots"]) {
+    if (body[key] === undefined) continue;
+    if (!Array.isArray(body[key])) invalid(key + " 须为数组。");
+    for (const item of body[key]) {
+      objectValue(item, key);
+      if (key === "replace_slots") {
+        if ((step === "detail" && item.group !== "detail") || !["gallery", "detail"].includes(item.group) ||
+            !Number.isSafeInteger(item.index) || item.index < 0 || !(item.url || item.result_url)) {
+          invalid("请核对 replace_slots 的用途、索引和图片。");
+        }
+      } else if (!item.url && !item.result_url) invalid("lineage 缺少成图。");
+      await fields(item, ["url", "result_url", "original_url", "reference_url", "previous_url"]);
+    }
+  }
+}
+
+async function prepareInput(client, values, step) {
+  const input = await fileBody(values.file, step);
+  const { body, dir } = input;
+  applyVersion(body, values.version, step === "init");
+  if (["init", "update", "listing"].includes(step)) listingFields(body, values);
+  if (step === "init") {
+    body.platform = platformName(values.platform ?? body.platform);
+    if (values.id !== undefined || body.platform_id !== undefined) body.platform_id = requireId(values.id ?? body.platform_id);
+  }
+  if (step === "update") {
+    if (body.platform_id !== undefined && requireId(body.platform_id) !== values.id) invalid("文件中的商品编号与 --id 不符。");
+    if (body.platform !== undefined && platformName(body.platform) !== platformName(values.platform)) invalid("文件中的平台与 --platform 不符。");
+  }
+  if (step === "listing") {
+    if (values.auto) {
+      body.auto_generate = true;
+      body.language = values.language || "中文";
+      body.brief = values.brief || "";
+    } else if (body.auto_generate) invalid("自动生成文案需显式传 --auto。");
+  }
+  if (["images", "detail", "sku", "listing"].includes(step)) {
+    if (values.revision) body.revision_id = values.revision;
+    if (values.summary) body.summary = values.summary;
+  }
+  if (values.replace) {
+    if (values.files || values.folder || body.replace_slots) invalid("--replace 不能与其他替换来源混用。");
+    const match = /^(\d+):(.+)$/.exec(values.replace.trim());
+    if (!match) invalid("--replace 格式须为 <索引>:<图片路径>。");
+    body.replace_slots = [{ group: step === "detail" ? "detail" : "gallery", index: Number(match[1]), url: match[2],
+      original_url: values.original, reference_url: values.scene }];
+  }
+  const files = values.folder ? await scanImageFolder(values.folder) : [];
+  if (values.files !== undefined) {
+    const refs = values.files.split(",").map(s => s.trim());
+    if (refs.some(s => !s)) invalid("--files 包含空路径。");
+    files.push(...refs);
+  }
+  if (step === "init" && values.folder && !body.product_name) body.product_name = path.basename(path.resolve(values.folder));
+  if (step === "images" && !files.length && !Array.isArray(body.gallery_image_urls) &&
+      !body.main_image_url && !body.replace_slots?.length) invalid("请提供主图或替换项。");
+  if (step === "detail" && !files.length && !Array.isArray(body.detail_image_urls) &&
+      !body.replace_slots?.length) invalid("请提供详情图。");
+  if (files.length && step !== "init" && body[step === "images" ? "gallery_image_urls" : "detail_image_urls"] !== undefined) {
+    invalid("请勿同时指定文件中的图片数组与 --folder 或 --files。");
+  }
+  if (["listing", "update"].includes(step) &&
+      !Object.keys(body).some(k => !["platform", "platform_id", "version", "revision_id", "summary"].includes(k))) {
+    invalid("请提供需要更新的商品字段。");
+  }
+  // Pin before the first image transfer. An edit during an upload must cause a conflict, not a silent overwrite.
+  if (step !== "init" && body.version === undefined) {
+    try {
+      const ws = await client.request("GET", productRoute(values.platform, values.id));
+      applyVersion(body, ws.product.version);
+    } catch (err) {
+      // Legacy write-only stage clients cannot read. PUT still requires an explicit expected version.
+      if (step === "update" || err.code !== "SCOPE_INSUFFICIENT") throw err;
+    }
+  }
+  await resolveMedia(client, input, step);
+  if (files.length) {
+    const key = step === "detail" ? "detail_image_urls" : "gallery_image_urls";
+    body[key] ??= [];
+    for (const file of files) body[key].push(await client.resolveImageRef(file, dir));
+  }
+  if (step === "images" && !values.replace && (values.original || values.scene)) {
+    const original = values.original && await client.resolveImageRef(values.original, dir);
+    const reference = values.scene && await client.resolveImageRef(values.scene, dir);
+    const results = body.gallery_image_urls || [body.main_image_url].filter(Boolean);
+    if (!results.length) invalid("请指定原图或场景图对应的成图。");
+    body.lineage ??= [];
+    for (const url of results) {
+      const existing = body.lineage.find(item => (item.result_url || item.url) === url);
+      const entry = existing || { result_url: url };
+      if (original) entry.original_url = original;
+      if (reference) entry.reference_url = reference;
+      if (!existing) body.lineage.push(entry);
+    }
+  }
+  return body;
+}
+
+function waitForReview(client, platform, id, step, values) {
+  const timeout = timeoutMs(values.timeout);
+  const qs = new URLSearchParams({ step, timeout_ms: String(timeout) });
+  if (values.since) qs.set("since", values.since);
+  return client.request("GET", productRoute(platform, id) + "/wait?" + qs, undefined, { timeoutMs: timeout + 10000 });
 }
 
 async function runLogin(values) {
@@ -228,363 +377,127 @@ async function runLogin(values) {
   return { url: conn.origin, username: data.user?.username || values.username, saved_to: savedAt };
 }
 
-async function runInit(values) {
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  let body = { platform };
-
-  if (values.file) {
-    const { dir, data } = await readJsonFile(values.file);
-    body = { ...data, platform: data.platform || platform };
-    if (Array.isArray(body.gallery_image_urls)) {
-      body.gallery_image_urls = await Promise.all(body.gallery_image_urls.map(u => client.resolveImageRef(u, dir)));
-    }
-    if (Array.isArray(body.detail_image_urls)) {
-      body.detail_image_urls = await Promise.all(body.detail_image_urls.map(u => client.resolveImageRef(u, dir)));
-    }
-    if (Array.isArray(body.sku)) {
-      for (const row of body.sku) {
-        if (row.sku_image_url) row.sku_image_url = await client.resolveImageRef(row.sku_image_url, dir);
-      }
-    }
-  }
-
-  if (values.folder) {
-    const files = await scanImageFolder(values.folder);
-    const uploaded = [];
-    for (const file of files) uploaded.push((await client.uploadImage(file)).image_url);
-    body.gallery_image_urls = [...(body.gallery_image_urls || []), ...uploaded];
-    if (!body.product_name && !values.title) body.product_name = path.basename(path.resolve(values.folder));
-  }
-
-  if (values.id) body.platform_id = values.id;
-  if (values.title) body.product_name = values.title;
-  if (values.cargo) body.cargo_number = values.cargo;
-  if (values.category) body.product_category = values.category;
-  if (values.attrs) body.attributes_json = parseInlineAttrs(values.attrs);
-
-  const ws = await client.request("POST", "/api/v1/studio/products", body);
-  const pid = ws.product.platform_id;
-  const plat = ws.product.platform;
-  const url = studioUrl(conn.origin, plat, pid, "images");
-  const review = await maybeWait(client, conn, plat, pid, "images", values);
-  return {
-    platform: plat,
-    platform_id: pid,
-    version: ws.product.version,
-    studio_url: url,
-    gallery_count: (ws.product.gallery_image_urls || []).length,
-    sku_count: (ws.product.sku || []).length,
-    ...(review ? { review } : {})
-  };
-}
-
-async function runGenImages(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const payload = { revision_id: values.revision || undefined, summary: values.summary || undefined };
-  let baseDir = process.cwd();
-
-  if (values.file) {
-    const { dir, data } = await readJsonFile(values.file);
-    baseDir = dir;
-    Object.assign(payload, data);
-    if (Array.isArray(payload.gallery_image_urls)) {
-      payload.gallery_image_urls = await Promise.all(payload.gallery_image_urls.map(u => client.resolveImageRef(u, dir)));
-    }
-    if (Array.isArray(payload.lineage)) {
-      for (const item of payload.lineage) {
-        if (item.url) item.url = await client.resolveImageRef(item.url, dir);
-        if (item.result_url) item.result_url = await client.resolveImageRef(item.result_url, dir);
-        if (item.original_url) item.original_url = await client.resolveImageRef(item.original_url, dir);
-        if (item.reference_url) item.reference_url = await client.resolveImageRef(item.reference_url, dir);
-      }
-    }
-  }
-
-  const origUrl = values.original ? await client.resolveImageRef(values.original, baseDir) : "";
-  const sceneUrl = values.scene ? await client.resolveImageRef(values.scene, baseDir) : "";
-
-  if (values.replace) {
-    const m = /^(\d+):(.+)$/.exec(values.replace.trim());
-    if (!m) throw cliError("CLI_ARGUMENTS", "--replace 格式须为 <索引>:<图片路径>，例如 2:./new.png");
-    const uploaded = await client.resolveImageRef(m[2].trim(), baseDir);
-    payload.replace_slots = [{ group: "gallery", index: Number(m[1]), url: uploaded, original_url: origUrl, reference_url: sceneUrl }];
+async function runStage(client, conn, values, step) {
+  const platform = platformName(values.platform);
+  const route = step === "init" ? "/api/v1/studio/products" : productRoute(platform, values.id);
+  let body;
+  if (step === "compose") {
+    body = {
+      template_id: values.template || "jewelry-v1",
+      series: values.series,
+      frame: values.frame === undefined ? undefined : Number(values.frame),
+      dimension_ring: Boolean(values.ring),
+      ring_size_text: values["ring-text"],
+      revision_id: values.revision,
+      apply: true
+    };
+    if (body.frame !== undefined && !Number.isFinite(body.frame)) invalid("--frame 须为有效数字。");
+    applyVersion(body, values.version);
+  } else if (step === "upload") {
+    body = { force: Boolean(values.force), summary: values.summary };
+    applyVersion(body, values.version);
   } else {
-    const fileList = [];
-    if (values.folder) fileList.push(...(await scanImageFolder(values.folder)));
-    if (values.files) fileList.push(...values.files.split(",").map(s => s.trim()).filter(Boolean));
-    if (fileList.length) {
-      const urls = [];
-      const lineage = Array.isArray(payload.lineage) ? payload.lineage : [];
-      for (const file of fileList) {
-        const u = await client.resolveImageRef(file, baseDir);
-        urls.push(u);
-        if (origUrl || sceneUrl) {
-          lineage.push({ result_url: u, original_url: origUrl, reference_url: sceneUrl });
-        }
-      }
-      payload.gallery_image_urls = urls;
-      if (lineage.length) payload.lineage = lineage;
-    }
+    body = await prepareInput(client, values, step);
   }
-
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/stages/images`,
-    payload
-  );
-  const url = studioUrl(conn.origin, platform, values.id, "images");
-  const review = await maybeWait(client, conn, platform, values.id, "images", values);
-  return {
-    step: "images",
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    gallery_count: (ws.product.gallery_image_urls || []).length,
-    studio_url: url,
-    ...(review ? { review } : {})
-  };
+  if (step === "update") return client.request("PUT", route, body);
+  const suffix = step === "init" ? "" : step === "compose" ? "/compose" : "/stages/" + step;
+  const ws = await client.request("POST", route + suffix, body);
+  const p = ws.product;
+  const stage = step === "init" ? "images" : step;
+  const out = { platform: p.platform, platform_id: p.platform_id, version: p.version,
+    studio_url: studioUrl(conn.origin, p.platform, p.platform_id, stage) };
+  if (ws.image_storage) {
+    const { mode, label } = ws.image_storage;
+    out.image_storage = { mode, label };
+  }
+  if (step !== "init") out.step = step;
+  if (stage === "images") out.gallery_count = p.gallery_image_urls?.length || 0;
+  if (step === "init" || step === "sku") out.sku_count = p.sku?.length || 0;
+  if (step === "init" || step === "detail") out.detail_count = p.detail_image_urls?.length || 0;
+  if (step === "listing") {
+    out.title = p.product_name;
+    out.attributes_count = p.attributes_json?.length || 0;
+  }
+  if (step === "listing" || step === "upload") out.validation = ws.validation;
+  if (step === "compose") {
+    out.credits = 0;
+    out.compose_result = ws.compose_result;
+  }
+  if (values.wait) {
+    out.review = await waitForReview(client, p.platform, p.platform_id, stage, {
+      ...values, since: ws.pipeline?.stages?.[stage]?.updated_at
+    });
+  }
+  return out;
 }
 
-async function runGenSku(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  if (!values.file) throw cliError("CLI_ARGUMENTS", "请使用 --file 提供 SKU JSON 或 CSV 文件。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const resolved = path.resolve(values.file);
-  const dir = path.dirname(resolved);
-  const raw = (await fsp.readFile(resolved, "utf8")).replace(/^\uFEFF/, "");
-  let rows;
-  if (resolved.toLowerCase().endsWith(".csv")) {
-    rows = parseSimpleCsv(raw).map(r => ({
-      sku_id: r.sku_id || r["SKU编码"] || undefined,
-      SubSku1: r.SubSku1 || r["规格1"] || r["款式"] || "",
-      SubSku2: r.SubSku2 || r["规格2"] || r["尺寸"] || "",
-      sku_price: r.sku_price || r["价格"] || "",
-      sku_stock: r.sku_stock === "" || r.sku_stock === undefined ? null : Number(r.sku_stock),
-      sku_length: r.sku_length || r["长"] || "",
-      sku_width: r.sku_width || r["宽"] || "",
-      sku_height: r.sku_height || r["高"] || "",
-      sku_weight: r.sku_weight || r["重量"] || 0,
-      sku_image_url: r.sku_image_url || r.sku_image || r["图片"] || ""
-    }));
-  } else {
-    const parsed = JSON.parse(raw);
-    rows = Array.isArray(parsed) ? parsed : (parsed.sku || []);
-  }
-  for (const row of rows) {
-    if (row.sku_image_url) row.sku_image_url = await client.resolveImageRef(row.sku_image_url, dir);
-  }
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/stages/sku`,
-    { sku: rows, revision_id: values.revision || undefined, summary: values.summary || undefined }
-  );
-  const url = studioUrl(conn.origin, platform, values.id, "sku");
-  const review = await maybeWait(client, conn, platform, values.id, "sku", values);
-  return {
-    step: "sku",
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    sku_count: (ws.product.sku || []).length,
-    studio_url: url,
-    ...(review ? { review } : {})
-  };
-}
-
-async function runGenListing(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const payload = { revision_id: values.revision || undefined, summary: values.summary || undefined };
-
-  if (values.file) {
-    const { data } = await readJsonFile(values.file);
-    Object.assign(payload, data);
-  }
-  if (values.auto) {
-    payload.auto_generate = true;
-    payload.language = values.language || "中文";
-    payload.brief = values.brief || "";
-  }
-  if (values.title) payload.product_name = values.title;
-  if (values.category) payload.product_category = values.category;
-  if (values.cargo) payload.cargo_number = values.cargo;
-  if (values.attrs) payload.attributes_json = parseInlineAttrs(values.attrs);
-
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/stages/listing`,
-    payload
-  );
-  const url = studioUrl(conn.origin, platform, values.id, "listing");
-  const review = await maybeWait(client, conn, platform, values.id, "listing", values);
-  return {
-    step: "listing",
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    title: ws.product.product_name,
-    attributes_count: (ws.product.attributes_json || []).length,
-    validation: ws.validation,
-    studio_url: url,
-    ...(review ? { review } : {})
-  };
-}
-
-async function runGenDetail(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const payload = { revision_id: values.revision || undefined, summary: values.summary || undefined };
-  let baseDir = process.cwd();
-
-  if (values.file) {
-    const { dir, data } = await readJsonFile(values.file);
-    baseDir = dir;
-    Object.assign(payload, data);
-    if (Array.isArray(payload.detail_image_urls)) {
-      payload.detail_image_urls = await Promise.all(payload.detail_image_urls.map(u => client.resolveImageRef(u, dir)));
-    }
-  }
-
-  const fileList = [];
-  if (values.folder) fileList.push(...(await scanImageFolder(values.folder)));
-  if (values.files) fileList.push(...values.files.split(",").map(s => s.trim()).filter(Boolean));
-  if (fileList.length) {
-    payload.detail_image_urls = [];
-    for (const file of fileList) payload.detail_image_urls.push(await client.resolveImageRef(file, baseDir));
-  }
-
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/stages/detail`,
-    payload
-  );
-  const url = studioUrl(conn.origin, platform, values.id, "detail");
-  const review = await maybeWait(client, conn, platform, values.id, "detail", values);
-  return {
-    step: "detail",
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    detail_count: (ws.product.detail_image_urls || []).length,
-    studio_url: url,
-    ...(review ? { review } : {})
-  };
-}
-
-async function runCompose(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const body = {
-    template_id: values.template || "jewelry-v1",
-    series: values.series || undefined,
-    frame: values.frame ? Number(values.frame) : undefined,
-    dimension_ring: Boolean(values.ring),
-    ring_size_text: values["ring-text"] || undefined,
-    apply: true
-  };
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/compose`,
-    body
-  );
-  const url = studioUrl(conn.origin, platform, values.id, "compose");
-  const review = await maybeWait(client, conn, platform, values.id, "compose", values);
-  return {
-    step: "compose",
-    credits: 0,
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    compose_result: ws.compose_result,
-    studio_url: url,
-    ...(review ? { review } : {})
-  };
-}
-
-async function runReviewWait(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const step = values.step || "all";
-  const timeoutSec = values.timeout ? Number(values.timeout) : 300;
-  const timeoutMs = Math.max(2000, Math.min(600000, Math.round(timeoutSec * 1000)));
-  const qs = new URLSearchParams({ step, timeout_ms: String(timeoutMs) });
-  if (values.since) qs.set("since", values.since);
-  const url = studioUrl(conn.origin, platform, values.id, step === "all" ? undefined : step);
-  if (!values.json) {
-    console.error(`等待精编工作台审核：${url}`);
-  }
-  const result = await client.request(
-    "GET",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/wait?${qs.toString()}`,
-    undefined,
-    { timeoutMs: timeoutMs + 10000 }
-  );
-  return { ...result, studio_url: url };
-}
-
-async function runFeedback(values) {
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
+async function listData(client, values, revisions) {
   if (values.rev) {
-    return client.request("GET", `/api/v1/studio/revisions/${encodeURIComponent(values.rev)}`);
+    if (values.id || values.limit || values.offset || values.pending) invalid("--rev 不能与列表筛选参数混用。");
+    const result = await client.request("GET", "/api/v1/studio/revisions/" + encodeURIComponent(requireId(values.rev)));
+    if (values.platform && result.revision?.platform !== values.platform) {
+      throw cliError("STUDIO_REVISION_NOT_FOUND", "指定平台没有这条修单。");
+    }
+    return result;
   }
   const qs = new URLSearchParams();
-  if (values.id) {
-    qs.set("platform", String(values.platform || "1688").toLowerCase());
-    qs.set("platform_id", values.id);
+  if (values.platform || values.id) qs.set("platform", platformName(values.platform));
+  if (values.limit !== undefined) qs.set("limit", numberOption(values.limit, "--limit", 1, 100));
+  if (values.offset !== undefined) qs.set("offset", numberOption(values.offset, "--offset"));
+  if (revisions) {
+    if (values.id) qs.set("platform_id", values.id);
+    if (values.pending || !values.id) qs.set("status", "open");
+  } else {
+    if (values.q) qs.set("q", values.q);
+    if (values.status) {
+      if (!["all", "pending", "rework", "approved"].includes(values.status)) invalid("--status 筛选条件无效。");
+      qs.set("status", values.status);
+    }
   }
-  if (values.pending || !values.id) qs.set("status", "open");
-  return client.request("GET", "/api/v1/studio/revisions" + (qs.toString() ? "?" + qs.toString() : ""));
-}
-
-async function runUpload(values) {
-  if (!values.id) throw cliError("CLI_ARGUMENTS", "请提供 --id 指定商品编号。");
-  const conn = resolveConnection(values);
-  const client = createHttpClient(conn);
-  const platform = String(values.platform || "1688").toLowerCase();
-  const ws = await client.request(
-    "POST",
-    `/api/v1/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(values.id)}/stages/upload`,
-    { force: Boolean(values.force), summary: values.summary || undefined }
-  );
-  return {
-    step: "upload",
-    platform,
-    platform_id: values.id,
-    version: ws.product.version,
-    validation: ws.validation,
-    studio_url: studioUrl(conn.origin, platform, values.id, "upload")
-  };
+  const route = revisions ? "/api/v1/studio/revisions" : "/api/v1/studio/products";
+  return client.request("GET", route + (qs.size ? "?" + qs : ""));
 }
 
 async function executeStudio(kind, values) {
+  if (kind === "login") return runLogin(values);
+  if (values.platform !== undefined) values.platform = platformName(values.platform);
+  if (values.id !== undefined || !["init", "product list", "feedback"].includes(kind)) values.id = requireId(values.id);
+  if (values.timeout !== undefined) timeoutMs(values.timeout);
+  for (const flag of ["file", "folder", "title", "cargo", "replace", "rev", "revision", "original", "scene"]) {
+    if (values[flag] !== undefined && !values[flag].trim()) invalid("--" + flag + " 不能为空。");
+  }
+  const conn = resolveConnection(values);
+  const client = createHttpClient(conn);
+  const platform = platformName(values.platform);
   switch (kind) {
-    case "login": return runLogin(values);
-    case "init": return runInit(values);
-    case "gen images": return runGenImages(values);
-    case "gen sku": return runGenSku(values);
-    case "gen listing": return runGenListing(values);
-    case "gen detail": return runGenDetail(values);
-    case "compose": return runCompose(values);
-    case "review wait": return runReviewWait(values);
-    case "feedback": return runFeedback(values);
-    case "upload": return runUpload(values);
-    default: throw cliError("CLI_ARGUMENTS", `未知 Studio 命令：${kind}`);
+    case "product get": return client.request("GET", productRoute(platform, values.id));
+    case "product list": return listData(client, values, false);
+    case "product delete": {
+      const id = values.id;
+      const version = numberOption(values.version ??
+        (await client.request("GET", productRoute(platform, id))).product.version, "--version", 1);
+      // Never retry a conflict against a newer revision. Limit CLI output to this specific target.
+      await client.request("DELETE", "/api/v1/products/" + platform + "/" + encodeURIComponent(id) + "?version=" + version);
+      return { deleted: true, platform, platform_id: id, version };
+    }
+    case "feedback": return listData(client, values, true);
+    case "review wait": {
+      const step = values.step || "all";
+      const url = studioUrl(conn.origin, platform, values.id, step === "all" ? undefined : step);
+      if (!values.json) console.error("等待精编工作台审核：" + url);
+      const result = await waitForReview(client, platform, values.id, step, values);
+      return { ...result, studio_url: url };
+    }
+    case "product update":
+    case "init":
+    case "gen images":
+    case "gen sku":
+    case "gen listing":
+    case "gen detail":
+    case "compose":
+    case "upload":
+      return runStage(client, conn, values, kind.split(" ").at(-1));
+    default: invalid("未知 Studio 命令：" + kind);
   }
 }
 

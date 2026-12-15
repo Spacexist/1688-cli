@@ -177,11 +177,7 @@ class SettingsService {
   }
 
   getImageQueueSettings() {
-    const fallback = Object.assign({
-      server_max_concurrency: 1000,
-      per_account_max_concurrency: 10,
-      submit_interval_ms: 0
-    }, DEFAULT_IMAGE_QUEUE_SETTINGS || {});
+    const fallback = DEFAULT_IMAGE_QUEUE_SETTINGS;
     try {
       const row = this.db.prepare("SELECT value_json FROM system_settings WHERE key = 'image_queue_policy'").get();
       const parsed = row ? parseJsonObject(row.value_json, {}) : {};
@@ -200,7 +196,7 @@ class SettingsService {
         submit_interval_ms: submitMs
       };
     } catch (_) {
-      return fallback;
+      return { ...fallback };
     }
   }
 

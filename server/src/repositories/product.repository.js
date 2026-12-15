@@ -152,6 +152,29 @@ class ProductRepository {
       FROM metadata` + subset).all(requireTenantId(explicitTenantId), ...(ids ? [JSON.stringify(ids)] : []));
   }
 
+  /** Studio filters by review state after the normal tenant and platform visibility rules.
+   * Project card fields once, without loading every SKU and listing into application memory.
+   */
+  listStudioCards({ platform, q }, explicitTenantId) {
+    const filters = [], params = [requireTenantId(explicitTenantId)];
+    if (platform) {
+      filters.push("platform = ?");
+      params.push(platform);
+    }
+    if (q) {
+      filters.push("instr(lower(product_name||' '||product_category||' '||platform_id||' '||COALESCE(json_extract(doc,'$.product_id'),'')||' '||COALESCE(json_extract(doc,'$.cargo_number'),'')),?) > 0");
+      params.push(q.trim().toLowerCase());
+    }
+    const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
+    return this.db.prepare(summaryMetadataSql() + `
+      SELECT id, platform, platform_id, version, product_name, product_category, gallery_count, sku_count,
+        COALESCE(json_extract(doc,'$.cargo_number'),'') AS cargo_number,
+        COALESCE(NULLIF(json_extract(doc,'$.main_image_url'),''), json_extract(doc,'$.source_data.mainImageUrl'),
+          json_extract(gallery,'$[0].url'), json_extract(gallery,'$[0].imageUrl'),
+          CASE WHEN json_type(gallery,'$[0]')='text' THEN json_extract(gallery,'$[0]') END,'') AS main_image_url
+      FROM metadata` + where + " ORDER BY sort_order, id").all(...params);
+  }
+
   /** Apply search/flags/counts in SQL and read full payloads only for one ordered page. */
   listSummaryPage(options = {}, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId), search = summarySearch(options.q);

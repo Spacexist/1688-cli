@@ -93,9 +93,7 @@ class SettingsController {
   updateImageConcurrency(request, response, next) {
     try {
       const policy = this.auth.updateImageQueueSettings(request.body || {}, request.auth.userId);
-      if (this.imageTaskQueue && typeof this.imageTaskQueue.updateLimits === "function") {
-        this.imageTaskQueue.updateLimits(policy);
-      }
+      this.imageTaskQueue?.triggerPump?.();
       const live = this.imageTaskQueue && typeof this.imageTaskQueue.getSnapshot === "function"
         ? this.imageTaskQueue.getSnapshot()
         : null;

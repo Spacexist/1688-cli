@@ -248,6 +248,11 @@ test("Pure-HTTP Studio 6-step CLI, dark /studio workbench, attributes KV conflic
     "--revision", revId
   ], cliEnv);
   assert.equal(redoImg.ok, true);
+  const halfDone = await runCli(["feedback", "--rev", revId], cliEnv);
+  assert.equal(halfDone.data.revision.status, "open", "The listing part of the same ticket still needs a fix");
+  const tooSoon = await runCli(["upload", "--id", "F-00221", "--force"], cliEnv, false);
+  assert.equal(tooSoon.error.code, "STUDIO_UPLOAD_BLOCKED");
+  assert.ok(tooSoon.error.details.validation.issues.some(i => i.code === "STUDIO_REWORK_PENDING"));
 
   const fixListing = await runCli([
     "gen", "listing", "--id", "F-00221",
@@ -304,4 +309,38 @@ test("Pure-HTTP Studio 6-step CLI, dark /studio workbench, attributes KV conflic
   assert.equal(finalWs.data.product.sku[0].sku_stock, 0);
   assert.equal(finalWs.data.product.sku[1].sku_stock, null);
   assert.equal(finalWs.data.pipeline.stages.upload.status, "approved");
+
+  // The same tenant can finish the round trip without a UI or direct database access.
+  const id = "F-00221";
+  const before = await runCli(["task", "status", "--id", id], cliEnv);
+  assert.equal(before.data.studio_status, "approved");
+  const version = before.data.product.version;
+  const patchFile = path.join(tmpDir, "price-and-title.json");
+  const reversed = before.data.product.sku.slice().reverse();
+  await fsp.writeFile(patchFile, JSON.stringify({
+    version, product_name: "耳钉双规格", listing_json: {description: "新描述"},
+    sku: reversed.map(({sku_id}) => ({sku_id, sku_price:"4.24"}))
+  }));
+  const updated = await runCli(["product", "update", "--id", id, "--file", patchFile], cliEnv);
+  assert.equal(updated.data.product.version, version + 1);
+  assert.equal(updated.data.product.product_name, "耳钉双规格");
+  assert.equal(updated.data.product.listing_json.description, "新描述");
+  assert.equal(updated.data.pipeline.stages.upload.status, "stale");
+  assert.deepEqual(updated.data.product.sku.map(row => [row.sku_id, row.sku_stock, row.sku_image_url.split("?")[0]]),
+    reversed.map(row => [row.sku_id, row.sku_stock, row.sku_image_url.split("?")[0]]));
+  const stale = await runCli(["product", "delete", "--id", id, "--version", String(version)], cliEnv, false);
+  assert.equal(stale.error.code, "PRODUCT_VERSION_CONFLICT");
+  assert.equal(stale.error.details.current_version, version + 1);
+  const page = await runCli(["product", "list", "--status", "pending", "--q", id], cliEnv);
+  assert.deepEqual(page.data.items.map(item => item.platform_id), [id]);
+  const removed = await runCli(["product", "delete", "--id", id], cliEnv);
+  assert.equal(removed.data.deleted, true);
+  const missing = await runCli(["product", "get", "--id", id], cliEnv, false);
+  assert.equal(missing.error.code, "PRODUCT_NOT_FOUND");
+  await runCli(["init", "--id", id, "--title", "新建商品"], cliEnv);
+  const recreated = await runCli(["status", "--id", id], cliEnv);
+  assert.equal(recreated.data.product.version, 1);
+  assert.equal(recreated.data.studio_status, "pending");
+  assert.deepEqual(recreated.data.revisions, []);
+  assert.deepEqual(recreated.data.pipeline.media_lineage, {});
 });

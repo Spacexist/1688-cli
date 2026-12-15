@@ -46,7 +46,7 @@ export const store = {
   productDetail: null,
 
   // Queue summaries
-  queueStatus: { active: 0, per_account_limit: 10, pending: 0, server_active: 0, server_limit: 1000 },
+  queueStatus: { active: 0, per_account_limit: 100, pending: 0, server_active: 0, server_limit: 1000 },
   recentBatches: [],
 
   // 1688 Matrix & Templatized Sourcing

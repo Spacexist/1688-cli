@@ -20,13 +20,15 @@ const revisionItemSchema = z.object({
 const decisionSchema = z.object({
   decision: z.enum(["approved", "changes_requested"]),
   step: z.union([stepSchema, z.literal("all")]).optional(),
-  version: z.number().int().positive().optional(),
+  version: z.number().int().positive(),
   summary: z.string().trim().max(600).optional(),
   items: z.array(revisionItemSchema).max(50).optional(),
   product_patch: z.record(z.string(), z.unknown()).optional()
 });
 
 const composeSchema = z.object({
+  version: z.number().int().positive().optional(),
+  revision_id: z.string().trim().min(1).max(120).optional(),
   template_id: z.string().trim().min(1).max(80).optional(),
   series: z.string().trim().max(32).optional(),
   frame: z.number().min(0.25).max(1).optional(),
@@ -89,6 +91,13 @@ function createStudioRouter(options = {}) {
       const platform = parseOrThrow(platformSchema, req.params.platform, "平台类型无效。");
       res.setHeader("Cache-Control", "no-store");
       send(req, res, studio.getWorkspace(platform, String(req.params.platformId)));
+    } catch (err) { next(err); }
+  });
+
+  router.put("/products/:platform/:platformId/note", writeGuards, (req, res, next) => {
+    try {
+      const platform = parseOrThrow(platformSchema, req.params.platform, "平台类型无效。");
+      send(req, res, studio.saveReviewNote(platform, req.params.platformId, req.body));
     } catch (err) { next(err); }
   });
 

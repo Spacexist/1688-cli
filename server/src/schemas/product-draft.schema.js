@@ -72,4 +72,11 @@ const productDraftSchema = z.strictObject({
   price_currency: z.string().max(16).optional()
 });
 
-module.exports = { productDraftSchema, productFactsSchema, productFacts };
+// Separate from the publishable draft and its product version.
+const reviewNoteSchema = z.strictObject({
+  product_id: z.number().int().positive(),
+  version: z.number().int().nonnegative(),
+  text: z.string().max(600)
+});
+
+module.exports = { productDraftSchema, productFactsSchema, productFacts, reviewNoteSchema };

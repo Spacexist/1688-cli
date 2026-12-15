@@ -1,9 +1,10 @@
 const z = require("zod");
 const routeModule = require("../../routes/api.routes");
+const { reviewNoteSchema } = require("../../schemas/product-draft.schema");
 const { registerImageOperations, createImageProductionRouter } = require("./image-production");
 
 /** Product Master Archive, Media Cache & SSE Events module manifest. */
-function createProductsModule({ products, imageProduction, productController, configController, imageController, events, authMiddleware, authService, readLiveConfig }) {
+function createProductsModule({ products, studio, imageProduction, productController, configController, imageController, events, authMiddleware, authService, readLiveConfig }) {
   return {
     id: "products",
     version: "1.0.0",
@@ -28,53 +29,73 @@ function createProductsModule({ products, imageProduction, productController, co
         name: "products.list_summary",
         module: "products",
         title: "List Saved Products Summary",
-        description: "List paginated summary records of products stored in the current tenant archive.",
+        description: "List saved products. Use studio_status (all, pending, rework or approved) for the Studio queue and its counts.",
         scope: "products:read",
         risk: "read",
         idempotent: true,
         inputSchema: z.object({
           platform: z.enum(["temu", "tiktok", "shein", "1688"]).optional(),
           q: z.string().max(120).optional(),
+          studio_status: z.enum(["all", "pending", "rework", "approved"]).optional(),
           page: z.number().int().min(1).optional(),
           limit: z.number().int().min(1).max(100).optional()
         }),
-        handler: async (input) => products.getWorkbenchSummary({
-          view: "summary",
-          platform: input.platform,
-          q: input.q,
-          offset: ((input.page || 1) - 1) * (input.limit || 50),
-          limit: input.limit
-        })
+        handler: async (input) => {
+          const limit = input.limit || 50;
+          const query = { platform: input.platform, q: input.q, offset: ((input.page || 1) - 1) * limit, limit };
+          return input.studio_status
+            ? studio.listProducts({ ...query, status: input.studio_status })
+            : products.getWorkbenchSummary({ ...query, view: "summary" });
+        }
       });
 
       registry.register({
         name: "products.get_detail",
         module: "products",
         title: "Get Product Detail",
-        description: "Fetch the full structured record (title, SKUs, gallery, detail images, attributes, listing) for one product.",
+        description: "Fetch a product with SKUs, images, attributes and listing. Set include_studio for the review_note, stage status, validation, open revisions and agent state.",
         scope: "products:read",
         risk: "read",
         idempotent: true,
         inputSchema: z.object({
           platform: z.enum(["temu", "tiktok", "shein", "1688"]),
+          platform_id: z.string().min(1).max(160),
+          include_studio: z.boolean().optional()
+        }),
+        handler: async (input) => input.include_studio
+          ? studio.getWorkspace(input.platform, input.platform_id)
+          : { product: products.getProductView(input.platform, input.platform_id) }
+      });
+
+      registry.register({
+        name: "products.save_review_note",
+        module: "products",
+        title: "Save Studio Review Note",
+        description: "Save one product note without changing the listing or requesting rework. Pass product_id and version from review_note in products_get_detail with include_studio=true. Empty text clears the note. Re-read on conflict.",
+        scope: "products:write",
+        risk: "write",
+        idempotent: true,
+        inputSchema: reviewNoteSchema.extend({
+          platform: z.enum(["temu", "tiktok", "shein", "1688"]),
           platform_id: z.string().min(1).max(160)
         }),
-        handler: async (input) => ({ product: products.getProductView(input.platform, input.platform_id) })
+        handler: async ({ platform, platform_id, ...note }) => studio.saveReviewNote(platform, platform_id, note)
       });
 
       registry.register({
         name: "products.delete_one",
         module: "products",
         title: "Delete One Product",
-        description: "Delete a single product entry from the current tenant product archive.",
+        description: "Remove a single workspace product and archive its reviews. Supply the expected version to reject stale deletes. Does not change a platform listing.",
         scope: "products:write",
         risk: "write",
         idempotent: true,
         inputSchema: z.object({
           platform: z.enum(["temu", "tiktok", "shein", "1688"]),
-          platform_id: z.string().min(1).max(160)
+          platform_id: z.string().min(1).max(160),
+          version: z.number().int().positive().optional()
         }),
-        handler: async (input, ctx) => products.deleteOne(input.platform, input.platform_id, ctx.requestId)
+        handler: async (input, ctx) => products.deleteOne(input.platform, input.platform_id, ctx.requestId, input.version)
       });
 
       registry.register({

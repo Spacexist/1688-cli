@@ -7,14 +7,21 @@ const usage = `星绘空间 · 制图与精编 CLI    node tools/starspace.cjs <
 精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
   login --url <服务地址> --token <令牌> | --username <账号> --password <密码>
   init        [--id <编号>] [--folder <原图目录>] [--file <资料.json>] [--title <标题>] [--cargo <货号>] [--wait]
+  product get    --id <编号>                读取商品、检查结果、进度、待修单和 Agent 状态
+  product list   [--q <关键词>] [--status all|pending|rework|approved] [--platform <平台>] [--limit 1-100] [--offset 0]
+  product update --id <编号> [--file <更新.json>] [--title <标题>] [--attrs <属性>] [--version <预期版本>]
+  product delete --id <编号> [--version <预期版本>]  仅删除当前工作区的指定商品，不操作店铺
+  task status --id <编号> 或 status --id <编号>   与 product get 相同。不带 --id 时查询本机制图
   gen images  --id <编号> [--folder <图目录> | --files <图1,图2> | --replace <索引:图>] [--original <原图>] [--scene <场景>] [--wait]
   gen sku     --id <编号> --file <skus.json|csv> [--wait]
   gen listing --id <编号> [--file <listing.json>] [--title <标题>] [--attrs <材质:F136;工艺:抛光>] [--auto] [--wait]
-  gen detail  --id <编号> [--folder <详情目录> | --files <图1,图2>] [--wait]
+  gen detail  --id <编号> [--folder <详情目录> | --files <图1,图2> | --replace <索引:图>] [--wait]
   compose     --id <编号> [--series <系列>] [--frame 0.9] [--ring] [--ring-text <17+7cm>] [--wait]
   review wait --id <编号> [--step <步骤>] [--timeout <秒>]   等待网页点「确认提交」或「退回重做」
-  feedback    [--rev <修订单号> | --id <编号> | --pending]   断线兜底拉取待处理退回项
-  upload      --id <编号> [--force]                          终检定稿并锁定服务器版本
+  feedback    [--rev <修订单号> | --id <编号>] [--pending] [--platform <平台>] [--limit 1-100] [--offset 0]
+  upload      --id <编号> [--force]      终检并定稿到工作区。--force 仅为兼容保留，不能绕过阻断项
+  单款默认 --platform 1688。写入可传 --version，重复 init 需明确线上版本，update/delete 未传时先读取当前版本。
+  SKU 数组表示完整行清单。按 sku_id 更新时保留未提供的字段，省略整行表示删除该行。CSV 的库存列留空表示未确认。
 
 离线套版    使用已生成的场景图，0 积分，无需启动工作台
   workflow plan   --recipe <制图方案.json> --source <已生成目录>
@@ -42,21 +49,26 @@ const aliases = {
 };
 const offline = ["recipe","source","workspace","preset","version","dry-run"];
 const studioConn = ["url","token","platform"];
-const studioCommon = [...studioConn,"id","revision","summary","wait","timeout"];
+const studioCommon = [...studioConn,"id","revision","summary","wait","timeout","version"];
 const studioCommands = new Set([
-  "login","init","gen images","gen sku","gen listing","gen detail","compose","review wait","feedback","upload"
+  "login","init","gen images","gen sku","gen listing","gen detail","compose","review wait","feedback","upload",
+  "product get","product list","product update","product delete"
 ]);
 const flags = {
   login:[...studioConn,"username","password"],
   init:[...studioCommon,"folder","file","title","cargo","category","attrs"],
+  "product get":[...studioConn,"id"],
+  "product list":[...studioConn,"q","status","limit","offset"],
+  "product update":[...studioConn,"id","file","title","cargo","category","attrs","version"],
+  "product delete":[...studioConn,"id","version"],
   "gen images":[...studioCommon,"folder","files","file","original","scene","replace"],
   "gen sku":[...studioCommon,"file"],
   "gen listing":[...studioCommon,"file","title","category","cargo","attrs","auto","language","brief"],
-  "gen detail":[...studioCommon,"folder","files","file"],
+  "gen detail":[...studioCommon,"folder","files","file","replace"],
   compose:[...studioCommon,"template","series","frame","ring","ring-text"],
   "review wait":[...studioConn,"id","step","since","timeout"],
-  feedback:[...studioConn,"id","rev","pending"],
-  upload:[...studioConn,"id","force","summary"],
+  feedback:[...studioConn,"id","rev","pending","limit","offset"],
+  upload:[...studioConn,"id","force","summary","version"],
   "workflow plan":[...offline,"current"], "workflow finish":[...offline,"current","out"],
   "workflow run":["max-credits"], "workflow start":["tuba-proxy"], "workflow stop":[],
   "task status":[], "image resume":[], "product export":["out"]
@@ -65,12 +77,14 @@ const stringOptions = [
   "recipe","source","workspace","preset","version","out","max-credits",
   "url","token","platform","username","password","id","folder","file","files",
   "title","cargo","category","attrs","original","scene","replace","revision",
-  "summary","language","brief","template","series","frame","ring-text","step","since","timeout","rev"
+  "summary","language","brief","template","series","frame","ring-text","step","since","timeout","rev",
+  "q","status","limit","offset"
 ];
 const options = Object.fromEntries(stringOptions.map(k=>[k,{type:"string"}]));
 for(const name of ["dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
 options.help={type:"boolean",short:"h"};
-const isLegacy = args => Object.hasOwn(aliases,args[0]);
+const isLegacy = args => Object.hasOwn(aliases,args[0]) &&
+  !(args[0]==="status" && args.some(arg=>arg==="--id" || arg.startsWith("--id=")));
 function invalid(message) {
   throw Object.assign(new Error(message),{code:"CLI_ARGUMENTS"});
 }
@@ -89,7 +103,9 @@ function parse(args) {
   const {positionals,values,tokens} = parseArgs({args,options,allowPositionals:true,tokens:true});
   if (values.help || (!positionals.length && Object.keys(values).every(k=>k==="json"))) return {kind:"help"};
   const legacy = isLegacy(args);
-  const { kind, consumed } = resolveKind(positionals, legacy);
+  const command=resolveKind(positionals, Object.hasOwn(aliases,positionals[0]));
+  const kind=command.kind==="task status" && values.id!==undefined ? "product get" : command.kind;
+  const { consumed } = command;
   if(!Object.hasOwn(flags,kind)) invalid("未知命令，请运行 starspace --help。");
   const names = tokens.filter(t=>t.kind==="option").map(t=>t.name);
   if (names.length!==new Set(names).size) invalid("请勿重复传入同一参数。");
@@ -142,12 +158,29 @@ function print(kind,data) {
   switch(kind){
     case "help": return console.log(data.help);
     case "studio":
-      if (data.decision) {
+      if (data.image_storage?.mode === "local") {
+        console.warn("图片仅本机可用，服务器尚未启用持久存储。重启后可能需要重新上传，请保留本机原件。");
+      }
+      if (data.product && data.pipeline) {
+        const p=data.product;
+        console.log(`${p.product_name} · ${p.platform} / ${p.platform_id} (v${p.version})`);
+        console.table(Object.entries(data.pipeline.stages).map(([step,s])=>({步骤:step,状态:s.status,版本:s.product_version,说明:s.summary})));
+        console.log("待修单", data.open_revisions.length, "Agent", data.agent.waiting ? "在线" : "离线");
+        if (data.validation.issues.length) console.table(data.validation.issues.map(i=>({级别:i.severity,字段:i.field,问题:i.message})));
+        console.log("使用 --json 查看完整商品详情。");
+      } else if (data.items) {
+        console.table(data.items.map(r=>({平台:r.platform,编号:r.platform_id,标题:r.product_name,版本:r.version,状态:r.studio_status,待修:r.open_revisions})));
+        console.log("共", data.total, "款");
+        if (data.next_offset != null) console.log("下一页 --offset", data.next_offset);
+      } else if (data.deleted) {
+        console.log(`已从工作区删除 ${data.platform} / ${data.platform_id} (v${data.version})`);
+      } else if (data.decision) {
         console.log(`审核结论：${data.decision}${data.revision?.id ? " (" + data.revision.id + ")" : ""}`);
         if (data.revision?.items?.length) console.table(data.revision.items.map(i => ({ 目标: i.label || i.target, 标签: (i.tags || []).join(","), 意见: i.note || "" })));
         if (data.next_step) console.log("下一步：", data.next_step);
       } else if (data.revisions) {
         console.table(data.revisions.map(r => ({ 单号: r.id, 商品: r.platform_id, 步骤: r.step, 状态: r.status, 项数: (r.items || []).length })));
+        if (data.next_offset != null) console.log("下一页 --offset", data.next_offset);
       } else if (data.revision) {
         console.log("修订单：", data.revision.id, data.revision.platform_id, data.revision.status);
         if (data.revision.items?.length) console.table(data.revision.items);

@@ -69,6 +69,17 @@ function hydrateRevision(row) {
   };
 }
 
+function revisionFilter(filter, tenantId) {
+  const where = ["tenant_id = ?", "archived_at IS NULL"];
+  const params = [requireTenantId(tenantId)];
+  for (const field of ["platform", "platform_id", "step", "status", "decision"]) {
+    if (!filter[field]) continue;
+    where.push(field + " = ?");
+    params.push(String(filter[field]));
+  }
+  return { where: where.join(" AND "), params };
+}
+
 /** Tenant-isolated SQLite persistence for Studio 6-step pipelines and structured revision tickets. */
 class StudioRepository {
   constructor(db) {
@@ -77,6 +88,35 @@ class StudioRepository {
 
   transaction(fn) {
     return runInTransaction(this.db, fn);
+  }
+
+  getProductRowId(platform, platformId, tenantId) {
+    return this.db.prepare(
+      "SELECT id FROM products WHERE tenant_id = ? AND platform = ? AND platform_id = ?"
+    ).get(requireTenantId(tenantId), String(platform), String(platformId))?.id ?? null;
+  }
+
+  getReviewNote(platform, platformId, tenantId) {
+    const row = this.db.prepare(`
+      SELECT p.id AS product_id, COALESCE(n.text, '') AS text, COALESCE(n.version, 0) AS version
+      FROM products p LEFT JOIN studio_review_notes n ON n.product_id = p.id
+      WHERE p.tenant_id = ? AND p.platform = ? AND p.platform_id = ?
+    `).get(requireTenantId(tenantId), platform, platformId);
+    return row ? { ...row } : null;
+  }
+
+  // Check tenant, row identity and note version in the write itself. Keep a version even after clearing.
+  saveReviewNote(platform, platformId, note, tenantId) {
+    const row = this.db.prepare(`
+      INSERT INTO studio_review_notes (product_id, text, version)
+      SELECT p.id, ?, COALESCE(n.version, 0) + 1
+      FROM products p LEFT JOIN studio_review_notes n ON n.product_id = p.id
+      WHERE p.tenant_id = ? AND p.platform = ? AND p.platform_id = ? AND p.id = ?
+        AND COALESCE(n.version, 0) = ?
+      ON CONFLICT(product_id) DO UPDATE SET text = excluded.text, version = excluded.version
+      RETURNING product_id, text, version
+    `).get(note.text, requireTenantId(tenantId), platform, platformId, note.product_id, note.version);
+    return row ? { ...row } : null;
   }
 
   getPipeline(platform, platformId, tenantId) {
@@ -88,10 +128,11 @@ class StudioRepository {
     return hydratePipeline(row);
   }
 
-  listPipelines(tenantId) {
+  listPipelines(tenantId, { stagesOnly = false } = {}) {
     const tenant = requireTenantId(tenantId);
     const rows = this.db.prepare(
-      "SELECT platform, platform_id, stages_json, media_lineage_json, compose_options_json, updated_at "
+      "SELECT platform, platform_id, stages_json, updated_at "
+      + (stagesOnly ? "" : ", media_lineage_json, compose_options_json ")
       + "FROM studio_pipelines WHERE tenant_id = ? ORDER BY updated_at DESC"
     ).all(tenant);
     const map = new Map();
@@ -164,48 +205,49 @@ class StudioRepository {
   getRevision(id, tenantId) {
     const tenant = requireTenantId(tenantId);
     const row = this.db.prepare(
-      "SELECT * FROM studio_revisions WHERE tenant_id = ? AND id = ?"
+      "SELECT * FROM studio_revisions WHERE tenant_id = ? AND id = ? AND archived_at IS NULL"
     ).get(tenant, String(id));
     return hydrateRevision(row);
   }
 
+  latestDecision(platform, platformId, step, tenantId) {
+    const params = [requireTenantId(tenantId), String(platform), String(platformId)];
+    let sql = "SELECT * FROM studio_revisions WHERE tenant_id = ? AND platform = ? AND platform_id = ? AND archived_at IS NULL";
+    if (step !== "all") {
+      sql += " AND step IN (?, 'all')";
+      params.push(String(step));
+    }
+    return hydrateRevision(this.db.prepare(sql + " ORDER BY created_at DESC, rowid DESC LIMIT 1").get(...params));
+  }
+
   listRevisions(filter = {}, tenantId) {
-    const tenant = requireTenantId(tenantId);
-    const where = ["tenant_id = ?"];
-    const params = [tenant];
-    if (filter.platform) {
-      where.push("platform = ?");
-      params.push(String(filter.platform));
-    }
-    if (filter.platform_id) {
-      where.push("platform_id = ?");
-      params.push(String(filter.platform_id));
-    }
-    if (filter.step) {
-      where.push("step = ?");
-      params.push(String(filter.step));
-    }
-    if (filter.status) {
-      where.push("status = ?");
-      params.push(String(filter.status));
-    }
-    if (filter.decision) {
-      where.push("decision = ?");
-      params.push(String(filter.decision));
-    }
-    const limit = Math.max(1, Math.min(100, Number(filter.limit || 30)));
-    params.push(limit);
+    const { where, params } = revisionFilter(filter, tenantId);
+    const limit = Math.max(1, Math.min(100, Math.trunc(Number(filter.limit)) || 30));
+    const offset = Math.max(0, Math.trunc(Number(filter.offset)) || 0);
     const rows = this.db.prepare(
-      "SELECT * FROM studio_revisions WHERE " + where.join(" AND ") + " ORDER BY created_at DESC LIMIT ?"
-    ).all(...params);
+      "SELECT * FROM studio_revisions WHERE " + where + " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
+    ).all(...params, limit, offset);
     return rows.map(hydrateRevision);
+  }
+
+  countRevisions(filter = {}, tenantId) {
+    const { where, params } = revisionFilter(filter, tenantId);
+    return this.db.prepare("SELECT COUNT(*) AS cnt FROM studio_revisions WHERE " + where).get(...params).cnt;
+  }
+
+  listOpenRevisions(platform, platformId, tenantId) {
+    return this.db.prepare(
+      "SELECT * FROM studio_revisions WHERE tenant_id = ? AND platform = ? AND platform_id = ? "
+      + "AND archived_at IS NULL AND status = 'open' AND decision = 'changes_requested' "
+      + "ORDER BY created_at DESC, rowid DESC"
+    ).all(requireTenantId(tenantId), String(platform), String(platformId)).map(hydrateRevision);
   }
 
   countOpenRevisionsByProduct(tenantId) {
     const tenant = requireTenantId(tenantId);
     const rows = this.db.prepare(
       "SELECT platform, platform_id, COUNT(*) AS cnt FROM studio_revisions "
-      + "WHERE tenant_id = ? AND status = 'open' AND decision = 'changes_requested' "
+      + "WHERE tenant_id = ? AND archived_at IS NULL AND status = 'open' AND decision = 'changes_requested' "
       + "GROUP BY platform, platform_id"
     ).all(tenant);
     const map = new Map();
@@ -220,7 +262,7 @@ class StudioRepository {
     const now = new Date().toISOString();
     const info = this.db.prepare(
       "UPDATE studio_revisions SET status = 'resolved', resolved_at = ?, resolution_note = ? "
-      + "WHERE tenant_id = ? AND id = ? AND status = 'open'"
+      + "WHERE tenant_id = ? AND id = ? AND archived_at IS NULL AND status = 'open'"
     ).run(now, String(note || ""), tenant, String(id));
     if (!info.changes) return null;
     return this.getRevision(id, tenant);
@@ -231,9 +273,9 @@ class StudioRepository {
     const now = new Date().toISOString();
     const params = [now, String(note || ""), tenant, String(platform), String(platformId)];
     let sql = "UPDATE studio_revisions SET status = 'resolved', resolved_at = ?, resolution_note = ? "
-      + "WHERE tenant_id = ? AND platform = ? AND platform_id = ? AND status = 'open'";
-    if (step && step !== "all") {
-      sql += " AND (step = ? OR step = 'all')";
+      + "WHERE tenant_id = ? AND platform = ? AND platform_id = ? AND archived_at IS NULL AND status = 'open'";
+    if (step !== "all") {
+      sql += " AND step = ?";
       params.push(String(step));
     }
     return this.db.prepare(sql).run(...params).changes;

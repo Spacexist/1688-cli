@@ -1,16 +1,15 @@
 /** Main controller for the Obsidian Atelier StarSpace Studio Workbench (/studio). */
 import { esc, loadAppConfig } from "../shared-app/bootstrap.js";
 import { createStudioApi } from "./api.js";
+import { createReviewNote } from "./review-note.js";
 import {
   CLOSE_X_SVG,
-  REWORK_TAGS_BY_KIND,
   createStudioState,
   cloneProductToDraft,
   deriveDimensionsFromSkus,
   syncSkusFromDimensions,
   buildSavePayload,
-  findLineage,
-  stripQuery
+  findLineage
 } from "./state.js";
 import { renderMainStage, renderDetailSection } from "./view-media.js";
 import { renderSkuSection } from "./view-sku.js";
@@ -19,6 +18,8 @@ import { renderHeaderSection, renderListingAndAttributes } from "./view-listing.
 const $ = id => document.getElementById(id);
 const state = createStudioState();
 let api = null;
+let notes;
+let openRequest = 0;
 let sse = null;
 let uploadTarget = "gallery";
 let dragState = null;
@@ -117,16 +118,7 @@ function renderLightbox() {
   $("lightboxPrev").hidden = lb.items.length <= 1;
   $("lightboxNext").hidden = lb.items.length <= 1;
 
-  const flagBtn = $("lightboxFlagBtn");
   const delBtn = $("lightboxDelBtn");
-  if (cur.target) {
-    const flagged = state.reworkItems.some(i => i.target === cur.target);
-    flagBtn.hidden = false;
-    flagBtn.textContent = flagged ? "⚑ 已标待重做" : "⚑ 标错";
-    flagBtn.classList.toggle("is-flagged", flagged);
-  } else {
-    flagBtn.hidden = true;
-  }
   delBtn.hidden = !cur.canDelete;
 
   applyLightboxTransform();
@@ -268,137 +260,38 @@ function renderQueue() {
     : `<div style="padding:28px 12px;text-align:center;color:var(--text-3);font-size:12px;">暂无符合条件的商品</div>`;
 }
 
-function renderSidePanel() {
-  const tray = $("stReworkTray");
-  if (!state.workspace) {
-    if (tray) { tray.hidden = true; tray.innerHTML = ""; }
-    renderSideFooter();
-    return;
-  }
-
-  const p = state.workspace.product;
-  const openRevs = state.workspace.open_revisions || [];
-  const hasContent = state.reworkItems.length > 0 || openRevs.length > 0 || Boolean(state.lastOfflineCommand);
-
-  if (!state.reworkTrayOpen || !hasContent) {
-    tray.hidden = true;
-    tray.innerHTML = "";
-  } else {
-    tray.hidden = false;
-    const offlineHtml = state.lastOfflineCommand
-      ? `<div class="copy-cmd-box">
-          <div>
-            <div style="font-weight:650;color:var(--warn);margin-bottom:2px;">Agent 当前离线，复制下方短指令发给 Agent 即可按单重做：</div>
-            <code>${esc(state.lastOfflineCommand)}</code>
-          </div>
-          <button type="button" class="mini-btn accent" data-act="copy-offline-cmd">复制指令</button>
-        </div>`
-      : "";
-
-    const queuedHtml = state.reworkItems.length
-      ? `<div>
-          <div class="tray-head" style="margin-bottom:7px;">
-            <div class="tray-head-left">
-              <span>待退回给 Agent 的问题</span>
-              <span class="badge danger">${state.reworkItems.length} 项</span>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="mini-btn danger" data-act="clear-rework">清空全部</button>
-              <button type="button" class="mini-btn" data-act="toggle-rework-tray">收起</button>
-            </div>
-          </div>
-          <div class="tray-grid">
-            ${state.reworkItems.map((item, idx) => `
-              <div class="rev-item">
-                <div class="rev-top">
-                  <strong>${esc(item.label || item.target)}</strong>
-                  <button class="mini-btn danger icon-x" type="button" data-act="remove-rework-item" data-index="${idx}" title="移除此条">${CLOSE_X_SVG}</button>
-                </div>
-                ${item.tags?.length ? `<div class="rev-tags">${item.tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
-                ${item.note ? `<div class="rev-note">${esc(item.note)}</div>` : ""}
-              </div>
-            `).join("")}
-          </div>
-        </div>`
-      : "";
-
-    const openRevHtml = openRevs.length
-      ? `<div>
-          <div class="tray-head" style="margin-bottom:7px;">
-            <div class="tray-head-left">
-              <span>已提交的待处理修订单</span>
-              <span class="badge warn">${openRevs.length}</span>
-            </div>
-            ${!state.reworkItems.length ? `<button type="button" class="mini-btn" data-act="toggle-rework-tray">收起</button>` : ""}
-          </div>
-          <div class="tray-grid">
-            ${openRevs.map(rev => `
-              <div class="rev-item is-server">
-                <div class="rev-top">
-                  <strong style="font-family:var(--font-mono);font-size:11.5px;">${esc(rev.id)}</strong>
-                  <button class="mini-btn" type="button" data-act="copy-rev-cmd" data-rev="${esc(rev.id)}" data-id="${esc(p.platform_id)}">复制指令</button>
-                </div>
-                <div class="rev-note">${esc((rev.items || []).map(i => `• ${i.label || i.target}${i.note ? `：${i.note}` : ""}`).join("\n") || "等待 Agent 处理")}</div>
-              </div>
-            `).join("")}
-          </div>
-        </div>`
-      : "";
-
-    tray.innerHTML = offlineHtml + queuedHtml + openRevHtml;
-  }
-
-  renderSideFooter();
-}
-
 function renderSideFooter() {
   const footer = $("stSideFooter");
+  notes.paint();
   if (!state.workspace) {
     footer.innerHTML = "";
     return;
   }
-  const hasRework = state.reworkItems.length > 0;
-  const openRevs = state.workspace.open_revisions || [];
-  const v = state.workspace.product.version || 1;
-  const waiting = Boolean(state.workspace.agent?.waiting);
-
-  const trayBtn = (hasRework || openRevs.length || state.lastOfflineCommand)
-    ? `<button type="button" class="mini-btn ${hasRework ? "is-flagged" : "warn"}" data-act="toggle-rework-tray">
-        ⚑ ${hasRework ? `待退回清单 (${state.reworkItems.length})` : `待处理修订单 (${openRevs.length})`}
-        <span>${state.reworkTrayOpen ? "▾" : "▴"}</span>
-      </button>`
-    : `<span class="bar-hint">点击任意图片 / SKU / 属性上的 ⚑ 即可标错退回给 Agent · Ctrl+S 快捷保存</span>`;
-
+  const v = state.workspace.product.version;
+  const disabled = state.saving ? "disabled" : "";
   footer.innerHTML = `
     <div class="review-bar-left">
       <div class="sync-pill">
-        <span>同步状态</span>
-        <b class="${state.dirty ? "is-dirty" : "is-clean"}">${state.dirty ? "● 有未保存修改" : `✓ 已同步 v${v}`}</b>
+        <b class="${state.dirty ? "is-dirty" : "is-clean"}">${state.dirty ? "有未保存的修改" : `✓ 已同步 v${v}`}</b>
       </div>
-      ${trayBtn}
     </div>
     <div class="review-bar-right">
-      ${hasRework
-        ? `<button type="button" class="mini-btn bar-btn" data-act="save-only" ${state.saving || !state.dirty ? "disabled" : ""}>仅保存改动</button>
-           <button type="button" class="mini-btn bar-btn danger" data-act="clear-rework">清空问题</button>
-           <button type="button" class="cta-btn danger" data-act="submit-rework" ${state.saving ? "disabled" : ""}>
-             ${state.saving ? "提交中…" : `退回给 Agent 重做 (${state.reworkItems.length} 项)${waiting ? " · 立即唤醒" : ""}`}
-           </button>`
-        : `<button type="button" class="mini-btn bar-btn" data-act="save-only" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
-           <button type="button" class="mini-btn bar-btn ok" data-act="submit-upload" ${state.saving ? "disabled" : ""}>终检定稿上传</button>
-           <button type="button" class="cta-btn" data-act="submit-approve" ${state.saving ? "disabled" : ""}>
-             ${state.saving ? "提交中…" : `确认并提交服务器 (v${state.dirty ? v + 1 : v})${waiting ? " →" : ""}`}
-           </button>`}
+      <button type="button" class="mini-btn bar-btn" data-act="save-only" title="保存草稿 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
+      <button type="button" class="mini-btn bar-btn ok" data-act="submit-upload" ${disabled}>终检定稿上传</button>
+      <button type="button" class="cta-btn" data-act="submit-approve" ${disabled}>
+        ${state.saving ? "提交中…" : `确认并提交服务器 (v${state.dirty ? v + 1 : v})`}
+      </button>
     </div>
   `;
 }
 
 function renderWorkspace() {
   renderAgentBadge();
+  notes.render();
+  renderSideFooter();
   if (!state.workspace || !state.draft) {
     $("stEmptyState").hidden = false;
     $("stWorkspace").hidden = true;
-    renderSidePanel();
     return;
   }
   $("stEmptyState").hidden = true;
@@ -408,7 +301,6 @@ function renderWorkspace() {
   renderSkuSection($("sec-sku"), state);
   renderDetailSection($("sec-detail"), state);
   renderListingAndAttributes($("sec-listing"), state);
-  renderSidePanel();
 }
 
 /* ==================== Data Loading & Server Actions ==================== */
@@ -424,8 +316,11 @@ async function loadQueue(autoSelect = false) {
   }
 }
 
-async function openProduct(platform, platformId, { preserveRework = false } = {}) {
+async function openProduct(platform, platformId) {
+  const request = ++openRequest;
+  notes.sync();
   const data = await api.getWorkspace(platform, platformId);
+  if (request !== openRequest || state.disposed) return;
   state.workspace = data;
   state.activeKey = `${data.product.platform}:${data.product.platform_id}`;
   state.draft = cloneProductToDraft(data.product);
@@ -435,11 +330,6 @@ async function openProduct(platform, platformId, { preserveRework = false } = {}
   state.stageMode = "single";
   state.compareEnabled = false;
   state.comparePct = 50;
-  if (!preserveRework) {
-    state.reworkItems = [];
-    state.lastOfflineCommand = "";
-    state.reworkTrayOpen = Boolean((data.open_revisions || []).length > 0);
-  }
   updateUrlQuery(data.product.platform, data.product.platform_id);
   renderQueue();
   renderWorkspace();
@@ -449,13 +339,13 @@ async function deleteProductByKey(platform, platformId) {
   if (!confirm(`确定移除商品 ${platformId} 吗？此操作将从服务器删除该商品。`)) return;
   try {
     await api.deleteProduct(platform, platformId);
+    ++openRequest;
     const removedKey = `${platform}:${platformId}`;
     if (state.activeKey === removedKey) {
       state.activeKey = "";
       state.workspace = null;
       state.draft = null;
       state.dirty = false;
-      state.reworkItems = [];
       updateUrlQuery("", "");
     }
     await loadQueue(true);
@@ -471,11 +361,11 @@ async function clearAllProducts() {
   if (!confirm(`确定清空当前账号的全部 ${state.counts.all} 件商品吗？`)) return;
   try {
     await api.clearAllProducts();
+    ++openRequest;
     state.activeKey = "";
     state.workspace = null;
     state.draft = null;
     state.dirty = false;
-    state.reworkItems = [];
     updateUrlQuery("", "");
     await loadQueue(false);
     renderWorkspace();
@@ -487,11 +377,13 @@ async function clearAllProducts() {
 
 async function saveOnly() {
   const id = activeIdentity();
-  if (!id || !state.dirty) return;
+  if (!id || !state.dirty || state.saving) return;
+  const key = state.activeKey;
   state.saving = true;
   renderSideFooter();
   try {
     const data = await api.saveProduct(id.platform, id.platformId, buildSavePayload(state));
+    if (key !== state.activeKey) return;
     state.workspace = data;
     state.draft = cloneProductToDraft(data.product);
     state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
@@ -507,44 +399,35 @@ async function saveOnly() {
   }
 }
 
-async function submitDecision(decision, stepOverride) {
+async function submitDecision(decision, step = "all", note = "") {
   const id = activeIdentity();
-  if (!id) return;
+  const key = state.activeKey;
+  if (!id || state.saving) return;
   state.saving = true;
   renderSideFooter();
   try {
     const payload = {
-      decision,
-      step: stepOverride || "all",
-      version: Number(state.workspace.product.version || 1),
-      items: decision === "changes_requested" ? state.reworkItems : []
+      decision, step, version: state.workspace.product.version,
+      items: note ? [{ target: "product", kind: "product", label: "商品笔记", note }] : []
     };
-    if (state.dirty) {
-      payload.product_patch = buildSavePayload(state);
-    }
+    // A handoff shares the note with the Agent. Unrelated unsaved edits stay in the editor.
+    if (note) payload.summary = note;
+    else if (state.dirty) payload.product_patch = buildSavePayload(state);
     const data = await api.submitDecision(id.platform, id.platformId, payload);
-    state.workspace = data;
-    state.draft = cloneProductToDraft(data.product);
-    state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
-    state.dirty = false;
-    if (decision === "changes_requested") {
-      state.reworkItems = [];
-      if (data.woke_agents > 0) {
-        state.lastOfflineCommand = "";
-        state.reworkTrayOpen = false;
-        showToast(`已退回给在线 Agent 重做（${data.revision.id}），请等待原地刷新`, "ok");
-      } else {
-        state.lastOfflineCommand = `处理商品 ${id.platformId} 的修订单 ${data.revision.id}：运行 starspace feedback --rev ${data.revision.id} --json 查看退回意见并重做。`;
-        state.reworkTrayOpen = true;
-        showToast(`修订单 ${data.revision.id} 已存入服务器（可在底部抽屉复制指令）`, "warn");
-      }
-    } else {
-      state.lastOfflineCommand = "";
-      const nextMsg = data.woke_agents > 0 ? "，已唤醒 Agent 继续下一步" : "";
-      showToast(`已确认提交服务器 v${data.product.version}${nextMsg}`, "ok");
-    }
-    renderWorkspace();
     loadQueue().catch(() => {});
+    if (key !== state.activeKey) return;
+    state.workspace = data;
+    if (note) {
+      notes.render();
+      renderAgentBadge();
+      showToast(data.woke_agents ? "笔记已发给在线 Agent" : "已退回，Agent 上线后可查看笔记");
+    } else {
+      state.draft = cloneProductToDraft(data.product);
+      state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
+      state.dirty = false;
+      renderWorkspace();
+      showToast(`已确认提交服务器 v${data.product.version}${data.woke_agents ? "，已唤醒 Agent" : ""}`);
+    }
   } catch (err) {
     showToast(err.message || "提交失败", "err");
   } finally {
@@ -553,68 +436,7 @@ async function submitDecision(decision, stepOverride) {
   }
 }
 
-/* ==================== Modals (NO Credit Cap Box!) ==================== */
-
-function openFlagModal({ target, kind, label, asset_url }) {
-  const existing = state.reworkItems.find(i => i.target === target);
-  const tags = REWORK_TAGS_BY_KIND[kind] || REWORK_TAGS_BY_KIND.gallery;
-  const selected = new Set(existing?.tags || []);
-
-  openModal(
-    `标错并退回 · ${label}`,
-    `
-      <div class="field-block">
-        <span class="field-label">快捷问题标签（可多选）</span>
-        <div class="tag-picker" id="stFlagTags">
-          ${tags.map(t => `<button type="button" class="tag-opt ${selected.has(t) ? "active" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}
-        </div>
-      </div>
-      <div class="field-block">
-        <span class="field-label">修改意见（给 Agent 的明确要求）</span>
-        <textarea id="stFlagNote" class="s-textarea" rows="3" placeholder="例如：去掉多余文字，主体居中放大；或者：材质统一改成 ASTM F136">${esc(existing?.note || "")}</textarea>
-      </div>
-    `,
-    {
-      sub: "标错项将汇总在右侧清单，点击「退回给 Agent 重做」后一次性下发",
-      footHtml: `
-        ${existing ? `<button type="button" class="mini-btn" id="btnFlagDelete">移除标错</button>` : ""}
-        <button type="button" class="mini-btn" id="btnFlagCancel">取消</button>
-        <button type="button" class="pill-btn primary" id="btnFlagSave">加入退回清单</button>
-      `
-    }
-  );
-
-  $("stFlagTags").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-tag]");
-    if (btn) btn.classList.toggle("active");
-  });
-  $("btnFlagCancel").onclick = closeModal;
-  if ($("btnFlagDelete")) {
-    $("btnFlagDelete").onclick = () => {
-      state.reworkItems = state.reworkItems.filter(i => i.target !== target);
-      closeModal();
-      renderWorkspace();
-      if (state.lightbox.open) renderLightbox();
-    };
-  }
-  $("btnFlagSave").onclick = () => {
-    const pickedTags = Array.from($("stFlagTags").querySelectorAll(".active")).map(el => el.dataset.tag);
-    const note = ($("stFlagNote").value || "").trim();
-    if (!pickedTags.length && !note) {
-      showToast("请至少选一个标签或写一句修改意见", "err");
-      return;
-    }
-    const nextItem = { target, kind, label, tags: pickedTags, note, asset_url: asset_url ? stripQuery(asset_url) : undefined };
-    const idx = state.reworkItems.findIndex(i => i.target === target);
-    if (idx >= 0) state.reworkItems[idx] = nextItem;
-    else state.reworkItems.push(nextItem);
-    state.reworkTrayOpen = true;
-    closeModal();
-    renderWorkspace();
-    if (state.lightbox.open) renderLightbox();
-    showToast(`已加入待退回清单：${label}`, "ok");
-  };
-}
+/* ==================== Modals ==================== */
 
 function openNewProductModal() {
   openModal(
@@ -788,9 +610,7 @@ function bindLightboxInteractions() {
     else if (act === "zoom-in") zoomLightbox(state.lightbox.zoom + 0.4);
     else if (act === "zoom-out") zoomLightbox(state.lightbox.zoom - 0.4);
     else if (act === "zoom-reset") { state.lightbox.panX = 0; state.lightbox.panY = 0; zoomLightbox(1); }
-    else if (act === "flag" && cur?.target) {
-      openFlagModal({ target: cur.target, kind: cur.kind, label: cur.title, asset_url: cur.url });
-    } else if (act === "delete" && cur?.canDelete) {
+    else if (act === "delete" && cur?.canDelete) {
       if (cur.kind === "gallery") {
         state.draft.gallery_image_urls.splice(cur.index, 1);
         markDirty();
@@ -818,7 +638,6 @@ function buildGalleryLightboxItems() {
     title: `主图 ${idx + 1} / ${gallery.length}`,
     kind: "gallery",
     index: idx,
-    target: `gallery[${idx}]`,
     canDelete: true
   }));
 }
@@ -830,7 +649,6 @@ function buildDetailLightboxItems() {
     title: `详情图 ${idx + 1} / ${details.length}`,
     kind: "detail",
     index: idx,
-    target: `detail[${idx}]`,
     canDelete: true
   }));
 }
@@ -869,7 +687,7 @@ function bindEvents() {
   $("btnRefresh").onclick = async () => {
     const id = activeIdentity();
     await loadQueue();
-    if (id) await openProduct(id.platform, id.platformId, { preserveRework: true });
+    if (id) await openProduct(id.platform, id.platformId);
     showToast("已与服务器同步最新数据", "ok");
   };
   $("btnUser").onclick = () => window.FashionClipAuth?.openSelfAccountModal?.();
@@ -957,7 +775,7 @@ function bindEvents() {
       const trioItems = [
         { url: lineage?.original_url || "", title: "商品原图", kind: "trio" },
         { url: lineage?.reference_url || "", title: "场景参考图", kind: "trio" },
-        { url: currentUrl, title: `当前成图 · 主图 #${state.stageIndex + 1}`, kind: "gallery", index: state.stageIndex, target: `gallery[${state.stageIndex}]`, canDelete: false }
+        { url: currentUrl, title: `当前成图 · 主图 #${state.stageIndex + 1}`, kind: "gallery", index: state.stageIndex, canDelete: false }
       ].filter(x => x.url);
       const clickedIdx = Number(btn.dataset.trioIndex || 0);
       const mapped = Math.min(clickedIdx, trioItems.length - 1);
@@ -972,7 +790,6 @@ function bindEvents() {
           title: `SKU #${si + 1} · ${row.sku_id || row.SubSku1 || ""}`,
           kind: "sku",
           index: si,
-          target: `sku[${row.sku_id || si}]`,
           canDelete: false
         }))
         .filter(x => x.url);
@@ -1021,24 +838,6 @@ function bindEvents() {
         markDirty();
         renderMainStage($("sec-images"), state);
         showToast("已加入主图", "ok");
-      });
-    } else if (act === "flag-current-image") {
-      const url = state.draft.gallery_image_urls[state.stageIndex];
-      if (!url) return;
-      openFlagModal({
-        target: `gallery[${state.stageIndex}]`,
-        kind: "gallery",
-        label: `主图 #${state.stageIndex + 1}`,
-        asset_url: url
-      });
-    } else if (act === "flag-detail-image") {
-      e.stopPropagation();
-      const idx = Number(btn.dataset.index);
-      openFlagModal({
-        target: `detail[${idx}]`,
-        kind: "detail",
-        label: `详情图 #${idx + 1}`,
-        asset_url: state.draft.detail_image_urls[idx]
       });
     } else if (act === "detail-copy-gallery") {
       state.draft.detail_image_urls = state.draft.gallery_image_urls.slice();
@@ -1146,14 +945,6 @@ function bindEvents() {
         markDirty();
         renderSkuSection($("sec-sku"), state);
       });
-    } else if (act === "flag-sku-row") {
-      const idx = Number(btn.dataset.index);
-      const row = state.draft.sku[idx];
-      openFlagModal({
-        target: `sku[${row?.sku_id || idx}]`,
-        kind: "sku",
-        label: `SKU ${row?.sku_id || `#${idx + 1}`}`
-      });
     } else if (act === "attr-add") {
       state.draft.attributes_json.push({ name: "", value: "" });
       markDirty();
@@ -1164,20 +955,6 @@ function bindEvents() {
       renderListingAndAttributes($("sec-listing"), state);
     } else if (act === "attr-paste-modal") {
       openPasteAttrsModal();
-    } else if (act === "flag-attr") {
-      const idx = Number(btn.dataset.index);
-      const attr = state.draft.attributes_json[idx];
-      openFlagModal({
-        target: `attributes[${attr?.name || idx}]`,
-        kind: "attribute",
-        label: `属性 · ${attr?.name || `#${idx + 1}`}`
-      });
-    } else if (act === "flag-listing-field") {
-      openFlagModal({
-        target: btn.dataset.target,
-        kind: "listing",
-        label: btn.dataset.label || "商品标题"
-      });
     } else if (act === "apply-listing-candidate") {
       const cand = state.workspace?.pipeline?.stages?.listing?.candidates?.[Number(btn.dataset.index)];
       if (!cand) return;
@@ -1189,36 +966,12 @@ function bindEvents() {
       renderHeaderSection($("sec-listing-head"), state);
       renderListingAndAttributes($("sec-listing"), state);
       showToast(`已切换至 ${cand.label}`, "ok");
-    } else if (act === "toggle-rework-tray") {
-      state.reworkTrayOpen = !state.reworkTrayOpen;
-      renderSidePanel();
-    } else if (act === "remove-rework-item") {
-      state.reworkItems.splice(Number(btn.dataset.index), 1);
-      if (!state.reworkItems.length && !(state.workspace?.open_revisions || []).length && !state.lastOfflineCommand) {
-        state.reworkTrayOpen = false;
-      }
-      renderWorkspace();
-    } else if (act === "clear-rework") {
-      state.reworkItems = [];
-      if (!(state.workspace?.open_revisions || []).length && !state.lastOfflineCommand) {
-        state.reworkTrayOpen = false;
-      }
-      renderWorkspace();
     } else if (act === "save-only") {
       await saveOnly();
     } else if (act === "submit-approve") {
       await submitDecision("approved");
     } else if (act === "submit-upload") {
       await submitDecision("approved", "upload");
-    } else if (act === "submit-rework") {
-      await submitDecision("changes_requested", "all");
-    } else if (act === "copy-offline-cmd") {
-      await navigator.clipboard.writeText(state.lastOfflineCommand).catch(() => {});
-      showToast("重做指令已复制，直接粘贴给 Agent 即可", "ok");
-    } else if (act === "copy-rev-cmd") {
-      const cmd = `处理商品 ${btn.dataset.id} 的修订单 ${btn.dataset.rev}：运行 starspace feedback --rev ${btn.dataset.rev} --json 查看退回意见并重做。`;
-      await navigator.clipboard.writeText(cmd).catch(() => {});
-      showToast(`已复制修订单 ${btn.dataset.rev} 指令`, "ok");
     }
   });
 
@@ -1353,7 +1106,8 @@ function bindEvents() {
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      saveOnly();
+      if (e.target.id === "stNoteText") notes.sync();
+      else saveOnly();
       return;
     }
     if (e.key === "Enter" && document.activeElement?.dataset?.dimNewVal !== undefined) {
@@ -1375,9 +1129,9 @@ function bindEvents() {
     } else if (e.key === "ArrowRight") {
       const len = state.draft.gallery_image_urls.length;
       if (len) { state.stageIndex = (state.stageIndex + 1) % len; state.compareEnabled = false; renderMainStage($("sec-images"), state); }
-    } else if (e.key.toLowerCase() === "r") {
-      const url = state.draft.gallery_image_urls[state.stageIndex];
-      if (url) openFlagModal({ target: `gallery[${state.stageIndex}]`, kind: "gallery", label: `主图 #${state.stageIndex + 1}`, asset_url: url });
+    } else if (e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      $("stNoteText").focus();
     }
   });
 }
@@ -1435,6 +1189,10 @@ async function bootstrap() {
     isDisposed: () => state.disposed
   });
 
+  notes = createReviewNote({
+    api, state, showToast,
+    onSend: note => submitDecision("changes_requested", "all", note)
+  });
   bindEvents();
   connectLiveSse();
 

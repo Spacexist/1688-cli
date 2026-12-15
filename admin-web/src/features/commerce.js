@@ -22,7 +22,7 @@ export function registerCommerceFeatures(adminContext) {
     if (ratesRes && ratesRes.rates) s.billingRates = ratesRes.rates;
     if (imgConcRes) {
       s.imageConcurrencyData = imgConcRes;
-      if (imgConcRes.queue) s.queueSnapshot = imgConcRes.queue;
+      s.queueSnapshot = imgConcRes.live || imgConcRes.queue || s.queueSnapshot;
     }
     if (s.activeView === "commerce") renderCommerce();
   }
@@ -76,14 +76,15 @@ export function registerCommerceFeatures(adminContext) {
   async function saveImageConcurrencyConfig(scope) {
     const prefix = scope === "channels" ? "sxChImgConc" : "sxImgConc";
     const payload = {
-      per_account_max_concurrency: Number(document.getElementById(prefix + "PerAccount")?.value || 10),
+      per_account_max_concurrency: Number(document.getElementById(prefix + "PerAccount")?.value || 100),
       server_max_concurrency: Number(document.getElementById(prefix + "Server")?.value || 1000),
       submit_interval_ms: Number(document.getElementById(prefix + "Interval")?.value || 0)
     };
     const updated = await adminApi("/image-concurrency", { method: "PUT", body: JSON.stringify(payload) });
     s.imageConcurrencyData = updated || { policy: payload };
-    if (updated && updated.queue) s.queueSnapshot = updated.queue;
-    toast(`生图并发上限已生效（单账号 ${payload.per_account_max_concurrency} / 服务器 ${payload.server_max_concurrency}）`);
+    s.queueSnapshot = updated?.live || updated?.queue || s.queueSnapshot;
+    const policy = updated?.policy || payload;
+    toast(`生图并发上限已生效（单账号 ${policy.per_account_max_concurrency} / 服务器 ${policy.server_max_concurrency}）`);
     if (s.activeView === "commerce") renderCommerce();
     if (s.activeView === "channels" && typeof adminContext.actions.renderChannels === "function") {
       adminContext.actions.renderChannels();
@@ -194,11 +195,11 @@ export function registerCommerceFeatures(adminContext) {
     }
 
     const imgPolicy = (s.imageConcurrencyData && s.imageConcurrencyData.policy) || {
-      per_account_max_concurrency: 10,
+      per_account_max_concurrency: 100,
       server_max_concurrency: 1000,
       submit_interval_ms: 0
     };
-    const imgQueue = (s.imageConcurrencyData && s.imageConcurrencyData.queue) || s.queueSnapshot || {};
+    const imgQueue = s.queueSnapshot || s.imageConcurrencyData?.live || s.imageConcurrencyData?.queue || {};
     body.innerHTML = `
       <div class="sx-card">
         <div class="sx-card-head">
@@ -210,8 +211,8 @@ export function registerCommerceFeatures(adminContext) {
         </div>
         <div class="sx-grid sx-g3">
           <div class="sx-field" style="margin-bottom:0;">
-            <label>单账号最高生图并发 <span class="mono" style="color:var(--muted);">(1 ~ 500，默认 10)</span></label>
-            <input id="sxImgConcPerAccount" type="number" min="1" max="500" step="1" class="sx-input sx-input-full mono" value="${Number(imgPolicy.per_account_max_concurrency || 10)}" />
+            <label>单账号最高生图并发 <span class="mono" style="color:var(--muted);">(1 ~ 500，默认 100)</span></label>
+            <input id="sxImgConcPerAccount" type="number" min="1" max="500" step="1" class="sx-input sx-input-full mono" value="${Number(imgPolicy.per_account_max_concurrency || 100)}" />
             <small>按登录账号（主/子账号各自独立计数）限制同时在途生图数</small>
           </div>
           <div class="sx-field" style="margin-bottom:0;">

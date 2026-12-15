@@ -34,6 +34,10 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.put(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}`, payload);
     },
 
+    saveReviewNote(platform, platformId, note) {
+      return api.put(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/note`, note, { keepalive: true });
+    },
+
     deleteProduct(platform, platformId) {
       return api.delete(`/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}`);
     },

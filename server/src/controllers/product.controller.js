@@ -54,7 +54,9 @@ class ProductController {
   /** Delete one cached product selected by platform and platform identifier. */
   async deleteOne(request, response, next) {
     try {
-      const result = await this.products.deleteOne(request.params.platform, request.params.platformId, request.requestId);
+      const result = await this.products.deleteOne(
+        request.params.platform, request.params.platformId, request.requestId, request.query?.version
+      );
       response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
     } catch (error) {
       next(error);

@@ -2,10 +2,6 @@
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG } from "./state.js";
 
-function isFlagged(state, target) {
-  return state.reworkItems.some(item => item.target === target);
-}
-
 export function renderHeaderSection(container, state) {
   const d = state.draft;
   const title = String(d.product_name || "");
@@ -20,7 +16,6 @@ export function renderHeaderSection(container, state) {
       <input class="title-edit-input" type="text" data-field="product_name" value="${esc(title)}" placeholder="输入商品标题（建议 30~60 字）">
       <span class="badge ${title.length > 60 ? "warn" : "neutral"}" id="stTitleCharCount">${title.length} 字</span>
       <span class="badge neutral">v${esc(state.workspace.product.version || 1)}</span>
-      <button class="mini-btn icon-x ${isFlagged(state, "listing.title") ? "is-flagged" : ""}" type="button" data-act="flag-listing-field" data-target="listing.title" data-label="商品标题" title="标错标题让 Agent 重写">⚑</button>
     </div>
     ${titleRisk.length ? `<div class="alert-strip">⚠ ${esc(titleRisk.map(i => i.message).join("；"))}</div>` : ""}
     <div class="cat-edit-row">
@@ -53,13 +48,10 @@ export function renderListingAndAttributes(container, state) {
         const valStr = String(attr.value || "");
         const upper = (keyStr + " " + valStr).toUpperCase();
         const isConflict = conflictGrades.length > 1 && conflictGrades.some(g => upper.includes(g));
-        const target = `attributes[${keyStr || idx}]`;
-        const flagged = isFlagged(state, target);
-        return `<div class="kv-row ${isConflict ? "is-conflict" : ""} ${flagged ? "is-flagged" : ""}">
+        return `<div class="kv-row ${isConflict ? "is-conflict" : ""}">
           <input class="kv-key" type="text" data-attr-index="${idx}" data-attr-part="name" value="${esc(keyStr)}" placeholder="属性名（如 材质）">
           <span class="kv-sep">:</span>
           <input type="text" data-attr-index="${idx}" data-attr-part="value" value="${esc(valStr)}" placeholder="属性值（如 ASTM F136 钛钢）">
-          <button class="mini-btn icon-x ${flagged ? "is-flagged" : ""}" type="button" data-act="flag-attr" data-index="${idx}" title="标错此属性退回给 Agent">⚑</button>
           <button class="mini-btn danger icon-x" type="button" data-act="attr-del" data-index="${idx}" title="删除属性">${CLOSE_X_SVG}</button>
         </div>`;
       }).join("")

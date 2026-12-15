@@ -1,11 +1,14 @@
 "use strict";
 
-const { createCanvas, GlobalFonts, loadImage } = require("@napi-rs/canvas");
+const { randomUUID } = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
 const { appError } = require("../kernel/errors");
 const { requireTenantId } = require("../db/tenant-context");
-const { StudioRepository, STUDIO_STEPS } = require("../repositories/studio.repository");
-const { renderLayout } = require("./scene-layout");
-const { inspectImage } = require("./image-content");
+const { productDraftSchema, reviewNoteSchema } = require("../schemas/product-draft.schema");
+const { assertImageMetadataOnly } = require("../storage/image-metadata");
+const { StudioRepository, STUDIO_STEPS, defaultStages } = require("../repositories/studio.repository");
+const { composeProduct, validateMedia, stripLocalQuery } = require("./studio-media");
+const { normalizeAttributes, productFields, applyImageChanges, invalid } = require("./studio-input");
 
 const MATERIAL_GRADES = ["F136", "G23", "316L", "S925", "925", "18K", "14K", "24K", "PT950"];
 const RISK_WORD_PATTERNS = [
@@ -19,34 +22,6 @@ const RISK_WORD_PATTERNS = [
   { term: "100%纯", severity: "medium", reason: "绝对化材质承诺" }
 ];
 
-const RING_FONT = ["Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Arial"]
-  .find(font => GlobalFonts.has(font)) || "sans-serif";
-
-function stripLocalQuery(url) {
-  const raw = String(url || "").trim();
-  if (!raw) return "";
-  if (raw.startsWith("/api/v1/cache/image/")) return raw.split("?")[0];
-  return raw;
-}
-
-function cleanUrlList(list) {
-  if (!Array.isArray(list)) return [];
-  return list.map(stripLocalQuery).filter(url => /^(?:https?:\/\/|\/api\/v1\/cache\/image\/)/i.test(url));
-}
-
-function normalizeAttributes(raw) {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const name = String(item.name ?? item.key ?? item.label ?? "").trim().slice(0, 120);
-    const value = String(item.value ?? item.val ?? "").trim().slice(0, 500);
-    if (!name && !value) continue;
-    out.push({ name, value });
-  }
-  return out.slice(0, 60);
-}
-
 function extractGrades(text) {
   const upper = String(text || "").toUpperCase();
   const found = new Set();
@@ -57,104 +32,7 @@ function extractGrades(text) {
   return Array.from(found);
 }
 
-function formatInchesFromCmText(sizeText) {
-  const raw = String(sizeText || "").trim();
-  if (!raw) return "";
-  const matches = raw.match(/\d+(?:\.\d+)?/g);
-  if (!matches || !matches.length) return "";
-  const converted = matches.map(n => (Number(n) / 2.54).toFixed(2) + "inch");
-  if (raw.includes("+") && converted.length >= 2) {
-    return converted.slice(0, 2).join("+");
-  }
-  return converted[0];
-}
-
-async function normalizeSquarePhoto(buffer) {
-  const meta = inspectImage(buffer);
-  if (meta.width === meta.height) return buffer;
-  const img = await loadImage(buffer);
-  const side = Math.min(img.width, img.height);
-  const sx = Math.floor((img.width - side) / 2);
-  const sy = Math.floor((img.height - side) / 2);
-  const canvas = createCanvas(side, side);
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, sx, sy, side, side, 0, 0, side, side);
-  return canvas.encode("png");
-}
-
-async function overlayDimensionRing(pngBuffer, sizeLabel, ringOptions = {}) {
-  const text = String(sizeLabel || "").trim();
-  if (!text) return pngBuffer;
-  const img = await loadImage(pngBuffer);
-  const canvas = createCanvas(img.width, img.height);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(img, 0, 0);
-  const cx = Math.round(img.width * (Number.isFinite(ringOptions.x) ? ringOptions.x : 0.5));
-  const cy = Math.round(img.height * (Number.isFinite(ringOptions.y) ? ringOptions.y : 0.48));
-  const radius = Math.round(Math.min(img.width, img.height) * (Number.isFinite(ringOptions.radius) ? ringOptions.radius : 0.145));
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(14, 16, 22, 0.78)";
-  ctx.fill();
-  ctx.lineWidth = Math.max(3, Math.round(radius * 0.03));
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.stroke();
-
-  const inchLine = ringOptions.auto_inch === false ? "" : formatInchesFromCmText(text);
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const mainPx = Math.max(20, Math.round(radius * 0.27));
-  ctx.font = `700 ${mainPx}px ${JSON.stringify(RING_FONT)}`;
-  ctx.fillText(text, cx, inchLine ? cy - mainPx * 0.55 : cy, radius * 1.72);
-  if (inchLine) {
-    const subPx = Math.max(14, Math.round(radius * 0.165));
-    ctx.fillStyle = "rgba(235, 238, 245, 0.9)";
-    ctx.font = `500 ${subPx}px ${JSON.stringify(RING_FONT)}`;
-    ctx.fillText(inchLine, cx, cy + mainPx * 0.65, radius * 1.75);
-  }
-  ctx.restore();
-  return canvas.encode("png");
-}
-
-function cleanProductFacts(input = {}) {
-  const out = {};
-  if (input.cargo_number !== undefined) {
-    const v = String(input.cargo_number || "").trim();
-    if (v) out.cargo_number = v.slice(0, 80);
-  }
-  if (input.category_id !== undefined) {
-    const v = String(input.category_id || "").trim();
-    if (/^[1-9]\d{0,19}$/.test(v)) out.category_id = v;
-  }
-  if (input.min_order !== undefined && input.min_order !== null && input.min_order !== "") {
-    const n = Number(input.min_order);
-    if (Number.isInteger(n) && n >= 1) out.min_order = n;
-  }
-  if (input.unit !== undefined) {
-    const v = String(input.unit || "").trim();
-    if (v) out.unit = v.slice(0, 20);
-  }
-  if (input.process !== undefined) {
-    out.process = input.process === null || String(input.process).trim() === ""
-      ? null
-      : String(input.process).trim().slice(0, 240);
-  }
-  if (input.packed_weight_g !== undefined) {
-    if (input.packed_weight_g === null || input.packed_weight_g === "") {
-      out.packed_weight_g = null;
-    } else {
-      const n = Number(input.packed_weight_g);
-      if (Number.isFinite(n) && n > 0) out.packed_weight_g = n;
-    }
-  }
-  return out;
-}
-
-function evaluateValidation(product) {
-  const issues = [];
+function evaluateValidation(product, issues = []) {
   const title = String(product.product_name || product.listing_json?.title || "").trim();
   const attrs = normalizeAttributes(product.attributes_json || product.listing_json?.attributes || []);
   const skus = Array.isArray(product.sku) ? product.sku : [];
@@ -254,6 +132,8 @@ function evaluateValidation(product) {
       }
       if (row.sku_stock === null || row.sku_stock === undefined || row.sku_stock === "") {
         blankStockCount += 1;
+      } else if (!Number.isSafeInteger(Number(row.sku_stock)) || Number(row.sku_stock) < 0) {
+        issues.push({ severity: "error", scope: "sku", field: `sku[${i}].sku_stock`, code: "SKU_STOCK_INVALID", message: `SKU #${i+1} 库存必须为非负整数` });
       }
       if (!row.sku_image_url) {
         missingImgCount += 1;
@@ -327,6 +207,40 @@ function normalizeStepName(step) {
   return clean;
 }
 
+function pagination(query, defaultLimit) {
+  const offset = Number(query.offset ?? 0);
+  const limit = Number(query.limit ?? defaultLimit);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    invalid("分页参数无效，limit 为 1 至 100，offset 为非负整数。");
+  }
+  return { offset, limit };
+}
+
+function isProductNote(items) {
+  return items.length === 1 && items[0].target === "product" && items[0].kind === "product";
+}
+
+function reworkSteps(items, submittedStep) {
+  const steps = new Set();
+  // A whole-product note does not assign blame to an image or any other specific stage.
+  if (isProductNote(items)) {
+    if (submittedStep && submittedStep !== "upload") steps.add(submittedStep);
+    return steps;
+  }
+  for (const item of items) {
+    if (["gallery", "image"].includes(item.kind)) steps.add("images");
+    else if (item.kind === "attribute") steps.add("listing");
+    else if (STUDIO_STEPS.includes(item.kind)) steps.add(item.kind);
+  }
+  if (!steps.size) steps.add("images");
+  return steps;
+}
+
+function studioStatus(stages, openCount) {
+  if (openCount || Object.values(stages).some(s => s.status === "changes_requested")) return "rework";
+  return stages.upload.status === "approved" ? "approved" : "pending";
+}
+
 /** Unified Studio pipeline orchestration: 6-step product editing, 0-credit compose, structured revisions & live Agent wait loop. */
 class StudioService {
   constructor({ db, products, images, imageProduction, toolbox, events }) {
@@ -340,8 +254,90 @@ class StudioService {
     this._waiters = new Map();
   }
 
+  _assertVersion(product, expected, required = false) {
+    const current = product ? Number(product.version || 1) : 0;
+    if (expected === undefined && !required) return;
+    if (!Number.isSafeInteger(expected) || expected !== current) {
+      throw appError("请核对当前商品和版本再提交。", 409, "PRODUCT_VERSION_CONFLICT", {
+        expected_version: expected ?? null, current_version: current
+      });
+    }
+  }
+
+  _invalidateUpload(pipeline) {
+    const stage = pipeline.stages.upload;
+    if (stage.status === "approved") {
+      stage.status = "stale";
+      stage.summary = "原定稿已失效，请核对当前版本后重新定稿";
+      stage.updated_at = new Date().toISOString();
+    }
+  }
+
+  _validation(product, open) {
+    const issues = validateMedia(this.images, product);
+    if (open.length) issues.push({
+      severity: "error", scope: "upload", field: "open_revisions", code: "STUDIO_REWORK_PENDING",
+      message: `仍有 ${open.length} 条退回意见待处理`
+    });
+    return evaluateValidation(product, issues);
+  }
+
+  _checkMedia(draft) {
+    const issues = validateMedia(this.images, draft).filter(i => i.severity === "error");
+    if (issues.length) throw appError(issues[0].message, 409, issues[0].code, { issues });
+  }
+
+  _requireReady(product, tenantId) {
+    const open = this.repository.listOpenRevisions(product.platform, product.platform_id, tenantId);
+    const validation = this._validation(product, open);
+    if (!validation.ready_for_upload) {
+      throw appError("商品存在未通过的阻断校验项，请修正后再定稿。", 409, "STUDIO_UPLOAD_BLOCKED", { validation });
+    }
+  }
+
+  _revisionGuard(platform, platformId, step, input, tenantId) {
+    if (input.revision_id === undefined) return;
+    const rev = this.repository.getRevision(input.revision_id, tenantId);
+    if (!rev || rev.platform !== platform || rev.platform_id !== platformId) {
+      throw appError("找不到此商品的修订单。", 404, "STUDIO_REVISION_NOT_FOUND");
+    }
+    const whole = rev.step === "all" && isProductNote(rev.items);
+    const applies = rev.step === "all" ? reworkSteps(rev.items, step).has(step) : rev.step === step;
+    if (rev.status !== "open" || !applies) {
+      throw appError("修订单已处理或与步骤不匹配。", 409, "STUDIO_REVISION_CONFLICT");
+    }
+    if (!whole) return;
+    // Rendering may overlap a manual approval. Check again inside the product write transaction.
+    return (next, previous) => {
+      if (!previous || this.repository.getRevision(rev.id, tenantId)?.status !== "open") {
+        throw appError("修订单已处理或商品已变更，请重新核对。", 409, "STUDIO_REVISION_CONFLICT");
+      }
+      const changed = Object.keys(productDraftSchema.shape).some(key =>
+        key !== "version" && !isDeepStrictEqual(next[key], previous[key]));
+      if (!changed) invalid("商品内容没有变化，笔记对应的修订单仍待处理。", "STUDIO_EMPTY_STAGE");
+    };
+  }
+
+  _resolveStageRevisions(platform, platformId, step, input, tenantId) {
+    const open = this.repository.listOpenRevisions(platform, platformId, tenantId);
+    if (!open.length) return;
+    const { stages } = this.repository.getPipeline(platform, platformId, tenantId);
+    for (const rev of open) {
+      if (input.revision_id && rev.id !== input.revision_id) continue;
+      const whole = rev.step === "all" && isProductNote(rev.items);
+      if (whole && input.revision_id !== rev.id) continue;
+      const targets = rev.step === "all" ? reworkSteps(rev.items, step) : new Set([rev.step]);
+      if (!targets.has(step)) continue;
+      // A combined image + listing ticket stays open until all requested stages have new output.
+      if ([...targets].every(key => stages[key].product_version > rev.base_version &&
+          ["pending_review", "approved"].includes(stages[key].status))) {
+        this.repository.resolveRevision(rev.id, input.resolution_note || `已提交新版本 (${step})`, tenantId);
+      }
+    }
+  }
+
   _waitKey(tenantId, platform, platformId) {
-    return `${tenantId}:${platform}:${platformId}`;
+    return tenantId + ":" + this.repository.getProductRowId(platform, platformId, tenantId);
   }
 
   _resign(value) {
@@ -358,7 +354,7 @@ class StudioService {
 
   getAgentWaitStatus(platform, platformId, tenantId) {
     const tenant = requireTenantId(tenantId);
-    const set = this._waiters.get(this._waitKey(tenant, platform, platformId));
+    const set = this._waiters.size && this._waiters.get(this._waitKey(tenant, platform, platformId));
     if (!set || set.size === 0) {
       return { waiting: false, count: 0, steps: [] };
     }
@@ -402,15 +398,13 @@ class StudioService {
     const product = this.products.getProductView(platform, platformId);
     const pipeline = inferPipelineFromProduct(product, this.repository.getPipeline(platform, platformId, tenantId));
 
-    // Race guard: if an operator already submitted a decision after `since` (or after this stage's last CLI output), return immediately.
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("等待时间无效。");
+    if (since && !Number.isFinite(Date.parse(since))) invalid("请提供有效的审核起始时间。");
+    // Scope by step before selecting the latest decision, even when other stages have newer activity.
     const cutoff = since || (cleanStep !== "all" ? pipeline.stages[cleanStep]?.updated_at : null);
     if (cutoff) {
-      const recent = this.repository.listRevisions({ platform, platform_id: platformId, limit: 5 }, tenantId);
-      const hit = recent.find(rev => {
-        if (cleanStep !== "all" && rev.step !== cleanStep && rev.step !== "all") return false;
-        return rev.created_at > cutoff;
-      });
-      if (hit) {
+      const hit = this.repository.latestDecision(platform, platformId, cleanStep, tenantId);
+      if (hit && Date.parse(hit.created_at) > Date.parse(cutoff)) {
         return Promise.resolve({
           woke: true,
           immediate: true,
@@ -428,7 +422,7 @@ class StudioService {
       }
     }
 
-    const boundedTimeout = Math.max(1000, Math.min(600000, Number(timeoutMs || 300000)));
+    const boundedTimeout = Math.max(1000, Math.min(600000, timeoutMs));
     const key = this._waitKey(tenantId, platform, platformId);
 
     return new Promise((resolve) => {
@@ -468,7 +462,8 @@ class StudioService {
           timeout: true,
           decision: "timeout",
           step: cleanStep,
-          version: this.products.getProduct(platform, platformId)?.version || product.version
+          version: this._waitKey(tenantId, platform, platformId) === key
+            ? this.products.getProduct(platform, platformId)?.version : null
         });
       }, boundedTimeout);
       if (typeof timer.unref === "function") timer.unref();
@@ -499,51 +494,49 @@ class StudioService {
   /** Left sidebar product queue with 6-step completion counts and open revision flags. */
   listProducts(query = {}) {
     const tenantId = requireTenantId();
-    const limit = Math.max(1, Math.min(100, Number(query.limit || 60)));
-    const offset = Math.max(0, Number(query.offset || 0));
+    const { limit, offset } = pagination(query, 60);
     const statusFilter = String(query.status || "all").trim().toLowerCase();
-    const summary = this.products.getWorkbenchSummary({
-      platform: query.platform || undefined,
-      q: query.q || undefined,
-      limit: 100,
-      offset: 0
-    });
-    const pipelines = this.repository.listPipelines(tenantId);
+    if (!["all", "pending", "rework", "approved"].includes(statusFilter)) invalid("商品状态无效。");
+    const records = this.products.getStudioCards(query);
+    const pipelines = this.repository.listPipelines(tenantId, { stagesOnly: true });
     const openCounts = this.repository.countOpenRevisionsByProduct(tenantId);
+    const storage = this.images?.storageStatus?.() || { mode: "local", label: "仅本机可用" };
 
-    const enriched = summary.records.map(rec => {
+    const enriched = records.map(rec => {
       const key = rec.platform + ":" + rec.platform_id;
-      const saved = pipelines.get(key) || this.repository.getPipeline(rec.platform, rec.platform_id, tenantId);
+      const saved = pipelines.get(key) || { stages: defaultStages() };
+      if (saved.stages.upload.product_version !== rec.version) this._invalidateUpload(saved);
       const stages = saved.stages;
+      if (stages.upload.status === "approved" && storage.mode === "local") {
+        // Transient image references can expire or disappear on restart without a product version change.
+        const raw = this.products.getProduct(rec.platform, rec.platform_id);
+        if (validateMedia(this.images, raw).some(i => i.severity === "error")) this._invalidateUpload(saved);
+      }
       let doneSteps = 0;
       let pendingSteps = 0;
-      let reworkSteps = 0;
       for (const step of STUDIO_STEPS) {
         const st = stages[step]?.status || "idle";
         if (st === "approved") doneSteps += 1;
         else if (st === "pending_review" || st === "stale") pendingSteps += 1;
-        else if (st === "changes_requested") reworkSteps += 1;
       }
       const openRevisions = openCounts.get(key) || 0;
-      let studioStatus = "pending";
-      if (openRevisions > 0 || reworkSteps > 0) studioStatus = "rework";
-      else if (stages.upload?.status === "approved" || doneSteps === STUDIO_STEPS.length) studioStatus = "approved";
-      const waitInfo = this.getAgentWaitStatus(rec.platform, rec.platform_id, tenantId);
+      const waiting = this._waiters.has(tenantId + ":" + rec.id);
       return {
         platform: rec.platform,
         platform_id: rec.platform_id,
         product_name: rec.product_name || "未命名商品",
         product_category: rec.product_category || "",
+        cargo_number: rec.cargo_number,
         version: rec.version,
         main_image_url: rec.main_image_url || rec.gallery_image_urls?.[0] || "",
         gallery_count: rec.gallery_count,
         sku_count: rec.sku_count,
-        studio_status: studioStatus,
+        studio_status: studioStatus(stages, openRevisions),
         done_steps: doneSteps,
         total_steps: STUDIO_STEPS.length,
         pending_steps: pendingSteps,
         open_revisions: openRevisions,
-        agent_waiting: waitInfo.waiting,
+        agent_waiting: waiting,
         has_risk_words: Boolean(rec.compliance?.has_risk_words),
         stages
       };
@@ -563,8 +556,9 @@ class StudioService {
     return this._resign({
       items: paged,
       counts,
-      total: filtered.length,
-      image_storage: this.images?.storageStatus?.() || { mode: "local", label: "仅本机可用" }
+      total: filtered.length, limit, offset,
+      next_offset: offset + limit < filtered.length ? offset + limit : null,
+      image_storage: storage
     });
   }
 
@@ -575,17 +569,41 @@ class StudioService {
     const saved = this.repository.getPipeline(platform, platformId, tenantId);
     const pipeline = inferPipelineFromProduct(product, saved);
     const revisions = this.repository.listRevisions({ platform, platform_id: platformId, limit: 25 }, tenantId);
-    const openRevisions = revisions.filter(r => r.status === "open" && r.decision === "changes_requested");
-    const validation = evaluateValidation(product);
+    const openRevisions = this.repository.listOpenRevisions(platform, platformId, tenantId);
+    const validation = this._validation(product, openRevisions);
+    if (pipeline.stages.upload.product_version !== product.version || !validation.ready_for_upload) {
+      this._invalidateUpload(pipeline);
+    }
     const agent = this.getAgentWaitStatus(platform, platformId, tenantId);
-    return this._resign({
+    const workspace = this._resign({
       product,
       pipeline,
+      studio_status: studioStatus(pipeline.stages, openRevisions.length),
       open_revisions: openRevisions,
       revisions,
       validation,
       agent,
       image_storage: this.images?.storageStatus?.() || { mode: "local", label: "仅本机可用" }
+    });
+    // The note is user text. A pasted image path must never be rewritten as a signed asset.
+    workspace.review_note = this.repository.getReviewNote(platform, platformId, tenantId);
+    return workspace;
+  }
+
+  saveReviewNote(platform, platformId, input) {
+    const tenantId = requireTenantId();
+    const parsed = reviewNoteSchema.safeParse(input);
+    if (!parsed.success) invalid("请提供商品标识、笔记版本和不超过 600 字的笔记内容。");
+    assertImageMetadataOnly(parsed.data.text);
+    const saved = this.repository.saveReviewNote(platform, platformId, parsed.data, tenantId);
+    if (saved) return { review_note: saved };
+    const current = this.repository.getReviewNote(platform, platformId, tenantId);
+    if (!current) throw appError("商品不存在或已被删除。", 404, "PRODUCT_NOT_FOUND");
+    const message = current.product_id === parsed.data.product_id
+      ? "笔记已被修改，请重新读取并核对后再保存。"
+      : "商品已变更，请重新打开当前商品后再保存笔记。";
+    throw appError(message, 409, "STUDIO_NOTE_VERSION_CONFLICT", {
+      expected_version: parsed.data.version, current_version: current.version
     });
   }
 
@@ -593,40 +611,23 @@ class StudioService {
   async initProduct(input, requestId) {
     const tenantId = requireTenantId();
     const platform = String(input.platform || "1688").trim().toLowerCase();
-    const platformId = String(input.platform_id || ("stu_" + Date.now().toString(36))).trim();
+    const platformId = String(input.platform_id ?? ("stu_" + randomUUID())).trim();
+    if (!platformId || platformId.length > 120 || !["1688", "temu", "tiktok", "shein"].includes(platform)) {
+      invalid("商品平台或编号无效。");
+    }
     const existing = this.products.getProduct(platform, platformId);
-    const gallery = cleanUrlList(input.gallery_image_urls);
-    const details = cleanUrlList(input.detail_image_urls);
-    const mainImage = stripLocalQuery(input.main_image_url) || gallery[0] || "";
-    const attributes = normalizeAttributes(input.attributes_json);
-    const facts = cleanProductFacts(input);
-    const sku = Array.isArray(input.sku)
-      ? input.sku.map(row => ({
-          ...row,
-          sku_image_url: stripLocalQuery(row.sku_image_url),
-          sku_image_urls: row.sku_image_urls ? cleanUrlList(row.sku_image_urls) : undefined
-        }))
-      : undefined;
-
-    const draft = {
-      platform,
-      platform_id: platformId,
-      version: existing ? Number(existing.version || 1) : 0,
-      product_name: String(input.product_name || existing?.product_name || platformId).trim(),
-      product_category: String(input.product_category ?? existing?.product_category ?? "").trim(),
-      price_currency: String(input.price_currency || "CNY"),
-      ...facts
-    };
-    if (mainImage) draft.main_image_url = mainImage;
-    if (gallery.length) draft.gallery_image_urls = gallery;
-    if (details.length) draft.detail_image_urls = details;
-    if (sku) draft.sku = sku;
-    if (attributes.length || !existing) draft.attributes_json = attributes;
-    if (input.listing_json) draft.listing_json = input.listing_json;
-
+    this._assertVersion(existing, input.version, !!existing);
+    const draft = { ...productFields(input), platform, platform_id: platformId, version: input.version ?? 0 };
+    this._checkMedia(draft);
+    if (!existing) draft.product_name ||= platformId;
+    const gallery = draft.gallery_image_urls || (draft.main_image_url ? [draft.main_image_url] : []);
+    const details = draft.detail_image_urls || [];
+    const attributes = draft.attributes_json || [];
+    const sku = draft.sku;
     const saved = await this.products.upsertCanvasProduct(draft, requestId);
     const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
     const now = new Date().toISOString();
+    this._invalidateUpload(pipeline);
     if (gallery.length) {
       pipeline.stages.images = { status: "pending_review", updated_at: now, product_version: saved.product.version, summary: `已导入 ${gallery.length} 张原图` };
       for (const url of gallery) {
@@ -651,56 +652,23 @@ class StudioService {
   }
 
   /** Unified human save from the Studio UI (updates title, facts, images, SKUs, attributes_json, listing_json atomically). */
-  async saveProduct(platform, platformId, input, requestId) {
+  async saveProduct(platform, platformId, input, requestId, { finalizing = false } = {}) {
     const tenantId = requireTenantId();
     const existing = this.products.getProduct(platform, platformId);
     if (!existing) throw appError("商品不存在或已被删除。", 404, "PRODUCT_NOT_FOUND");
-    const expectedVersion = Number(input.version);
-    if (!Number.isInteger(expectedVersion) || expectedVersion !== Number(existing.version || 1)) {
-      throw appError("商品版本已变化，请刷新工作台后重试。", 409, "PRODUCT_VERSION_CONFLICT", {
-        expected_version: expectedVersion,
-        current_version: Number(existing.version || 1)
-      });
-    }
+    this._assertVersion(existing, input.version, true);
+    const fields = productFields(input);
+    if (!Object.keys(fields).length && !input.compose_options) invalid("没有可保存的商品字段。");
+    this._checkMedia(fields);
+    const draft = { ...fields, platform, platform_id: platformId, version: input.version };
 
-    const facts = cleanProductFacts(input);
-    const draft = {
-      platform,
-      platform_id: platformId,
-      version: expectedVersion,
-      ...facts
-    };
-    if (input.product_name !== undefined) draft.product_name = String(input.product_name || "").trim();
-    if (input.product_category !== undefined) draft.product_category = String(input.product_category || "").trim();
-    if (input.gallery_image_urls !== undefined) {
-      draft.gallery_image_urls = cleanUrlList(input.gallery_image_urls);
-      draft.main_image_url = stripLocalQuery(input.main_image_url) || draft.gallery_image_urls[0] || "";
-    } else if (input.main_image_url !== undefined) {
-      draft.main_image_url = stripLocalQuery(input.main_image_url);
-    }
-    if (input.detail_image_urls !== undefined) {
-      draft.detail_image_urls = cleanUrlList(input.detail_image_urls);
-    }
-    if (input.sku !== undefined) {
-      draft.sku = (Array.isArray(input.sku) ? input.sku : []).map(row => ({
-        ...row,
-        sku_image_url: stripLocalQuery(row.sku_image_url),
-        sku_image_urls: Array.isArray(row.sku_image_urls) ? cleanUrlList(row.sku_image_urls) : undefined
-      }));
-    }
-    if (input.attributes_json !== undefined) {
-      draft.attributes_json = normalizeAttributes(input.attributes_json);
-    }
-    if (input.listing_json !== undefined) {
-      const nextListing = { ...input.listing_json };
-      if (draft.attributes_json !== undefined) nextListing.attributes = draft.attributes_json;
-      draft.listing_json = nextListing;
-    }
-
-    const saved = await this.products.upsertCanvasProduct(draft, requestId);
+    const saved = await this.products.upsertCanvasProduct(draft, requestId, {
+      validateBeforeSave: finalizing ? product => this._requireReady(product, tenantId) : undefined
+    });
     const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
     const now = new Date().toISOString();
 
+    this._invalidateUpload(pipeline);
     // Mark compose stale if upstream visual/SKU dimensions changed after a previous compose.
     const touchedUpstream = input.gallery_image_urls !== undefined || input.sku !== undefined || input.detail_image_urls !== undefined;
     if (touchedUpstream && pipeline.stages.compose?.status === "approved") {
@@ -729,122 +697,46 @@ class StudioService {
   /** CLI commits output for one specific stage (images | sku | listing | detail | compose | upload) without clobbering unrelated human edits. */
   async recordStageOutput(platform, platformId, stepName, input, requestId) {
     const tenantId = requireTenantId();
-    const step = normalizeStepName(stepName);
+    let step = normalizeStepName(stepName);
+    // Legacy image commands may address a detail slot. Never close an unrelated gallery ticket.
+    if (step === "images" && Array.isArray(input.replace_slots) && input.replace_slots.some(r => r?.group === "detail")) {
+      if (input.gallery_image_urls || input.main_image_url || input.replace_slots.some(r => r?.group !== "detail")) {
+        invalid("请分开提交主图和详情图替换。");
+      }
+      step = "detail";
+    }
+    if (step === "compose") return this.composeProduct(platform, platformId, input, requestId);
     const existing = this.products.getProduct(platform, platformId);
     if (!existing) throw appError("商品不存在，请先运行 starspace init。", 404, "PRODUCT_NOT_FOUND");
+    this._assertVersion(existing, input.version);
+    const validateBeforeSave = this._revisionGuard(platform, platformId, step, input, tenantId);
     const currentVersion = Number(existing.version || 1);
-    if (input.version !== undefined && Number(input.version) !== currentVersion) {
-      throw appError("商品版本已变化，请先拉取最新商品版本。", 409, "PRODUCT_VERSION_CONFLICT", {
-        expected_version: Number(input.version),
-        current_version: currentVersion
-      });
-    }
-
     const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
     const now = new Date().toISOString();
-    const draft = { platform, platform_id: platformId, version: currentVersion };
-    let shouldWriteProduct = false;
     let stageSummary = String(input.summary || "").trim();
 
-    if (step === "images") {
-      if (Array.isArray(input.gallery_image_urls)) {
-        const cleaned = cleanUrlList(input.gallery_image_urls);
-        draft.gallery_image_urls = cleaned;
-        draft.main_image_url = stripLocalQuery(input.main_image_url) || cleaned[0] || "";
-        shouldWriteProduct = true;
-        stageSummary ||= `已生成 ${cleaned.length} 张主图`;
-      }
-      if (Array.isArray(input.lineage)) {
-        for (const item of input.lineage) {
-          const url = stripLocalQuery(item.result_url || item.url);
-          if (!url) continue;
-          const prev = pipeline.media_lineage[url] || { versions: [] };
-          const versions = Array.isArray(prev.versions) ? prev.versions.slice() : [];
-          if (item.previous_url) {
-            const oldUrl = stripLocalQuery(item.previous_url);
-            const oldLineage = pipeline.media_lineage[oldUrl];
-            if (oldLineage?.versions) {
-              for (const v of oldLineage.versions) {
-                if (!versions.some(x => x.url === v.url)) versions.push({ ...v, status: "superseded" });
-              }
-            } else if (!versions.some(x => x.url === oldUrl)) {
-              versions.push({ url: oldUrl, label: "v1", status: "superseded", created_at: prev.updated_at || now });
-            }
-          }
-          if (!versions.some(x => x.url === url)) {
-            versions.push({
-              url,
-              label: item.label || `v${versions.length + 1}`,
-              status: "active",
-              candidate_id: item.candidate_id || undefined,
-              created_at: now
-            });
-          }
-          pipeline.media_lineage[url] = {
-            original_url: stripLocalQuery(item.original_url) || prev.original_url || "",
-            reference_url: stripLocalQuery(item.reference_url) || prev.reference_url || "",
-            result_url: url,
-            slot: item.slot || prev.slot || "",
-            versions
-          };
-        }
-      }
-      // Patch single slot replacement (e.g. redo gallery[2]) without touching other slots
-      if (Array.isArray(input.replace_slots) && input.replace_slots.length) {
-        const nextGallery = cleanUrlList(draft.gallery_image_urls || existing.gallery_image_urls);
-        const nextDetails = cleanUrlList(existing.detail_image_urls);
-        for (const rep of input.replace_slots) {
-          const newUrl = stripLocalQuery(rep.url);
-          if (!newUrl) continue;
-          if (rep.group === "gallery" && Number.isInteger(rep.index) && rep.index >= 0) {
-            const oldUrl = nextGallery[rep.index];
-            nextGallery[rep.index] = newUrl;
-            const prevVersions = (oldUrl && pipeline.media_lineage[oldUrl]?.versions)
-              ? pipeline.media_lineage[oldUrl].versions.map(v => ({ ...v, status: "superseded" }))
-              : (oldUrl ? [{ url: oldUrl, label: "v1", status: "superseded", created_at: now }] : []);
-            prevVersions.push({ url: newUrl, label: `v${prevVersions.length + 1}`, status: "active", created_at: now });
-            pipeline.media_lineage[newUrl] = {
-              original_url: stripLocalQuery(rep.original_url) || pipeline.media_lineage[oldUrl]?.original_url || "",
-              reference_url: stripLocalQuery(rep.reference_url) || pipeline.media_lineage[oldUrl]?.reference_url || "",
-              result_url: newUrl,
-              versions: prevVersions
-            };
-          } else if (rep.group === "detail" && Number.isInteger(rep.index) && rep.index >= 0) {
-            const oldUrl = nextDetails[rep.index];
-            nextDetails[rep.index] = newUrl;
-            const prevVersions = (oldUrl && pipeline.media_lineage[oldUrl]?.versions)
-              ? pipeline.media_lineage[oldUrl].versions.map(v => ({ ...v, status: "superseded" }))
-              : (oldUrl ? [{ url: oldUrl, label: "v1", status: "superseded", created_at: now }] : []);
-            prevVersions.push({ url: newUrl, label: `v${prevVersions.length + 1}`, status: "active", created_at: now });
-            pipeline.media_lineage[newUrl] = {
-              original_url: stripLocalQuery(rep.original_url) || pipeline.media_lineage[oldUrl]?.original_url || "",
-              reference_url: stripLocalQuery(rep.reference_url) || pipeline.media_lineage[oldUrl]?.reference_url || "",
-              result_url: newUrl,
-              versions: prevVersions
-            };
-          }
-        }
-        draft.gallery_image_urls = nextGallery;
-        draft.main_image_url = nextGallery[0] || "";
-        draft.detail_image_urls = nextDetails;
-        shouldWriteProduct = true;
-        stageSummary ||= `已重做替换 ${input.replace_slots.length} 张图片`;
-      }
+    if (step === "upload") {
+      this._requireReady(this.products.getProductView(platform, platformId), tenantId);
+      pipeline.stages.upload = {
+        status: "approved", updated_at: now, product_version: currentVersion,
+        summary: stageSummary || `已校验通过并锁定服务器版本 v${currentVersion}`
+      };
+      this.repository.savePipeline(platform, platformId, pipeline, tenantId);
+      this._publish({
+        resource: "studio", action: "stage_ready", ids: [platform, platformId], step, version: currentVersion
+      }, requestId, tenantId);
+      return this.getWorkspace(platform, platformId);
+    }
+
+    const draft = productFields(input, step);
+    if (step === "images" || step === "detail") {
+      applyImageChanges(draft, input, existing, pipeline, step, now);
+      if (input.replace_slots) stageSummary ||= `已重做替换 ${input.replace_slots.length} 张图片`;
+      else if (step === "detail") stageSummary ||= `已生成 ${draft.detail_image_urls.length} 张详情图`;
+      else stageSummary ||= `已生成 ${draft.gallery_image_urls?.length || 1} 张主图`;
     } else if (step === "sku") {
-      if (Array.isArray(input.sku)) {
-        draft.sku = input.sku.map(row => ({
-          ...row,
-          sku_image_url: stripLocalQuery(row.sku_image_url),
-          sku_image_urls: Array.isArray(row.sku_image_urls) ? cleanUrlList(row.sku_image_urls) : undefined
-        }));
-        shouldWriteProduct = true;
-        stageSummary ||= `已生成 ${draft.sku.length} 个 SKU`;
-      }
-      const facts = cleanProductFacts(input);
-      if (Object.keys(facts).length) {
-        Object.assign(draft, facts);
-        shouldWriteProduct = true;
-      }
+      if (!draft.sku?.length) invalid("请提交 SKU 行，清空规格请使用商品编辑。", "STUDIO_EMPTY_STAGE");
+      stageSummary ||= `已生成 ${draft.sku.length} 个 SKU`;
     } else if (step === "listing") {
       if (input.auto_generate && this.toolbox && typeof this.toolbox.generateListing === "function") {
         const generated = await this.toolbox.generateListing({
@@ -867,31 +759,8 @@ class StudioService {
           highlights: Array.isArray(l.highlights) ? l.highlights : [],
           attributes: attrs
         };
-        shouldWriteProduct = true;
         stageSummary ||= `AI 已生成标题、文案与 ${attrs.length} 条属性`;
       } else {
-        if (input.product_name !== undefined) {
-          draft.product_name = String(input.product_name).trim();
-          shouldWriteProduct = true;
-        }
-        if (input.product_category !== undefined) {
-          draft.product_category = String(input.product_category).trim();
-          shouldWriteProduct = true;
-        }
-        const facts = cleanProductFacts(input);
-        if (Object.keys(facts).length) {
-          Object.assign(draft, facts);
-          shouldWriteProduct = true;
-        }
-        if (input.attributes_json !== undefined) {
-          draft.attributes_json = normalizeAttributes(input.attributes_json);
-          shouldWriteProduct = true;
-        }
-        if (input.listing_json !== undefined) {
-          draft.listing_json = { ...existing.listing_json, ...input.listing_json };
-          if (draft.attributes_json !== undefined) draft.listing_json.attributes = draft.attributes_json;
-          shouldWriteProduct = true;
-        }
         const attrCount = (draft.attributes_json || existing.attributes_json || []).length;
         stageSummary ||= `已更新 Listing 与 ${attrCount} 条属性键值对`;
       }
@@ -909,60 +778,15 @@ class StudioService {
         });
         pipeline.stages.listing = { ...pipeline.stages.listing, candidates: prevCands };
       }
-    } else if (step === "detail") {
-      if (Array.isArray(input.detail_image_urls)) {
-        draft.detail_image_urls = cleanUrlList(input.detail_image_urls);
-        shouldWriteProduct = true;
-        stageSummary ||= `已生成 ${draft.detail_image_urls.length} 张详情图`;
-      }
-      if (Array.isArray(input.lineage)) {
-        for (const item of input.lineage) {
-          const url = stripLocalQuery(item.result_url || item.url);
-          if (!url) continue;
-          const prev = pipeline.media_lineage[url] || { versions: [] };
-          const versions = Array.isArray(prev.versions) ? prev.versions.slice() : [];
-          if (!versions.some(x => x.url === url)) {
-            versions.push({ url, label: item.label || `v${versions.length + 1}`, status: "active", created_at: now });
-          }
-          pipeline.media_lineage[url] = {
-            original_url: stripLocalQuery(item.original_url) || prev.original_url || "",
-            reference_url: stripLocalQuery(item.reference_url) || prev.reference_url || "",
-            result_url: url,
-            versions
-          };
-        }
-      }
-    } else if (step === "compose") {
-      return this.composeProduct(platform, platformId, input, requestId);
-    } else if (step === "upload") {
-      const currentView = this.products.getProductView(platform, platformId);
-      const validation = evaluateValidation(currentView);
-      if (!validation.ready_for_upload && !input.force) {
-        throw appError("商品存在未通过的阻断校验项，请先在工作台补齐后再定稿上传。", 409, "STUDIO_UPLOAD_BLOCKED", { validation });
-      }
-      pipeline.stages.upload = {
-        status: "approved",
-        updated_at: now,
-        product_version: currentVersion,
-        summary: stageSummary || `已校验通过并锁定服务器版本 v${currentVersion}`
-      };
-      this.repository.savePipeline(platform, platformId, pipeline, tenantId);
-      this._publish({
-        resource: "studio",
-        action: "stage_ready",
-        ids: [platform, platformId],
-        step: "upload",
-        version: currentVersion
-      }, requestId, tenantId);
-      return this.getWorkspace(platform, platformId);
     }
 
-    let nextVersion = currentVersion;
-    if (shouldWriteProduct) {
-      const saved = await this.products.upsertCanvasProduct(draft, requestId);
-      nextVersion = saved.product.version;
-    }
-
+    if (!Object.keys(draft).length) invalid("没有提交有效的步骤产物。", "STUDIO_EMPTY_STAGE");
+    this._checkMedia(draft);
+    const saved = await this.products.upsertCanvasProduct({
+      ...draft, platform, platform_id: platformId, version: currentVersion
+    }, requestId, { validateBeforeSave });
+    const nextVersion = saved.product.version;
+    this._invalidateUpload(pipeline);
     pipeline.stages[step] = {
       ...pipeline.stages[step],
       status: "pending_review",
@@ -975,12 +799,7 @@ class StudioService {
     }
     this.repository.savePipeline(platform, platformId, pipeline, tenantId);
 
-    // Resolve any open revision targeting this step or explicitly specified revision_id.
-    if (input.revision_id) {
-      this.repository.resolveRevision(input.revision_id, input.resolution_note || `CLI 已重做 ${step}`, tenantId);
-    } else {
-      this.repository.resolveOpenForStep(platform, platformId, step, `CLI 已提交新版本 (${step})`, tenantId);
-    }
+    this._resolveStageRevisions(platform, platformId, step, input, tenantId);
 
     this._publish({
       resource: "studio",
@@ -996,141 +815,8 @@ class StudioService {
 
   /** 0-credit server-side Canvas template composition (main + sku + detail + optional vector dimension ring). */
   async composeProduct(platform, platformId, input = {}, requestId) {
-    const tenantId = requireTenantId();
-    const product = this.products.getProductView(platform, platformId);
-    const pipeline = this.repository.getPipeline(platform, platformId, tenantId);
-    const templateId = String(input.template_id || pipeline.compose_options?.template_id || "jewelry-v1").trim();
-    const series = String(input.series || pipeline.compose_options?.series || product.cargo_number || product.product_name || "精选").trim().slice(0, 8) || "精选";
-    const frame = Number.isFinite(Number(input.frame)) ? Math.max(0.25, Math.min(1, Number(input.frame))) : Number(pipeline.compose_options?.frame || 1);
-    const showRing = Boolean(input.dimension_ring ?? pipeline.compose_options?.dimension_ring ?? false);
-    const ringSizeText = String(input.ring_size_text ?? pipeline.compose_options?.ring_size_text ?? "").trim();
-    const applyToProduct = input.apply !== false;
-
-    const skus = Array.isArray(product.sku) && product.sku.length
-      ? product.sku
-      : [{ sku_id: "SKU-01", SubSku1: "款式:主推款", SubSku2: "尺寸:标准", sku_image_url: product.main_image_url || product.gallery_image_urls?.[0] || "" }];
-    const cleanGallery = cleanUrlList(product.gallery_image_urls);
-    const fallbackMain = cleanGallery[0] || stripLocalQuery(product.main_image_url);
-    if (!fallbackMain) {
-      throw appError("套图至少需要 1 张已上传到服务器的主图或 SKU 图。", 409, "STUDIO_COMPOSE_SOURCE_MISSING");
-    }
-
-    const readPhotoBuffer = async (rawUrl) => {
-      const target = stripLocalQuery(rawUrl) || fallbackMain;
-      const baseSource = pipeline.media_lineage[target]?.original_url || target;
-      const local = this.images.readLocalImage(baseSource) || this.images.readLocalImage(target);
-      if (!local?.buffer) {
-        throw appError("找不到可套版的原图，请先上传原图到服务器。", 409, "IMAGE_SOURCE_MISSING", { url: target });
-      }
-      return { sourceUrl: baseSource, buffer: await normalizeSquarePhoto(local.buffer) };
-    };
-
-    const nextGallery = [];
-    const nextDetails = [];
-    const nextSkus = [];
-    const now = new Date().toISOString();
-
-    for (let i = 0; i < skus.length; i += 1) {
-      const row = skus[i];
-      const spec1 = String(row.SubSku1 || "").replace(/^[^:：]+[:：]\s*/, "").trim() || `款式${i + 1}`;
-      const spec2 = String(row.SubSku2 || "").replace(/^[^:：]+[:：]\s*/, "").trim()
-        || (row.sku_length ? `${row.sku_length}cm` : "标准");
-      const number = String(i + 1).padStart(2, "0");
-      const rawSkuSource = stripLocalQuery(row.sku_image_url) || cleanGallery[i] || fallbackMain;
-      const { sourceUrl, buffer } = await readPhotoBuffer(rawSkuSource);
-
-      const rendered = {};
-      for (const kind of ["main", "sku", "detail"]) {
-        let png = await renderLayout({
-          kind,
-          photo: buffer,
-          title: series,
-          name: spec1.slice(0, 8),
-          number,
-          size: spec2.slice(0, 10),
-          frame
-        });
-        if (showRing && kind !== "detail") {
-          png = await overlayDimensionRing(png, ringSizeText || spec2, input.ring_options || {});
-        }
-        const stored = await this.images.forTenant().put(png, {}, true);
-        const url = stripLocalQuery(stored.image_url);
-        rendered[kind] = url;
-        pipeline.media_lineage[url] = {
-          original_url: sourceUrl,
-          reference_url: pipeline.media_lineage[sourceUrl]?.reference_url || "",
-          result_url: url,
-          composed: true,
-          template_id: templateId,
-          frame,
-          versions: [
-            { url: sourceUrl, label: "干净母版", status: "source", created_at: now },
-            { url, label: `套版 ${templateId}`, status: "active", created_at: now }
-          ]
-        };
-      }
-      nextGallery.push(rendered.main);
-      nextDetails.push(rendered.detail);
-      nextSkus.push({
-        ...row,
-        sku_image_url: rendered.sku,
-        sku_image_urls: [rendered.sku]
-      });
-    }
-
-    pipeline.compose_options = {
-      template_id: templateId,
-      series,
-      frame,
-      dimension_ring: showRing,
-      ring_size_text: ringSizeText
-    };
-
-    let nextVersion = product.version;
-    if (applyToProduct) {
-      const saved = await this.products.upsertCanvasProduct({
-        platform,
-        platform_id: platformId,
-        version: product.version,
-        main_image_url: nextGallery[0],
-        gallery_image_urls: nextGallery,
-        detail_image_urls: nextDetails,
-        sku: nextSkus
-      }, requestId);
-      nextVersion = saved.product.version;
-    }
-
-    pipeline.stages.compose = {
-      status: "pending_review",
-      updated_at: now,
-      product_version: nextVersion,
-      summary: `0 积分套版完成（${templateId} · ${skus.length} 组 · frame ${frame}）`
-    };
-    this.repository.savePipeline(platform, platformId, pipeline, tenantId);
-    this.repository.resolveOpenForStep(platform, platformId, "compose", "已完成 0 积分重套", tenantId);
-
-    this._publish({
-      resource: "studio",
-      action: "stage_ready",
-      ids: [platform, platformId],
-      step: "compose",
-      version: nextVersion,
-      summary: pipeline.stages.compose.summary
-    }, requestId, tenantId);
-
-    const workspace = this.getWorkspace(platform, platformId);
-    return {
-      ...workspace,
-      compose_result: this._resign({
-        credits: 0,
-        template_id: templateId,
-        frame,
-        dimension_ring: showRing,
-        gallery_image_urls: nextGallery,
-        detail_image_urls: nextDetails,
-        sku_count: nextSkus.length
-      })
-    };
+    const validateBeforeSave = this._revisionGuard(platform, platformId, "compose", input, requireTenantId());
+    return composeProduct.call(this, platform, platformId, input, requestId, validateBeforeSave);
   }
 
   /** Human operator approves current step / submits to server, OR requests Agent rework with structured items (no credit cap box). */
@@ -1142,16 +828,8 @@ class StudioService {
     }
     const step = input.step && input.step !== "all" ? normalizeStepName(input.step) : "all";
 
-    // Optional atomic save of user's inline edits before recording decision.
-    if (input.product_patch && typeof input.product_patch === "object") {
-      await this.saveProduct(platform, platformId, {
-        ...input.product_patch,
-        version: input.version
-      }, requestId);
-    }
-
-    const product = this.products.getProductView(platform, platformId);
-    const pipeline = inferPipelineFromProduct(product, this.repository.getPipeline(platform, platformId, tenantId));
+    const original = this.products.getProductView(platform, platformId);
+    this._assertVersion(original, input.version, true);
     const items = Array.isArray(input.items) ? input.items.slice(0, 50).map(item => ({
       target: String(item.target || "").trim().slice(0, 120),
       kind: String(item.kind || "general").trim().slice(0, 40),
@@ -1163,23 +841,29 @@ class StudioService {
       bbox: Array.isArray(item.bbox) && item.bbox.length === 4 ? item.bbox.map(Number) : undefined
     })) : [];
 
-    if (decision === "changes_requested" && !items.length && !String(input.summary || "").trim()) {
+    if (isProductNote(items) && step !== "all") invalid("商品笔记需按整款提交。");
+    if (decision === "changes_requested" && !String(input.summary || "").trim() &&
+        (!items.length || (isProductNote(items) && !items[0].note))) {
       throw appError("退回给 Agent 重做时，请至少标出 1 处问题或填写一句说明。", 400, "STUDIO_FEEDBACK_REQUIRED");
     }
 
+    const finalizing = decision === "approved" && step === "upload";
+    let product = original;
+    if (input.product_patch && typeof input.product_patch === "object") {
+      const saved = await this.saveProduct(platform, platformId, { ...input.product_patch, version: input.version }, requestId, { finalizing });
+      product = this.products.getProductView(platform, platformId);
+      this._assertVersion(product, saved.product.version);
+    }
+    const pipeline = inferPipelineFromProduct(product, this.repository.getPipeline(platform, platformId, tenantId));
+    if (decision === "changes_requested") this._invalidateUpload(pipeline);
     const now = new Date().toISOString();
     const affectedSteps = new Set();
+    const confirmingNote = step === "all" && decision === "approved" &&
+      this.repository.listOpenRevisions(platform, platformId, tenantId).some(rev => isProductNote(rev.items));
     if (step !== "all") {
       affectedSteps.add(step);
     } else if (decision === "changes_requested") {
-      for (const item of items) {
-        if (item.kind === "gallery" || item.kind === "image") affectedSteps.add("images");
-        else if (item.kind === "sku") affectedSteps.add("sku");
-        else if (item.kind === "attribute" || item.kind === "listing") affectedSteps.add("listing");
-        else if (item.kind === "detail") affectedSteps.add("detail");
-        else if (item.kind === "compose") affectedSteps.add("compose");
-      }
-      if (!affectedSteps.size) affectedSteps.add("images");
+      for (const name of reworkSteps(items)) affectedSteps.add(name);
     } else {
       for (const s of STUDIO_STEPS) {
         if (s === "upload") continue;
@@ -1187,7 +871,7 @@ class StudioService {
           affectedSteps.add(s);
         }
       }
-      if (!affectedSteps.size) affectedSteps.add("images");
+      if (!affectedSteps.size && !confirmingNote) affectedSteps.add("images");
     }
 
     for (const s of affectedSteps) {
@@ -1202,13 +886,8 @@ class StudioService {
       };
     }
 
-    // If explicitly approving upload, validate hard errors first.
-    if (decision === "approved" && step === "upload") {
-      const validation = evaluateValidation(product);
-      if (!validation.ready_for_upload) {
-        throw appError("商品尚有红色阻断项未修复，请修正后再最终提交。", 409, "STUDIO_UPLOAD_BLOCKED", { validation });
-      }
-    }
+    // An inline edit was already checked against the candidate version inside its write transaction.
+    if (finalizing && !input.product_patch) this._requireReady(product, tenantId);
 
     if (decision === "approved") {
       this.repository.resolveOpenForStep(platform, platformId, step, "人工确认通过", tenantId);
@@ -1217,7 +896,7 @@ class StudioService {
     const revision = this.repository.createRevision({
       platform,
       platform_id: platformId,
-      step: step === "all" && affectedSteps.size === 1 ? Array.from(affectedSteps)[0] : step,
+      step: step === "all" && !confirmingNote && affectedSteps.size === 1 ? Array.from(affectedSteps)[0] : step,
       base_version: product.version,
       decision,
       summary: String(input.summary || (decision === "approved" ? `已确认提交 v${product.version}` : `退回 ${items.length} 项重做`)).trim(),
@@ -1267,8 +946,14 @@ class StudioService {
 
   listRevisions(filter = {}) {
     const tenantId = requireTenantId();
+    if (filter.platform_id && filter.platform && !this.products.getProduct(filter.platform, filter.platform_id)) {
+      throw appError("商品不存在或已被删除。", 404, "PRODUCT_NOT_FOUND");
+    }
+    const { limit, offset } = pagination(filter, 100);
+    const total = this.repository.countRevisions(filter, tenantId);
     return {
-      revisions: this.repository.listRevisions(filter, tenantId)
+      revisions: this.repository.listRevisions({ ...filter, limit, offset }, tenantId),
+      total, offset, limit, next_offset: offset + limit < total ? offset + limit : null
     };
   }
 

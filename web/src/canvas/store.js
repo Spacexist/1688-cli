@@ -74,7 +74,7 @@ export const store = {
   templates: [],
   scenes: [],
   coverCatalog: { stores: [], cover_materials: [], sku_materials: [], main_templates: [], sku_templates: [] },
-  queueStatus: { active: 0, per_account_limit: 10, pending: 0, server_active: 0, server_limit: 1000 },
+  queueStatus: { active: 0, per_account_limit: 100, pending: 0, server_active: 0, server_limit: 1000 },
   products: [],
   productSummary: { total: 0 },
   productPagination: { offset: 0, limit: 50, total: 0 },

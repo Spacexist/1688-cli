@@ -2,14 +2,6 @@
 
 export const CLOSE_X_SVG = '<svg class="ico-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
-export const REWORK_TAGS_BY_KIND = {
-  gallery: ["主体变形", "残字/水印", "颜色偏差", "数量不对", "比例偏小", "背景穿帮", "光影不自然"],
-  detail: ["残字/水印", "细节模糊", "风格割裂", "材质不符", "比例失调", "内容重复"],
-  sku: ["缺规格", "价格错误", "库存待查", "尺寸/重量错", "规格图错配"],
-  attribute: ["牌号冲突", "材质错误", "属性缺失", "表述不规范"],
-  listing: ["含违禁/风险词", "标题超长", "类目不准确", "表述不规范"]
-};
-
 export function createStudioState() {
   return {
     tenantId: "",
@@ -32,16 +24,12 @@ export function createStudioState() {
     // Lightbox state
     lightbox: {
       open: false,
-      items: [], // [{ url, title, kind, index, target, canDelete }]
+      items: [], // [{ url, title, kind, index, canDelete }]
       index: 0,
       zoom: 1,
       panX: 0,
       panY: 0
     },
-    // Local human feedback items queued to send to Agent
-    reworkItems: [],
-    reworkTrayOpen: false,
-    lastOfflineCommand: "",
     // Parsed SKU dimensions derived from draft.sku
     skuDims: []
   };

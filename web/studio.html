@@ -86,7 +86,7 @@
         <div id="stProductList" class="rail-list"></div>
       </aside>
 
-      <!-- MAIN WIDE STAGE: Workbench + Expandable Rework Tray + Pinned Bottom Review Bar -->
+      <!-- Product workspace, independent review note and pinned actions -->
       <section class="panel center-workbench">
         <div id="centerScroll" class="center-scroll">
           <div id="stEmptyState" class="empty-stage" hidden>
@@ -107,7 +107,7 @@
             <!-- 3. SKU Spec Chips & Full-Width Price/Stock/Dims/Weight Table -->
             <div id="sec-sku" class="section-card"></div>
 
-            <!-- 4. Vertical 3:4 Detail Images Grid (Click to Lightbox, Drag Reorder, Flag/Delete) -->
+            <!-- 4. Vertical 3:4 Detail Images Grid (Click to Lightbox, Drag Reorder, Delete) -->
             <div id="sec-detail" class="section-card"></div>
 
             <!-- 5. Attributes KV & Bottom 3x2 Basic Facts Card -->
@@ -115,8 +115,36 @@
           </div>
         </div>
 
-        <!-- Expandable Rework Tray (auto-opens when items flagged or toggled) -->
-        <div id="stReworkTray" class="rework-tray" hidden></div>
+        <aside id="stNote" class="review-note" aria-labelledby="stNoteTitle" hidden>
+          <div class="note-card">
+            <div class="note-heading">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/><path d="m16 5 3 3M9 15l1-4 8-8a2.12 2.12 0 0 1 3 3l-8 8-4 1Z"/></svg>
+              <label id="stNoteTitle" for="stNoteText">商品笔记</label>
+              <span id="stNoteState" class="note-state" role="status"></span>
+            </div>
+            <textarea id="stNoteText" maxlength="600" rows="8" spellcheck="false"
+              aria-describedby="stNoteState" placeholder="记下这款商品的问题…"></textarea>
+            <div class="note-meta">
+              <span id="stNoteId"></span>
+              <span id="stNoteCount">0 / 600</span>
+            </div>
+            <div id="stNoteError" class="note-error" role="alert" hidden>
+              <div id="stNoteMessage"></div>
+              <div class="note-options">
+                <button type="button" class="mini-btn" id="stNoteUseServer">使用服务器版本</button>
+                <button type="button" class="mini-btn accent" id="stNoteRetry">重试</button>
+              </div>
+            </div>
+            <button id="stNoteSend" type="button" class="note-send" disabled>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2"/></svg>
+              <span>退回给 Agent</span>
+            </button>
+          </div>
+          <details id="stNotePending" class="note-pending" hidden>
+            <summary></summary>
+            <div id="stNoteTickets"></div>
+          </details>
+        </aside>
 
         <!-- Pinned Bottom Glass Review & Submit Action Bar -->
         <footer id="stSideFooter" class="review-bar"></footer>
@@ -140,7 +168,6 @@
           <button type="button" class="mini-btn" data-lb-act="zoom-reset" title="重置比例 (0)">适应</button>
           <button type="button" class="mini-btn" data-lb-act="zoom-in" title="放大 (+)">+</button>
           <span class="v-dock-sep"></span>
-          <button type="button" class="mini-btn accent" id="lightboxFlagBtn" data-lb-act="flag" hidden>⚑ 标错</button>
           <button type="button" class="mini-btn danger" id="lightboxDelBtn" data-lb-act="delete" hidden>删除</button>
           <button type="button" class="icon-btn" data-lb-act="close" title="关闭 (ESC)">
             <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -156,7 +183,7 @@
     </div>
   </div>
 
-  <!-- Reusable Glass Modal (Flag Rework / Paste KV / New Product — NO Credit Cap) -->
+  <!-- Reusable Glass Modal (Paste KV / New Product) -->
   <div id="stModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <section class="modal-box narrow">
       <header class="modal-head">

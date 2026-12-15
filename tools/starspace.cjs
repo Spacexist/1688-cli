@@ -12,6 +12,7 @@ execute(args).then(({kind, data}) => {
   const message = err.issues?.map(i => i.path.join(".") + " " + i.message).join("，")
     || (err.message === "fetch failed" ? "本机后端未连接，请检查工作区。" : err.message);
   const error = {code:err.code || "CLI_ERROR", message};
+  if (err.details != null) error.details = err.details;
   if (json) console.log(JSON.stringify({ok:false, error}));
   else console.error(error.code + " " + message);
   process.exitCode = 1;

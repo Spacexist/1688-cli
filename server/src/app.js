@@ -147,17 +147,14 @@ function createApp(appOptions) {
     events.disconnect(filter);
   });
 
-  function readQueueBound(getter, min, max, fallback) {
-    const q = readLiveConfig().image_queue || {};
-    const n = Number(getter(q));
-    return Number.isFinite(n) && n >= min ? Math.max(min, Math.min(max, Math.floor(n))) : fallback;
-  }
+  // The settings service normalizes both current and legacy keys. Reading only the
+  // queue policy keeps scheduling independent of provider config and decryption.
   const imageTaskQueue = new imageQueueModule.ImageTaskQueue({
     history: new imageHistoryModule.ImageTaskHistoryService({ cacheDirectory: config.storage.runtimeDirectory }),
     failures: new imageFailureModule.ImageFailureService({ cacheDirectory: config.storage.runtimeDirectory }),
-    getConcurrency: () => readQueueBound(q => q.server_max_concurrency ?? q.concurrency, 1, 5000, 1000),
-    getPerAccountConcurrency: () => readQueueBound(q => q.per_account_max_concurrency ?? q.per_account_concurrency, 1, 500, 10),
-    getStartIntervalMs: () => readQueueBound(q => q.submit_interval_ms, 0, 60000, 0),
+    getConcurrency: () => authService.getImageQueueSettings().server_max_concurrency,
+    getPerAccountConcurrency: () => authService.getImageQueueSettings().per_account_max_concurrency,
+    getStartIntervalMs: () => authService.getImageQueueSettings().submit_interval_ms,
     onChange: diagnostics.handleQueueChange.bind(diagnostics)
   });
   diagnostics.setImageTaskQueue(imageTaskQueue);
@@ -381,6 +378,7 @@ function createApp(appOptions) {
     }))
     .register(createProductsModule({
       products,
+      studio: studioService,
       imageProduction,
       productController,
       configController,

@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { getTenantContext } = require("../db/tenant-context");
+const { DEFAULT_IMAGE_QUEUE_SETTINGS } = require("../db/sqlite");
 
 const BUILTIN_SCENE_TEMPLATES_PATH = path.resolve(__dirname, "..", "scene-templates.json");
 const BUILTIN_COVER_TEMPLATES_PATH = path.resolve(__dirname, "..", "cover-templates.json");
@@ -237,8 +238,9 @@ class CanvasBoardService {
 
   getQueueStatus() {
     const queue = this.imageTaskQueue || this.toolbox?.providers?.imageTaskQueue;
+    const defaults = DEFAULT_IMAGE_QUEUE_SETTINGS;
     if (!queue || typeof queue.getSnapshot !== "function") {
-      return { active: 0, per_account_limit: 10, pending: 0, server_active: 0, server_limit: 1000 };
+      return { active: 0, per_account_limit: defaults.per_account_max_concurrency, pending: 0, server_active: 0, server_limit: defaults.server_max_concurrency };
     }
     const snap = queue.getSnapshot();
     const ctx = getTenantContext();
@@ -249,10 +251,10 @@ class CanvasBoardService {
       : Number(snap.pending || 0);
     return {
       active: activeForTenant,
-      per_account_limit: Number(snap.per_account_concurrency || 10),
+      per_account_limit: Number(snap.per_account_concurrency || defaults.per_account_max_concurrency),
       pending: pendingForTenant,
       server_active: Number(snap.active || 0),
-      server_limit: Number(snap.server_max_concurrency || snap.concurrency || 1000)
+      server_limit: Number(snap.server_max_concurrency || snap.concurrency || defaults.server_max_concurrency)
     };
   }
 

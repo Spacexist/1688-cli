@@ -1,5 +1,7 @@
 # CLI 离线套版与商品组装
 
+已有成品目录时，可以用 [Studio CLI](studio-cli.md) 直接导入 `商品资料.json`，回读服务器版本、图片和审核状态。
+
 有完整的场景成图后，用两条命令生成 1 款商品的主图、SKU 图、详情图和离线预览。使用 Node 24 和已安装的 `server` 依赖，在项目根目录执行。机器需要支持中文的字体，例如微软雅黑或 Noto Sans CJK SC。
 
 本页的命令直接处理已有场景图。若要在工作台提交新图、查看批次或编辑本地商品，请参阅[制图工作台命令](../scripts/image-lab/README.md)。`--current` 只用于当前工作台，不与 `--recipe`、`--source` 或 `--workspace` 混用。

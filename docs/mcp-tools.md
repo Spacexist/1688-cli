@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 59 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 60 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -18,6 +18,7 @@
 | `production_images_adopt` | 采用候选图并更新商品图位 | `products:write` | write |
 | `products_list_summary` | List Saved Products Summary | `products:read` | read |
 | `products_get_detail` | Get Product Detail | `products:read` | read |
+| `products_save_review_note` | Save Studio Review Note | `products:write` | write |
 | `products_delete_one` | Delete One Product | `products:write` | write |
 | `products_export_json` | Export Products JSON | `products:read` | read |
 | `canvas_patch_board` | 按版本增量编辑画布 | `canvas:write` | write |

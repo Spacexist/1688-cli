@@ -2,10 +2,6 @@
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG, parseSpecPair } from "./state.js";
 
-function isFlagged(state, target) {
-  return state.reworkItems.some(item => item.target === target);
-}
-
 export function renderSkuSection(container, state) {
   const skus = state.draft.sku || [];
   const dims = state.skuDims || [];
@@ -43,8 +39,6 @@ export function renderSkuSection(container, state) {
 
   const rowsHtml = skus.length
     ? skus.map((row, idx) => {
-        const target = `sku[${row.sku_id || idx}]`;
-        const flagged = isFlagged(state, target);
         const s1 = parseSpecPair(row.SubSku1, dims[0]?.name || "颜色").value;
         const s2 = parseSpecPair(row.SubSku2, dims[1]?.name || "尺寸").value;
         const stockVal = row.sku_stock === null || row.sku_stock === undefined ? "" : String(row.sku_stock);
@@ -53,7 +47,7 @@ export function renderSkuSection(container, state) {
           ? dims.map((d, gi) => `<td><input class="sku-cell-input text" type="text" data-sku-spec-col="${gi}" data-index="${idx}" value="${esc(gi === 0 ? s1 : s2)}" placeholder="${esc(d.name)}"></td>`).join("")
           : `<td><input class="sku-cell-input text" type="text" data-sku-spec-col="0" data-index="${idx}" value="${esc(s1 || row.SubSku1 || "")}" placeholder="款式"></td>`;
 
-        return `<tr class="${flagged ? "is-flagged" : ""}" data-sku-row="${idx}">
+        return `<tr data-sku-row="${idx}">
           <td style="color:var(--text-3);font-family:var(--font-mono);">${idx + 1}</td>
           <td>
             ${pic
@@ -78,10 +72,7 @@ export function renderSkuSection(container, state) {
           </td>
           <td data-sku-col="weight"><input class="sku-cell-input" type="text" data-sku-field="sku_weight" data-index="${idx}" value="${esc(row.sku_weight ?? 0)}" placeholder="0"></td>
           <td>
-            <div class="row-acts">
-              <button class="mini-btn icon-x ${flagged ? "is-flagged" : ""}" type="button" data-act="flag-sku-row" data-index="${idx}" title="标错退回给 Agent">⚑</button>
-              <button class="mini-btn danger icon-x" type="button" data-act="sku-del-row" data-index="${idx}" title="移除此 SKU">${CLOSE_X_SVG}</button>
-            </div>
+            <button class="mini-btn danger icon-x" type="button" data-act="sku-del-row" data-index="${idx}" title="移除此 SKU">${CLOSE_X_SVG}</button>
           </td>
         </tr>`;
       }).join("")

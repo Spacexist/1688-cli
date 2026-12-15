@@ -115,7 +115,7 @@ export function registerChannelsFeatures(adminContext) {
         adminApi("/image-failures"),
         adminApi("/image-concurrency").catch(() => null)
       ]);
-      s.queueSnapshot = qRes && qRes.queue ? qRes.queue : {};
+      s.queueSnapshot = qRes?.queue || cRes?.live || {};
       s.imageTasksData = tRes || { tasks: [] };
       s.imageFailuresData = fRes || { tasks: [] };
       if (cRes) s.imageConcurrencyData = cRes;
@@ -947,7 +947,7 @@ export function registerChannelsFeatures(adminContext) {
       const q = s.queueSnapshot || {};
       const imgPol = (s.imageConcurrencyData && s.imageConcurrencyData.policy) || {
         server_max_concurrency: q.server_max_concurrency || q.concurrency || 1000,
-        per_account_max_concurrency: q.per_account_concurrency || 10,
+        per_account_max_concurrency: q.per_account_concurrency || 100,
         submit_interval_ms: q.submit_interval_ms !== undefined ? q.submit_interval_ms : 0
       };
       const tasks = (s.imageTasksData && Array.isArray(s.imageTasksData.tasks) && s.imageTasksData.tasks) || [];
@@ -983,7 +983,7 @@ export function registerChannelsFeatures(adminContext) {
           <div class="sx-kpi">
             <div class="sx-kpi-label"><span>服务器生图并发槽位</span><span class="sx-pill green">SSE 实时连接</span></div>
             <div class="sx-kpi-val">${fmtNum(q.active || 0)} <span style="font-size:14px;color:var(--muted);">/ ${fmtNum(q.server_max_concurrency || q.concurrency || imgPol.server_max_concurrency || 1000)}</span></div>
-            <div class="sx-kpi-sub">单账号上限 ${fmtNum(q.per_account_concurrency || imgPol.per_account_max_concurrency || 10)} · 排队 ${fmtNum(q.pending || 0)} 个</div>
+            <div class="sx-kpi-sub">单账号上限 ${fmtNum(q.per_account_concurrency || imgPol.per_account_max_concurrency || 100)} · 排队 ${fmtNum(q.pending || 0)} 个</div>
           </div>
           <div class="sx-kpi">
             <div class="sx-kpi-label"><span>当前在途生图任务</span><span class="sx-pill ${stats.active > 0 ? "amber" : "green"}">${stats.active > 0 ? "处理中" : "空闲"}</span></div>
@@ -1009,7 +1009,7 @@ export function registerChannelsFeatures(adminContext) {
           <div class="sx-grid sx-g3">
             <div class="sx-field" style="margin-bottom:0;">
               <label>单账号最高生图并发 (1~500)</label>
-              <input id="sxChImgConcPerAccount" class="sx-input sx-input-full mono" type="number" min="1" max="500" value="${Number(imgPol.per_account_max_concurrency || 10)}" />
+              <input id="sxChImgConcPerAccount" class="sx-input sx-input-full mono" type="number" min="1" max="500" value="${Number(imgPol.per_account_max_concurrency || 100)}" />
             </div>
             <div class="sx-field" style="margin-bottom:0;">
               <label>服务器最高生图并发 (1~5000)</label>
