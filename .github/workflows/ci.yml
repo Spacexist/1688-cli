@@ -64,6 +64,7 @@ jobs:
           "$RUNNER_TEMP/loopback" node scripts/sync-shared.cjs --check
       - name: Check deployment scripts and reject unsafe archives
         run: |
+          bash -n deploy/fonts.sh
           bash -n deploy/install.sh
           bash -n deploy/package.sh
           bash -n deploy/switch.sh
@@ -88,8 +89,7 @@ jobs:
         name: Install Chinese fonts and check native Canvas
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends fontconfig fonts-noto-cjk
-          fc-cache -f
+          sudo bash deploy/fonts.sh
           "$RUNNER_TEMP/loopback" node -e '
             const { GlobalFonts } = require("./server/node_modules/@napi-rs/canvas");
             if (!GlobalFonts.has("Noto Sans CJK SC")) throw Error("Missing Noto Sans CJK SC");

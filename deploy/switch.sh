@@ -3,7 +3,7 @@
 set -euo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-if (( EUID != 0 || $# != 2 )) || [[ ! $1 =~ ^(deploy|rollback)$ || ! $2 =~ ^[0-9a-f]{40}$ ]]; then
+if (( EUID != 0 || $# != 2 )) || [[ $1 != deploy && $1 != rollback ]] || [[ ${#2} != 40 || ! $2 =~ ^[0-9a-f]{40}$ ]]; then
     echo 'Expected root, deploy|rollback and a lowercase 40-character commit SHA.' >&2
     exit 64
 fi
@@ -122,7 +122,8 @@ def healthy():
 
 
 def start():
-    systemctl("reset-failed")
+    if property_of_unit("ActiveState") == "failed":
+        systemctl("reset-failed")
     systemctl("start")
     until = time.monotonic() + 45
     while time.monotonic() < until:

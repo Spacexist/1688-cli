@@ -14,7 +14,10 @@ deployer=starspace-deploy
 state=/var/lib/$app
 config=/etc/$app
 root=/srv/starspace
-for bin in sudo python3 fc-list nginx systemctl openssl visudo; do command -v "$bin" >/dev/null; done
+for bin in sudo python3 nginx systemctl openssl visudo; do command -v "$bin" >/dev/null; done
+if [[ ! -f /usr/share/fonts/opentype/starspace-studio/NotoSansCJKsc-Regular.otf ]]; then
+    bash "$here/fonts.sh"
+fi
 if ! id "$app" >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "$state" --no-create-home --shell /usr/sbin/nologin "$app"
 fi
