@@ -27,7 +27,8 @@ node server/src/server.js
 | `POST /mcp` | 需授权的 HTTP MCP 服务 |
 | `node tools/starspace-mcp.cjs` | 配置本机工作台和受限令牌后使用的 stdio 服务 |
 | `/overview` | 现有经营工作台 |
-| `/canvas` | 手动创作和精修 |
+| [商品制图与选图](docs/production-images.md) | 不打开画布即可套版、生图、采用候选或单张重做 |
+| `/canvas` | 旧画布地址，重定向至经营总览 |
 | `/spacexist` | 管理端 |
 
 本地调试不需要登录真实店铺。接入平台时另行配置 [店铺辅助进程](docs/1688-seller.md)。新版三图审核、在线模板和真实发布的完成边界详见 [规则第七节](rule.md)。

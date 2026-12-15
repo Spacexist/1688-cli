@@ -76,6 +76,15 @@ class EphemeralImageService extends ImageCacheService {
     return entry ? { buffer: entry.buffer, mimeType: entry.meta.mime, extension: this.getExtension(entry.meta.mime), ...entry.meta, generated: entry.generated } : null;
   }
   localUrlExists(source) { return Boolean(this.readLocalImage(source)); }
+  // An ACK removes the temporary result. Reuse a reattached original with
+  // identical content, without reading each candidate file from disk on list.
+  resolveResultUrl(source) {
+    const id = this.assetId(source);
+    if (id.startsWith("result-") && !this.entries.has(id) && this.entries.has("input-" + id.slice(7))) {
+      return source.replace("/ephemeral/result-", "/ephemeral/input-");
+    }
+    return source;
+  }
   acknowledge(id) {
     this.sweep();
     const entry = this.entries.get(String(id));
@@ -96,12 +105,13 @@ class EphemeralImageService extends ImageCacheService {
       if (entry) entry.retainers.add(String(owner));
     }
   }
-  releaseAssets(sources, owner) {
+  releaseAssets(sources, owner, { keepUntilExpiry = false } = {}) {
     for (const source of sources || []) {
       const id = this.inputId(source), entry = this.entries.get(id);
       if (!entry) continue;
       if (owner !== undefined) entry.retainers.delete(String(owner));
-      if (!entry.retainers.size) this.remove(id);
+      // A production check and its draft retry can share the original upload window.
+      if (!entry.retainers.size && (!keepUntilExpiry || entry.expiresAt <= this.clock())) this.remove(id);
     }
   }
   readDataUrl(source) { return decodeDataImage(source); }

@@ -660,14 +660,18 @@ class ProductService {
         undo_token: undoToken
       };
     });
-    this._archivePermanent(transaction.record, { sourceAction: "module_" + String(input.module || "update"), markDeleted: false });
+    this.publishModuleUpdate(transaction.record, input.module, requestId);
+    return this.resign(transaction.result);
+  }
+
+  publishModuleUpdate(record, moduleName, requestId) {
+    this._archivePermanent(record, { sourceAction: "module_" + String(moduleName || "update"), markDeleted: false });
     this.events.publish({
       resource: "product",
       action: "updated",
-      ids: [String(input.platform), String(input.platform_id)],
-      version: transaction.result.product.version
+      ids: [String(record.platform), String(record.platform_id)],
+      version: record.version
     }, requestId);
-    return this.resign(transaction.result);
   }
 
   /** Create or update one complete workbench product directly from Free Canvas configuration. */

@@ -1,14 +1,16 @@
 const z = require("zod");
 const routeModule = require("../../routes/api.routes");
+const { registerImageOperations, createImageProductionRouter } = require("./image-production");
 
 /** Product Master Archive, Media Cache & SSE Events module manifest. */
-function createProductsModule({ products, productController, configController, imageController, events, authMiddleware, authService, readLiveConfig }) {
+function createProductsModule({ products, imageProduction, productController, configController, imageController, events, authMiddleware, authService, readLiveConfig }) {
   return {
     id: "products",
     version: "1.0.0",
     description: "Tenant-isolated product master archive, module versioning, media asset cache & workbench SSE events.",
 
     mountHttp(app) {
+      app.use("/api/v1/production/images", createImageProductionRouter(imageProduction, authMiddleware));
       app.use("/api/v1", routeModule.createApiRouter({
         productController,
         configController,
@@ -21,6 +23,7 @@ function createProductsModule({ products, productController, configController, i
     },
 
     registerCapabilities(registry) {
+      registerImageOperations(registry, imageProduction);
       registry.register({
         name: "products.list_summary",
         module: "products",

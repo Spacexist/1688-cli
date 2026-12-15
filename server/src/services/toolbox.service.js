@@ -71,6 +71,12 @@ function isDownloadFailureCode(code) {
   return /^(?:IMAGE_(?:DOWNLOAD_|HTTP_|CONTENT_|REDIRECT_|PRIVATE_|TOO_LARGE|RESULT_HOST_BLOCKED|SIZE_|INTEGRITY_|BASE64_|CPU_)|DOWNLOAD_FAILED)/.test(String(code || ""));
 }
 
+function canResumeDownload(page) {
+  return Boolean(page && ["failed", "interrupted"].includes(page.status)
+    && page.provider_status === "completed" && page.provider_image_url && !page.billing_refunded
+    && isDownloadFailureCode(page.error_code));
+}
+
 /** Keep toolbox tasks independent from the main editor and its product-level task lock. */
 class ToolboxService {
   constructor(options) {
@@ -100,6 +106,12 @@ class ToolboxService {
         && !page.provider_status && !page.provider_task_id && !page.provider_submitted_at);
       const recover = () => {
         if (!interruptTask(task, "batch")) return;
+        if (task.production) for (const page of task.pages) {
+          if (page.status === "interrupted" && page.provider_status === "completed" && page.provider_image_url) {
+            page.error_code = "IMAGE_DOWNLOAD_INTERRUPTED";
+            page.error = "上游已生图，服务重启中断了下载，可免费重新取图。";
+          }
+        }
         for (const page of unsubmitted) {
           this.refundPageCharge(page, { code: "SERVER_RESTARTED_BEFORE_SUBMIT" }, "SERVER_RESTARTED_BEFORE_SUBMIT");
           page.error_code = "SERVER_RESTARTED_BEFORE_SUBMIT";
@@ -274,14 +286,14 @@ class ToolboxService {
 
   listTasks(platform, platformId, explicitTenantId) {
     return this.taskStore.list(explicitTenantId, "created_at")
-      .filter(task => /^batch-[a-zA-Z0-9-]+$/.test(task.id) && (!platform || task.identity.platform === String(platform))
+      .filter(task => !task.production && /^batch-[a-zA-Z0-9-]+$/.test(task.id) && (!platform || task.identity.platform === String(platform))
         && (platformId === undefined || task.identity.platform_id === String(platformId)))
       .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
   }
 
   /** Return status and results without repeatedly transmitting full context or internal plan debug to non-admins. */
   publicTask(task) {
-    if (!task) throw fail("批量任务不存在。", 404, "TOOLBOX_BATCH_NOT_FOUND");
+    if (!task || task.production) throw fail("批量任务不存在。", 404, "TOOLBOX_BATCH_NOT_FOUND");
     const result = copy(task);
     delete result.context;
     delete result.plan_summary;
@@ -388,16 +400,19 @@ class ToolboxService {
     return parts.join("\n\n");
   }
 
-  createBatch(input, requestId) {
+  createBatch(input, requestId, { productionBudget } = {}) {
     const { plan_summary: _ignoredPlanSummary, ...digestInput } = input || {};
+    const production = productionBudget !== undefined;
+    if (production) digestInput.production_budget = productionBudget;
     const digest = parameterDigest(digestInput);
     const existing = this.readTask(input.client_batch_id);
     if (existing) {
+      if (Boolean(existing.production) !== production) throw fail("该批次 ID 已被其他业务使用。", 409, "OPERATION_PARAMETER_CONFLICT");
       if (existing.identity.platform !== input.platform || existing.identity.platform_id !== String(input.platform_id)) {
         throw fail("任务 ID 已属于其他商品。", 409);
       }
       if (existing.parameter_digest && existing.parameter_digest !== digest) throw fail("同一批次 ID 的参数已变化。", 409, "OPERATION_PARAMETER_CONFLICT");
-      return this.publicTask(existing);
+      return production ? existing : this.publicTask(existing);
     }
     if (this.isTaskCancelled(input.client_batch_id)) {
       throw fail("当前工具箱批量任务已放弃，请使用新的批次 ID 重试。", 409, "DIRECT_IMAGE_TASK_CANCELLED");
@@ -422,7 +437,7 @@ class ToolboxService {
     for (const maskUrl of maskUrls) this.providers?.assertImageInputs?.([maskUrl]);
     for (const pageRefUrl of pageRefUrls) this.providers?.assertImageInputs?.([pageRefUrl]);
     const retainedAssets = [...new Set([...input.reference_images, ...maskUrls, ...pageRefUrls])];
-    const promptConfig = isStoryboard && typeof this.readDefaultPromptConfig === "function"
+    const promptConfig = isStoryboard && input.use_system_prompt !== false && typeof this.readDefaultPromptConfig === "function"
       ? (this.readDefaultPromptConfig() || {})
       : {};
     const systemPrompt = String(promptConfig.system_prompt || "").trim();
@@ -465,7 +480,7 @@ class ToolboxService {
       template_name: isStoryboard ? String(input.template_name || "分镜模板") : "",
       mask_target: input.mask_target ? copy(input.mask_target) : null,
       ...(input.plan_summary ? { plan_summary: copy(input.plan_summary) } : {}),
-      context: context,
+      ...(production ? { production: true, max_credits: productionBudget } : { context }),
       settings: copy(input.settings),
       brief: String(input.brief || ""),
       reference_images: input.reference_images.slice(),
@@ -479,6 +494,12 @@ class ToolboxService {
       if (this.billing && this.db && ctx && ctx.tenantId) {
         const rates = this.billing.getBillingRates();
         const unitCost = rates.tuba_image_cost;
+        if (production && (!Number.isSafeInteger(unitCost) || unitCost < 0)) {
+          throw fail("暂时无法核实生图费率。", 503, "IMAGE_RATE_UNAVAILABLE");
+        }
+        if (production && unitCost * pages.length > productionBudget) {
+          throw fail("本次生图积分超过授权预算。", 409, "IMAGE_BUDGET_EXCEEDED");
+        }
         for (const pg of pages) {
           const tx = this.billing.chargeCredits(ctx.tenantId, ctx.userId || null, unitCost, {
             provider: "tuba",
@@ -498,8 +519,9 @@ class ToolboxService {
               template_name: String(task.template_name || "").slice(0, 40)
             }
           });
+          if (production && tx.existing) throw fail("存在扣费凭证但缺少批次，请先核对。", 409, "PAID_OPERATION_UNCERTAIN");
           pg.credit_tx_id = tx.ledger_id;
-          pg.credits_cost = unitCost;
+          pg.credits_cost = production ? tx.charged : unitCost;
           pg.billing_refunded = false;
         }
         task.user_id = ctx.userId || null;
@@ -510,14 +532,14 @@ class ToolboxService {
       this.providers?.retainImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id);
     };
     try { if (this.db) runInTransaction(this.db, reserve); else reserve(); }
-    catch (error) { this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id); throw error; }
+    catch (error) { this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, task.production); throw error; }
     // The outer Studio transaction may still roll back: reload committed ownership before dispatch.
     setImmediate(() => {
       const saved = this.readTask(task.id, task.tenant_id);
       if (saved && saved.status === "queued") this.runBatch(saved, requestId).catch(error => this.failBatch(saved, error));
-      else this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id);
+      else this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, task.production);
     });
-    return this.publicTask(task);
+    return production ? task : this.publicTask(task);
   }
 
   failBatch(task, error) {
@@ -604,7 +626,10 @@ class ToolboxService {
           return !service.hasTaskFile(task.id) || page.generation_id !== generationId;
         }
       };
-      const result = isFreeRedownload && typeof this.providers.downloadCompletedImage === "function"
+      if (page.download_only_retry && (!isFreeRedownload || typeof this.providers.downloadCompletedImage !== "function")) {
+        throw fail("无法恢复下载，已阻止重新生图。", 409, "IMAGE_DOWNLOAD_UNAVAILABLE");
+      }
+      const result = isFreeRedownload
         ? await this.providers.downloadCompletedImage(editInput, pageRequestId)
         : await this.providers.editImages(editInput, "edit", pageRequestId);
       if (!this.hasTaskFile(task.id) || page.generation_id !== generationId) return;
@@ -625,7 +650,10 @@ class ToolboxService {
     } catch (error) {
       if (!this.hasTaskFile(task.id) || page.generation_id !== generationId) return;
       if (page.provider_task_id && !error.provider_task_id) error.provider_task_id = page.provider_task_id;
-      this.refundPageCharge(page, error, "toolbox_page_failed");
+      if (task.production && !page.provider_task_id && error.provider_task_id) page.provider_task_id = String(error.provider_task_id);
+      if (!task.production || !["submitting", "submission_unknown", "completed"].includes(page.provider_status)) {
+        this.refundPageCharge(page, error, "toolbox_page_failed");
+      }
       page.finished_at = new Date().toISOString();
       page.status = "failed";
       page.error = String(error && error.message || "生成失败，请重试。");
@@ -683,24 +711,24 @@ class ToolboxService {
       }
     } finally {
       this.running.delete(key);
-      this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images || [], "batch:" + task.id);
+      this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images || [], "batch:" + task.id, task.production);
     }
   }
 
-  retryPage(taskId, pageId, requestId, operationId) {
+  retryPage(taskId, pageId, requestId, operationId, { productionDownloadOnly = false } = {}) {
     const task = this.readTask(taskId);
-    this.publicTask(task);
+    if (Boolean(task?.production) !== productionDownloadOnly) throw fail("生产图片只能从原生产任务恢复下载。", 409, "PRODUCTION_TASK_PROTECTED");
+    if (!productionDownloadOnly) this.publicTask(task);
     if (this.running.has(this.runKey(task))) throw fail("请等当前批次生成结束后重试。", 409);
     const page = task.pages.find(item => item.id === pageId);
     const retryKey = "retry:" + task.id + ":" + pageId + ":" + String(operationId || requestId || (Number(page?.attempt || 0) + 1));
-    if (page?.retry_operation_key === retryKey) return this.publicTask(task);
+    if (page?.retry_operation_key === retryKey) return productionDownloadOnly ? task : this.publicTask(task);
     if (!page || !["failed", "interrupted"].includes(page.status)) throw fail("该图片不需要重试。", 409);
-    const canFreeRedownload = Boolean(
-      page.provider_status === "completed"
-      && page.provider_image_url
-      && !page.billing_refunded
-      && isDownloadFailureCode(page.error_code)
-    );
+    const canFreeRedownload = canResumeDownload(page);
+    if (productionDownloadOnly && (!canFreeRedownload || typeof this.providers.downloadCompletedImage !== "function"
+      || ["queued", "generating"].includes(task.status))) {
+      throw fail("该图片当前不可免费恢复下载。", 409, "IMAGE_DOWNLOAD_UNAVAILABLE");
+    }
     if (!canFreeRedownload && (
       isUncertainPaidFailure({ code: page.error_code, provider_task_id: page.provider_task_id })
       || page.provider_status === "submitting"
@@ -767,7 +795,7 @@ class ToolboxService {
     catch (error) {
       if (!canFreeRedownload) {
         const retryAssets = [...new Set([...(page.source_image_urls || [page.source_image_url]), ...(page.mask_url ? [page.mask_url] : [])])];
-        this.providers?.releaseImageInputs?.(retryAssets, "batch:" + task.id);
+        this.providers?.releaseImageInputs?.(retryAssets, "batch:" + task.id, task.production);
       }
       throw error;
     }
@@ -775,7 +803,7 @@ class ToolboxService {
       const saved = this.readTask(task.id, task.tenant_id);
       if (saved && saved.pages.some(item => item.id === pageId && item.status === "queued")) this.runBatch(saved, requestId, pageId).catch(error => this.failBatch(saved, error));
     });
-    return this.publicTask(task);
+    return productionDownloadOnly ? task : this.publicTask(task);
   }
 
   /** Replace a completed toolbox page image with an edited image URL. */
@@ -783,6 +811,7 @@ class ToolboxService {
     const nextUrl = String(imageUrl || "").trim();
     if (!nextUrl) throw fail("请提供替换图片地址。", 400, "TOOLBOX_IMAGE_REQUIRED");
     const task = this.readTask(taskId);
+    if (task?.production) throw fail("生产任务的原始结果不可替换。", 409, "PRODUCTION_TASK_PROTECTED");
     this.publicTask(task);
     if (this.running.has(this.runKey(task))) throw fail("当前批次仍在生图中，请等本批全部完成后再确认替换。", 409, "TOOLBOX_BATCH_RUNNING");
     const page = Array.isArray(task.pages) ? task.pages.find(item => item.id === pageId) : null;
@@ -1989,4 +2018,4 @@ class ToolboxService {
   }
 }
 
-module.exports = { ToolboxService, MODULES };
+module.exports = { ToolboxService, MODULES, canResumeDownload };

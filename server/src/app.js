@@ -37,6 +37,7 @@ const toolboxServiceModule = require("./services/toolbox.service");
 const { readDefaultPromptConfig } = require("./services/prompt-template-config");
 const { CanvasBoardRepository } = require("./repositories/canvas-board.repository");
 const { CanvasBoardService } = require("./services/canvas-board.service");
+const { ImageProductionService } = require("./services/image-production.service");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
 const { Ali1688McpClient } = require("./services/ali1688-mcp.client");
@@ -281,6 +282,9 @@ function createApp(appOptions) {
     imageTaskQueue
   });
   const canvasBoardController = new CanvasBoardController(canvasBoardService);
+  const imageProduction = new ImageProductionService({
+    db, products, images, templates: canvasBoardService, toolbox, billing: authService.billing
+  });
 
   const dev3dService = new Dev3dService({
     repository: new Dev3dRepository({ db })
@@ -309,6 +313,7 @@ function createApp(appOptions) {
   app.locals.directImages = directImages;
   app.locals.products = products;
   app.locals.canvasBoard = canvasBoardService;
+  app.locals.imageProduction = imageProduction;
   app.locals.dev3d = dev3dService;
   app.locals.ali1688 = ali1688Service;
   app.locals.ali1688ProcessManager = ali1688ProcessManager;
@@ -365,6 +370,7 @@ function createApp(appOptions) {
     }))
     .register(createProductsModule({
       products,
+      imageProduction,
       productController,
       configController,
       imageController,

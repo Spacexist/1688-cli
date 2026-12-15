@@ -28,6 +28,7 @@
   "mainTemplates": [
     {
       "id": "hengguang-titanium-straight-hoop",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "cover",
       "platform": "1688",
       "shop": "恒光",
@@ -43,6 +44,7 @@
     },
     {
       "id": "hengguang-titanium-double-thread",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "cover",
       "platform": "1688",
       "shop": "恒光",
@@ -73,6 +75,7 @@
     },
     {
       "id": "hengguang-copper-titanium-standard-thread",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "cover",
       "platform": "1688",
       "shop": "恒光",
@@ -103,6 +106,7 @@
     },
     {
       "id": "hengguang-copper-titanium-extended-thread",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "cover",
       "platform": "1688",
       "shop": "恒光",
@@ -145,6 +149,7 @@
     },
     {
       "id": "funina1-copper-titanium-extended-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "unit": "只", "wearingSize": "1.2×6"},
       "kind": "cover",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -165,6 +170,7 @@
     },
     {
       "id": "funina1-copper-titanium-standard-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "unit": "只", "wearingSize": "1.2×6"},
       "kind": "cover",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -198,6 +204,7 @@
     },
     {
       "id": "qingguang-copper-titanium-extended-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "unit": "只", "wearingSize": "1.2×6"},
       "kind": "cover",
       "platform": "1688",
       "shop": "正樾",
@@ -216,6 +223,7 @@
     },
     {
       "id": "qingguang-copper-titanium-standard-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "unit": "只", "wearingSize": "1.2×6"},
       "kind": "cover",
       "platform": "1688",
       "shop": "正樾",
@@ -234,6 +242,7 @@
     },
     {
       "id": "yelan-copper-titanium-extended-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "process": "真金电镀"},
       "kind": "cover",
       "platform": "1688",
       "shop": "夜兰",
@@ -251,6 +260,7 @@
     },
     {
       "id": "yelan-copper-titanium-standard-thread",
+      "fixedClaims": {"grades": ["G23", "F136"], "process": "真金电镀"},
       "kind": "cover",
       "platform": "1688",
       "shop": "夜兰",
@@ -270,6 +280,7 @@
   "skuTemplates": [
     {
       "id": "hengguang-copper-titanium-extended-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "恒光",
@@ -285,6 +296,7 @@
     },
     {
       "id": "hengguang-copper-titanium-standard-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "恒光",
@@ -301,6 +313,7 @@
     },
     {
       "id": "yelan-copper-titanium-standard-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "夜兰",
@@ -317,6 +330,7 @@
     },
     {
       "id": "yelan-copper-titanium-extended-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "夜兰",
@@ -334,6 +348,7 @@
     },
     {
       "id": "funingna1-copper-titanium-extended-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -351,6 +366,7 @@
     },
     {
       "id": "funingna1-copper-titanium-standard-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -367,6 +383,7 @@
     },
     {
       "id": "zhengyue-copper-titanium-extended-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "正樾",
@@ -383,6 +400,7 @@
     },
     {
       "id": "qingguang-copper-titanium-standard-thread-sku",
+      "fixedClaims": {"grades": ["G23", "F136"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "正樾",
@@ -417,6 +435,7 @@
     },
     {
       "id": "funingna1-copper-titanium-external-thread-sku",
+      "fixedClaims": {"grades": ["G23"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -468,6 +487,7 @@
     },
     {
       "id": "yelan-titanium-straight-hoop-no-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "夜兰",
@@ -485,6 +505,7 @@
     },
     {
       "id": "yelan-titanium-straight-hoop-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "夜兰",
@@ -573,6 +594,7 @@
     },
     {
       "id": "qingguang-titanium-straight-hoop-no-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "正樾",
@@ -590,6 +612,7 @@
     },
     {
       "id": "qingguang-titanium-straight-hoop-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "正樾",
@@ -678,6 +701,7 @@
     },
     {
       "id": "funingna1-titanium-straight-hoop-no-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -695,6 +719,7 @@
     },
     {
       "id": "funingna1-titanium-straight-hoop-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "芙宁娜1",
@@ -713,6 +738,7 @@
     },
     {
       "id": "hengguang-straight-hoop-no-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "恒光",
@@ -730,6 +756,7 @@
     },
     {
       "id": "hengguang-straight-hoop-charm-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "恒光",
@@ -742,6 +769,7 @@
     },
     {
       "id": "hengguang-titanium-double-thread-sku",
+      "fixedClaims": {"grades": ["316L"]},
       "kind": "sku",
       "platform": "1688",
       "shop": "恒光",
