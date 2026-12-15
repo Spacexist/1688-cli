@@ -8,6 +8,7 @@ const { parameterDigest } = require("./billable-operation");
 const { ProductionGeneration } = require("./production-generation");
 const { renderComposite, validateCoverOptions } = require("./cover-renderer");
 const { slotImage, writeSlot, coverOptions } = require("./product-image-slot");
+const { assembleScenes } = require("./scene-assembly");
 
 const staticRoot = path.resolve(__dirname, "../../../web/assets/cover-templates");
 const request = (action, input) => ({ key: parameterDigest(input.request_key), digest: parameterDigest({ action, input }) });
@@ -134,6 +135,10 @@ class ImageProductionService {
     };
     if (input.source.candidate_id) job.source_candidate_id = input.source.candidate_id;
     return { rowId, product, source, job };
+  }
+
+  assemble(input, requestId) {
+    return assembleScenes(this, input, requestId);
   }
 
   async compose(input) {

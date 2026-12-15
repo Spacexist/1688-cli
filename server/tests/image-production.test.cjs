@@ -105,6 +105,42 @@ async function setup(t, { restartable = false } = {}) {
   return { actor, calls, drafts, start, get db() { return app.locals.db; } };
 }
 
+test("scene assembly isolates inputs, replays across HTTP/MCP, and preserves intervening edits", async t => {
+  const f = await setup(t, { restartable: true });
+  const a = await f.actor("assembly_owner");
+  const b = await f.actor("assembly_other");
+  const canvas = require("@napi-rs/canvas").createCanvas(80, 80);
+  const bytes = canvas.toBuffer("image/png");
+  await a.attach(bytes);
+  const pick = { asset_id: digest(bytes) };
+  const identity = { platform: "1688", platform_id: "assembly-case" };
+  const input = { ...identity, version: 0, series: "星结花语", template_id: "jewelry-v1",
+    title: "耳饰", cargo_number: "A-001", styles: [
+      { sku_id: "S1", name: "星结铃铛", size: "5cm", price: "1.00", main: pick, sku: pick, detail: pick }
+    ] };
+  assert.equal((await b.images("/assemble", input, 409)).code, "IMAGE_SOURCE_MISSING");
+  await b.api("products/1688/assembly-case", undefined, 404);
+  const results = await Promise.all([a.images("/assemble", input), a.mcp("assemble", input)]);
+  assert.deepEqual(results.map(r => r.reused).sort(), [false, true]);
+  assert.equal(results[0].digest, results[1].digest);
+  await f.start();
+  assert.equal((await a.mcp("assemble", input)).version, 1);
+  const changes = { ...identity, version: 1, product_name: "人工标题", attributes_json: [{name:"备注", value:"已核对"}],
+    sku: [{ sku_id: "S1", sku_price: "2.50", sku_stock: 0 }] };
+  await a.api("canvas/products/save", changes);
+  const stale = await a.images("/assemble", input, 409);
+  assert.equal(stale.code, "PRODUCT_VERSION_CONFLICT");
+  const updated = await a.images("/assemble", { ...input, version: 2 });
+  assert.equal(updated.version, 3);
+  const { product: saved } = await a.api("products/1688/assembly-case");
+  assert.equal(saved.product_name, "人工标题");
+  assert.equal(saved.sku[0].sku_price, "2.50");
+  assert.equal(saved.sku[0].sku_stock, 0);
+  assert.deepEqual(saved.attributes_json, changes.attributes_json);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.drafts.length, 0);
+});
+
 test("F-00221 without a board: cover/SKU composition, guarded selection and tenant isolation", async t => {
   const { actor, calls, db } = await setup(t);
   const a = await actor("image_owner");

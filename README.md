@@ -12,6 +12,8 @@
 
 ## 本机使用
 
+已有场景成图时，可用 [CLI 离线套版与商品组装](docs/cli-assembly.md) 生成主图、SKU 图、详情图和商品预览。运行 `node tools/starspace.cjs --help` 查看用法。
+
 - 直接打开 [StarSpace.html](design/StarSpace.html) 评审总览、三图审核及移动端。所有数据为演示，页面不会发品。
 - 使用 Node 24，版本范围见 [服务端依赖](server/package.json)。全新检出后运行 `npm ci --prefix server`，再按 [开发入口](AGENTS.md) 测试。
 - 本机开发可在独立 PowerShell 会话使用以下命令。仅在回环地址启动，使用新项目自己的数据目录。正式环境需配置独立密钥和存储。

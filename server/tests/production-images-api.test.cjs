@@ -34,7 +34,7 @@ async function serve(t) {
   });
   const calls = [];
   const service = {};
-  for (const method of ["list", "get", "compose", "generate", "resumeDownload", "adopt"]) {
+  for (const method of ["list", "get", "compose", "assemble", "generate", "resumeDownload", "adopt"]) {
     service[method] = (input, requestId) => {
       calls.push(method);
       return { method, input, requestId, tenant: requireTenantId() };
@@ -71,9 +71,16 @@ async function serve(t) {
   return { http, mcp, rpc, calls };
 }
 
-test("HTTP and MCP run the same six image operations with tenant, version and request context", async t => {
+const selection = { asset_id: "a".repeat(64), frame: 1 };
+const assembly = { ...product, version: 0, template_id: "jewelry-v1", series: "星结花语",
+  title: "耳饰", cargo_number: "X-1", description: "", keywords: "", styles: [
+    { sku_id: "S-1", name: "花钥", size: "5cm", price: "1.00", main: selection, sku: selection, detail: selection }
+  ] };
+
+test("HTTP and MCP run the same image operations with tenant, version and request context", async t => {
   const { http, mcp } = await serve(t);
   for (const [op, path, input, status = 200] of [
+    ["assemble", "/assemble", assembly],
     ["list", "?" + new URLSearchParams(product), product],
     ["get", "/" + job_id, { job_id }],
     ["compose", "/compose", compose],
@@ -96,6 +103,8 @@ test("image discovery and both execution paths check permissions, budget fields 
     const visible = list.map(tool => tool.name).filter(name => name.startsWith("production_images_")).sort();
     assert.deepEqual(visible, key === "read" ? ["production_images_get", "production_images_list"] : []);
     assert.equal((await http("/generate", generate, key)).status, 403);
+    assert.equal((await http("/assemble", assembly, key)).status, 403);
+    assert.equal((await mcp("assemble", assembly, key)).status, 403);
     assert.equal((await mcp("generate", generate, key)).status, 403);
     assert.equal((await http("/adopt", { candidate_id, version: 1, request_key: "adopt" }, key)).status, 403);
   }

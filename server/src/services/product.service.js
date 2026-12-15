@@ -678,7 +678,7 @@ class ProductService {
   }
 
   /** Create or update one complete workbench product directly from Free Canvas configuration. */
-  async upsertCanvasProduct(input, requestId) {
+  async upsertCanvasProduct(input, requestId, { assemblyReceipt } = {}) {
     require("../storage/image-metadata").assertImageMetadataOnly(input);
     const rawPlatform = String(input?.platform || "temu").trim().toLowerCase();
     const platform = ["temu", "tiktok", "shein", "1688"].includes(rawPlatform) ? rawPlatform : "temu";
@@ -812,6 +812,7 @@ class ProductService {
       } else {
         target = Object.assign({}, prepared, { version: 1 });
       }
+      if (assemblyReceipt) target._scene_assembly = assemblyReceipt;
       const productVm = service.viewModels.normalizeRecord(target);
       if (service.riskWords && String(productVm.platform || "").toLowerCase() !== "1688") {
         productVm.compliance = service.riskWords.evaluateProductCompliance(productVm);

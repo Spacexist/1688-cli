@@ -1,6 +1,7 @@
 const express = require("express");
 const z = require("zod");
 const { validate } = require("../../middleware/validate");
+const { assemblySchema } = require("../../services/scene-assembly");
 
 const text = (length = 120) => z.string().trim().min(1).max(length);
 const product = { platform: z.enum(["1688", "temu", "tiktok", "shein"]), platform_id: text(160) };
@@ -58,6 +59,12 @@ const operations = [
     name: "compose", method: "compose", path: "/compose", risk: "write", scopes: run, inputSchema: compose,
     title: "主图和 SKU 套版",
     description: "从 canvas_list_templates 按店铺、材质选模板，使用原图或候选图合成新候选，0 积分。不会修改商品。相同请求重用 request_key。"
+  },
+  {
+    name: "assemble", method: "assemble", path: "/assemble", risk: "write",
+    scopes: ["products:write", "canvas:read", ...run], inputSchema: assemblySchema,
+    title: "用已选场景图套版并组装商品",
+    description: "按 SKU 编码和素材摘要生成主图、规格图及详情图，保存一款商品。首次传版本 0，同一方案重复调用复用已保存版本。不生图、不扣费、不发品。"
   },
   {
     name: "generate", method: "generate", path: "/generate", risk: "paid", scopes: run, inputSchema: generate,

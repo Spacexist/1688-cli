@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 58 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 59 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -12,6 +12,7 @@
 | `production_images_list` | 查看商品制图任务和单张估价 | `canvas:read` | read |
 | `production_images_get` | 查询制图进度和候选图 | `canvas:read` | read |
 | `production_images_compose` | 主图和 SKU 套版 | `canvas:run` | write |
+| `production_images_assemble` | 用已选场景图套版并组装商品 | `products:write` | write |
 | `production_images_generate` | 按预算生图或单张重做 | `canvas:run` | paid |
 | `production_images_resume_download` | 重新下载已生成的候选图 | `canvas:run` | write |
 | `production_images_adopt` | 采用候选图并更新商品图位 | `products:write` | write |

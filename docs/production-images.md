@@ -11,6 +11,7 @@ HTTP 路径统一加 `/api/v1/production/images`。两种入口共用服务和�
 | `production_images_list` | `GET /?platform=1688&platform_id=…` | `canvas:read` | 查最近任务、存储方式和单张积分估价 |
 | `production_images_get` | `GET /:job_id` | `canvas:read` | 查候选图、费用和采用版本 |
 | `production_images_compose` | `POST /compose` | `canvas:run` | 主图或 SKU 套版，0 积分 |
+| `production_images_assemble` | `POST /assemble` | `products:write`、`canvas:read`、`canvas:run` | 复用已选场景图，按 SKU 套三种版式并保存整款商品，0 积分。见[离线组装说明](cli-assembly.md) |
 | `production_images_generate` | `POST /generate` | `canvas:run` | 对一个图位生成 1 至 10 张候选，按张计费 |
 | `production_images_resume_download` | `POST /resume-download` | `canvas:run` | 只重取已生成的单张图片，沿用原结算记录 |
 | `production_images_adopt` | `POST /adopt` | `canvas:read`、`products:write` | 按商品版本采用指定候选，更新一个图位 |
