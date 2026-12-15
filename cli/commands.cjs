@@ -2,7 +2,19 @@
 const {parseArgs} = require("node:util");
 const path = require("node:path");
 
-const usage = `星绘空间 · 制图与组装    node tools/starspace.cjs <命令> [--json]
+const usage = `星绘空间 · 制图与精编 CLI    node tools/starspace.cjs <命令> [--json]
+
+精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
+  login --url <服务地址> --token <令牌> | --username <账号> --password <密码>
+  init        [--id <编号>] [--folder <原图目录>] [--file <资料.json>] [--title <标题>] [--cargo <货号>] [--wait]
+  gen images  --id <编号> [--folder <图目录> | --files <图1,图2> | --replace <索引:图>] [--original <原图>] [--scene <场景>] [--wait]
+  gen sku     --id <编号> --file <skus.json|csv> [--wait]
+  gen listing --id <编号> [--file <listing.json>] [--title <标题>] [--attrs <材质:F136;工艺:抛光>] [--auto] [--wait]
+  gen detail  --id <编号> [--folder <详情目录> | --files <图1,图2>] [--wait]
+  compose     --id <编号> [--series <系列>] [--frame 0.9] [--ring] [--ring-text <17+7cm>] [--wait]
+  review wait --id <编号> [--step <步骤>] [--timeout <秒>]   等待网页点「确认提交」或「退回重做」
+  feedback    [--rev <修订单号> | --id <编号> | --pending]   断线兜底拉取待处理退回项
+  upload      --id <编号> [--force]                          终检定稿并锁定服务器版本
 
 离线套版    使用已生成的场景图，0 积分，无需启动工作台
   workflow plan   --recipe <制图方案.json> --source <已生成目录>
@@ -29,18 +41,47 @@ const aliases = {
   status:"task status", resume:"image resume", assemble:"workflow finish", export:"product export"
 };
 const offline = ["recipe","source","workspace","preset","version","dry-run"];
+const studioConn = ["url","token","platform"];
+const studioCommon = [...studioConn,"id","revision","summary","wait","timeout"];
+const studioCommands = new Set([
+  "login","init","gen images","gen sku","gen listing","gen detail","compose","review wait","feedback","upload"
+]);
 const flags = {
+  login:[...studioConn,"username","password"],
+  init:[...studioCommon,"folder","file","title","cargo","category","attrs"],
+  "gen images":[...studioCommon,"folder","files","file","original","scene","replace"],
+  "gen sku":[...studioCommon,"file"],
+  "gen listing":[...studioCommon,"file","title","category","cargo","attrs","auto","language","brief"],
+  "gen detail":[...studioCommon,"folder","files","file"],
+  compose:[...studioCommon,"template","series","frame","ring","ring-text"],
+  "review wait":[...studioConn,"id","step","since","timeout"],
+  feedback:[...studioConn,"id","rev","pending"],
+  upload:[...studioConn,"id","force","summary"],
   "workflow plan":[...offline,"current"], "workflow finish":[...offline,"current","out"],
   "workflow run":["max-credits"], "workflow start":["tuba-proxy"], "workflow stop":[],
   "task status":[], "image resume":[], "product export":["out"]
 };
-const options = Object.fromEntries(["recipe","source","workspace","preset","version","out","max-credits"]
-  .map(k=>[k,{type:"string"}]));
-for(const name of ["dry-run","current","json","tuba-proxy"]) options[name]={type:"boolean"};
+const stringOptions = [
+  "recipe","source","workspace","preset","version","out","max-credits",
+  "url","token","platform","username","password","id","folder","file","files",
+  "title","cargo","category","attrs","original","scene","replace","revision",
+  "summary","language","brief","template","series","frame","ring-text","step","since","timeout","rev"
+];
+const options = Object.fromEntries(stringOptions.map(k=>[k,{type:"string"}]));
+for(const name of ["dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
 options.help={type:"boolean",short:"h"};
 const isLegacy = args => Object.hasOwn(aliases,args[0]);
 function invalid(message) {
   throw Object.assign(new Error(message),{code:"CLI_ARGUMENTS"});
+}
+
+function resolveKind(positionals, legacy) {
+  if (legacy) return { kind: aliases[positionals[0]], consumed: 1 };
+  const two = positionals.slice(0, 2).join(" ");
+  if (Object.hasOwn(flags, two)) return { kind: two, consumed: 2 };
+  const one = positionals[0] || "";
+  if (Object.hasOwn(flags, one)) return { kind: one, consumed: 1 };
+  return { kind: two || one, consumed: 0 };
 }
 
 function parse(args) {
@@ -48,14 +89,14 @@ function parse(args) {
   const {positionals,values,tokens} = parseArgs({args,options,allowPositionals:true,tokens:true});
   if (values.help || (!positionals.length && Object.keys(values).every(k=>k==="json"))) return {kind:"help"};
   const legacy = isLegacy(args);
-  const kind = legacy ? aliases[args[0]] : positionals.slice(0,2).join(" ");
+  const { kind, consumed } = resolveKind(positionals, legacy);
   if(!Object.hasOwn(flags,kind)) invalid("未知命令，请运行 starspace --help。");
   const names = tokens.filter(t=>t.kind==="option").map(t=>t.name);
   if (names.length!==new Set(names).size) invalid("请勿重复传入同一参数。");
   for(const key of names) {
     if (key!=="json" && !flags[kind].includes(key)) invalid(kind+" 不支持 --"+key);
   }
-  const rest=positionals.slice(legacy ? 1 : 2);
+  const rest=positionals.slice(consumed);
   if(kind==="workflow start") values.folder=rest.shift();
   if(legacy && kind==="product export" && !values.out) values.out=rest.shift();
   if(rest.length) invalid(kind+" 收到多余参数。");
@@ -79,13 +120,16 @@ function parse(args) {
       return {kind:values["dry-run"] ? "workflow plan" : kind,values,offline:true};
     }
   }
-  return {kind,values};
+  return {kind,values,studio:studioCommands.has(kind)};
 }
 
 async function execute(args) {
-  const {kind,values,offline}=parse(args);
+  const {kind,values,offline,studio}=parse(args);
   if(kind==="help")return {kind,data:{help:usage}};
   // An offline command must never load a provider credential or touch the active workbench.
+  if(studio){
+    return {kind:"studio", subkind:kind, data:await require("./studio.cjs").executeStudio(kind, values)};
+  }
   if(offline){
     const workflow=require("./workflow.cjs");
     const data=kind==="workflow plan" ? await workflow.plan(values) : await workflow.finish(values);
@@ -97,6 +141,23 @@ async function execute(args) {
 function print(kind,data) {
   switch(kind){
     case "help": return console.log(data.help);
+    case "studio":
+      if (data.decision) {
+        console.log(`审核结论：${data.decision}${data.revision?.id ? " (" + data.revision.id + ")" : ""}`);
+        if (data.revision?.items?.length) console.table(data.revision.items.map(i => ({ 目标: i.label || i.target, 标签: (i.tags || []).join(","), 意见: i.note || "" })));
+        if (data.next_step) console.log("下一步：", data.next_step);
+      } else if (data.revisions) {
+        console.table(data.revisions.map(r => ({ 单号: r.id, 商品: r.platform_id, 步骤: r.step, 状态: r.status, 项数: (r.items || []).length })));
+      } else if (data.revision) {
+        console.log("修订单：", data.revision.id, data.revision.platform_id, data.revision.status);
+        if (data.revision.items?.length) console.table(data.revision.items);
+      } else if (data.saved_to) {
+        console.log(`已登录 ${data.username || ""} (${data.url})，凭据保存于 ${data.saved_to}`);
+      } else {
+        console.log(`已完成 ${data.step || "init"} · ${data.platform_id || ""} (v${data.version || 1})`);
+        if (data.studio_url) console.log("可视化链接：", data.studio_url);
+      }
+      return;
     case "offline":
       console.log(data.sources+" 张已生成图片，"+data.sku_ids.length+" 个 SKU，"+data.outputs+" 张套版成品，本次 0 积分。");
       if(data.out)console.log((data.reused?"复用":"保存")+"商品版本 "+data.version+"，回读通过。\n"+data.out);

@@ -39,6 +39,8 @@ const { readDefaultPromptConfig } = require("./services/prompt-template-config")
 const { CanvasBoardRepository } = require("./repositories/canvas-board.repository");
 const { CanvasBoardService } = require("./services/canvas-board.service");
 const { ImageProductionService } = require("./services/image-production.service");
+const { StudioService } = require("./services/studio.service");
+const { createStudioRouter } = require("./routes/studio.routes");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
 const { Ali1688McpClient } = require("./services/ali1688-mcp.client");
@@ -289,6 +291,9 @@ function createApp(appOptions) {
   const imageProduction = new ImageProductionService({
     db, products, images, templates: canvasBoardService, toolbox, billing: authService.billing
   });
+  const studioService = new StudioService({
+    db, products, images, imageProduction, toolbox, events
+  });
 
   const dev3dService = new Dev3dService({
     repository: new Dev3dRepository({ db })
@@ -318,6 +323,7 @@ function createApp(appOptions) {
   app.locals.products = products;
   app.locals.canvasBoard = canvasBoardService;
   app.locals.imageProduction = imageProduction;
+  app.locals.studio = studioService;
   app.locals.dev3d = dev3dService;
   app.locals.ali1688 = ali1688Service;
   app.locals.ali1688ProcessManager = ali1688ProcessManager;
@@ -341,7 +347,8 @@ function createApp(appOptions) {
   const LARGE_JSON_ROUTE_PATTERNS = [
     /^\/api\/v1\/(?:imports\/json|restore(?:\/batch)?|products\/[^/]+\/[^/]+)\/?$/,
     /^\/api\/v1\/(?:canvas\/boards(?:\/[^/]+(?:\/runs)?)?|canvas\/templates|canvas\/products\/save)\/?$/,
-    /^\/api\/v1\/(?:toolbox\/(?:batches|brief|listing|compliance\/rewrite)|images\/(?:edits|direct-tasks)|cache\/images)\/?$/
+    /^\/api\/v1\/(?:toolbox\/(?:batches|brief|listing|compliance\/rewrite)|images\/(?:edits|direct-tasks)|cache\/images)\/?$/,
+    /^\/api\/v1\/studio\/products(?:\/[^/]+\/[^/]+(?:\/(?:stages\/[^/]+|decision|compose))?)?\/?$/
   ];
   app.use(function parseAuthAwareJsonBody(request, response, next) {
     const pathname = String(request.path || "");
@@ -418,6 +425,9 @@ function createApp(appOptions) {
   // Mount all modular domains (HTTP routers + declarative capability/resource registry)
   moduleLoader.mountAll(app, { authService, authMiddleware, capabilityRegistry, mcpClientHub });
 
+  // Mount Studio 6-step pipeline & revision APIs (pure-HTTP CLI + Dark Studio UI)
+  app.use("/api/v1/studio", createStudioRouter({ studio: studioService, authMiddleware }));
+
   // Mount unified outbound StarSpace MCP Server (POST /mcp & GET /api/v1/mcp/manifest)
   app.use(createMcpRouter({
     capabilityRegistry,
@@ -457,7 +467,12 @@ function createApp(appOptions) {
     response.setHeader("Cache-Control", "no-cache");
     response.sendFile("overview.html", { root: webRoot }, (err) => { if (err) next(err); });
   };
+  const serveStudioWorkbench = function serveStudioWorkbench(request, response, next) {
+    response.setHeader("Cache-Control", "no-cache");
+    response.sendFile("studio.html", { root: webRoot }, (err) => { if (err) next(err); });
+  };
   app.get(["/canvas", "/canvas.html", /^\/overview\/$/i], (_req, res) => res.redirect(302, "/overview"));
+  app.get(["/studio", "/studio/"], serveStudioWorkbench);
   app.get(["/", "/overview"], serveSaasOverview);
   app.use(blockInternalStaticMeta, express.static(webRoot, { index: false, setHeaders: noCacheStaticHeaders }));
 

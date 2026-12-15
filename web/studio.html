@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星绘空间 · 精编工作台</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/shared/http-client.js"></script>
+  <script src="/src/auth-bootstrap.js"></script>
+</head>
+<body>
+  <div id="stBoot" class="studio-boot">
+    <div class="boot-card">
+      <div class="boot-spinner"></div>
+      <div id="stBootText">正在加载星绘空间精编工作台…</div>
+    </div>
+  </div>
+
+  <div id="stApp" class="app-shell" hidden>
+    <!-- Clean 56px Glass Topbar (Obsidian Atelier) -->
+    <header class="topbar">
+      <div class="tb-left">
+        <button id="btnToggleRail" class="icon-btn" type="button" title="收起/展开商品队列">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <div class="brand">
+          <div class="brand-mark">
+            <svg class="brand-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="starspaceBrandGrad" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ff8c4e"/>
+                  <stop offset="48%" stop-color="#e05b7d"/>
+                  <stop offset="100%" stop-color="#7b62f6"/>
+                </linearGradient>
+              </defs>
+              <rect width="64" height="64" rx="16" fill="url(#starspaceBrandGrad)"/>
+              <path d="M44.5 23.2a19.5 8.5 -26 1 1 -8.5 -5.8" stroke="rgba(255,248,244,0.92)" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+              <path d="M29.8 14.5C31.2 25.2 35.8 29.8 46.5 31.2C35.8 32.6 31.2 37.2 29.8 47.9C28.4 37.2 23.8 32.6 13.1 31.2C23.8 29.8 28.4 25.2 29.8 14.5Z" fill="#fffdfb"/>
+              <path d="M46.8 12.2C47.4 16.4 49.1 18.1 53.3 18.7C49.1 19.3 47.4 21 46.8 25.2C46.2 21 44.5 19.3 40.3 18.7C44.5 18.1 46.2 16.4 46.8 12.2Z" fill="#fff0b8"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">星绘空间</div>
+            <span class="brand-sub">商品精编工作台</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <div id="stAgentBadge" class="agent-pill is-offline" title="当 Agent 运行 starspace review wait 时实时亮绿并同步接收退回意见">
+          <span class="live-dot off" id="stAgentDot"></span>
+          <span id="stAgentText">Agent 离线</span>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <button id="btnRefresh" class="icon-btn" type="button" title="从服务器刷新同步">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+        <button id="btnUser" class="user-chip" type="button" title="账号与会话管理">
+          <span class="user-avatar" id="stUserChar">S</span>
+          <span id="stUsername" class="user-name">账号</span>
+          <span class="plan-tag" id="stPlanTag">Studio</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Wide Obsidian Atelier Workspace -->
+    <main id="workspaceGrid" class="workspace">
+      <!-- LEFT RAIL: Product Queue -->
+      <aside id="stQueuePane" class="panel left-rail">
+        <div class="rail-head">
+          <div class="rail-title-row">
+            <div class="rail-title">商品队列 <span id="stQueueTotal" class="badge neutral">0</span></div>
+            <div class="rail-actions">
+              <button id="btnClearAll" class="mini-btn danger" type="button" title="清空当前队列中的商品">清空</button>
+              <button id="btnQueueNew" class="mini-btn accent" type="button">+ 新建</button>
+            </div>
+          </div>
+          <div class="search-box">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="stSearchInput" type="search" placeholder="搜索标题 / 货号 / 类目…" autocomplete="off">
+          </div>
+          <div id="stFilterTabs" class="filter-chips"></div>
+        </div>
+        <div id="stProductList" class="rail-list"></div>
+      </aside>
+
+      <!-- MAIN WIDE STAGE: Workbench + Expandable Rework Tray + Pinned Bottom Review Bar -->
+      <section class="panel center-workbench">
+        <div id="centerScroll" class="center-scroll">
+          <div id="stEmptyState" class="empty-stage" hidden>
+            <div class="empty-stage-card">
+              <div class="empty-stage-title">暂无待精编商品</div>
+              <p>点击左侧「+ 新建」，或在终端运行 <code>starspace init</code> / <code>starspace gen images</code> 推送商品到此工作台。</p>
+              <button id="btnEmptyCreate" class="pill-btn primary" type="button">+ 新建第一个商品</button>
+            </div>
+          </div>
+
+          <div id="stWorkspace" class="workbench-stack" hidden>
+            <!-- 1. Clean Top Header (Title + Category only; Basic Facts moved below) -->
+            <div id="sec-listing-head" class="prod-header-bar"></div>
+
+            <!-- 2. Main Image Stage + Compare Slider + Floating Glass v-dock + Filmstrip -->
+            <div id="sec-images" class="studio-stage-card"></div>
+
+            <!-- 3. SKU Spec Chips & Full-Width Price/Stock/Dims/Weight Table -->
+            <div id="sec-sku" class="section-card"></div>
+
+            <!-- 4. Vertical 3:4 Detail Images Grid (Click to Lightbox, Drag Reorder, Flag/Delete) -->
+            <div id="sec-detail" class="section-card"></div>
+
+            <!-- 5. Attributes KV & Bottom 3x2 Basic Facts Card -->
+            <div id="sec-listing" class="section-card"></div>
+          </div>
+        </div>
+
+        <!-- Expandable Rework Tray (auto-opens when items flagged or toggled) -->
+        <div id="stReworkTray" class="rework-tray" hidden></div>
+
+        <!-- Pinned Bottom Glass Review & Submit Action Bar -->
+        <footer id="stSideFooter" class="review-bar"></footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- Anchored Image Picker Popover (finnal pattern for SKU thumb & Pick SKU to Gallery) -->
+  <div id="pickerPopover" class="popover"></div>
+
+  <!-- Full-Screen Lightbox Preview with Zoom & Prev/Next -->
+  <div id="lightboxModal" class="modal-backdrop lightbox-backdrop" role="dialog" aria-modal="true" aria-label="大图预览">
+    <div class="lightbox-shell">
+      <div class="lightbox-topbar">
+        <div class="lightbox-meta">
+          <span id="lightboxTitle" class="lightbox-title">图片预览</span>
+          <span id="lightboxZoomBadge" class="badge neutral">100%</span>
+        </div>
+        <div class="lightbox-tools">
+          <button type="button" class="mini-btn" data-lb-act="zoom-out" title="缩小 (-)">−</button>
+          <button type="button" class="mini-btn" data-lb-act="zoom-reset" title="重置比例 (0)">适应</button>
+          <button type="button" class="mini-btn" data-lb-act="zoom-in" title="放大 (+)">+</button>
+          <span class="v-dock-sep"></span>
+          <button type="button" class="mini-btn accent" id="lightboxFlagBtn" data-lb-act="flag" hidden>⚑ 标错</button>
+          <button type="button" class="mini-btn danger" id="lightboxDelBtn" data-lb-act="delete" hidden>删除</button>
+          <button type="button" class="icon-btn" data-lb-act="close" title="关闭 (ESC)">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="lightboxStage" class="lightbox-stage">
+        <button id="lightboxPrev" class="stage-nav-btn prev" type="button" data-lb-act="prev" title="上一张 (←)">‹</button>
+        <img id="lightboxImg" src="" alt="大图预览" draggable="false">
+        <button id="lightboxNext" class="stage-nav-btn next" type="button" data-lb-act="next" title="下一张 (→)">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reusable Glass Modal (Flag Rework / Paste KV / New Product — NO Credit Cap) -->
+  <div id="stModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <section class="modal-box narrow">
+      <header class="modal-head">
+        <div>
+          <h3 id="stModalTitle">操作</h3>
+          <small id="stModalSub"></small>
+        </div>
+        <button id="btnModalClose" class="icon-btn" type="button" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div id="stModalBody" class="modal-body"></div>
+      <footer id="stModalFoot" class="modal-foot"></footer>
+    </section>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Hidden Multi-File Upload Input -->
+  <input id="stFileUpload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+
+  <script type="module" src="/src/studio/main.js"></script>
+</body>
+</html>

@@ -690,6 +690,37 @@ CREATE TABLE IF NOT EXISTS ali1688_competitor_offers (
   PRIMARY KEY(tenant_id, company_id, offer_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ali1688_competitor_time ON ali1688_competitor_offers(tenant_id,company_id,published_at);
+
+CREATE TABLE IF NOT EXISTS studio_pipelines (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  platform_id TEXT NOT NULL,
+  stages_json TEXT NOT NULL DEFAULT '{}',
+  media_lineage_json TEXT NOT NULL DEFAULT '{}',
+  compose_options_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, platform, platform_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_pipelines_tenant ON studio_pipelines(tenant_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS studio_revisions (
+  id TEXT PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  platform_id TEXT NOT NULL,
+  step TEXT NOT NULL,
+  base_version INTEGER NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('approved', 'changes_requested')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'superseded')),
+  summary TEXT NOT NULL DEFAULT '',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  actor_user_id INTEGER NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT NULL,
+  resolution_note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_studio_revisions_product ON studio_revisions(tenant_id, platform, platform_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_studio_revisions_status ON studio_revisions(tenant_id, status, created_at DESC);
 `;
 
 const DEFAULT_PLANS = [
