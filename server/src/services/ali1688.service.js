@@ -112,7 +112,11 @@ class Ali1688Service {
 
   _publish(event, requestId, explicitTenantId) {
     if (!this.events || typeof this.events.publish !== "function") return;
-    this.events.publish(event, requestId, explicitTenantId);
+    try {
+      this.events.publish(event, requestId, explicitTenantId);
+    } catch {
+      // Delivery state is persisted independently of UI notifications.
+    }
   }
 
   listShops(explicitTenantId) {
@@ -573,6 +577,7 @@ class Ali1688Service {
   async _executeSinglePublishTask(taskId, shop, tenantId, requestId) {
     this.runningJobs.add(taskId);
     let sent = false;
+    let returned = false;
     let held = [];
     try {
       const current = this.repository.findPublishTask(taskId, tenantId);
@@ -605,6 +610,7 @@ class Ali1688Service {
         cargo_number: current.cargo_number,
         product: current.payload || {}
       }, assets);
+      returned = true;
 
       if (res?.task_id !== taskId) {
         throw Object.assign(new Error("回执不属于当前任务"), { code: "PUBLISH_UNCONFIRMED" });
@@ -635,7 +641,7 @@ class Ali1688Service {
       const code = String((err && err.code) || "ALI1688_PUBLISH_FAILED");
       const message = String((err && err.message) || "1688 发品失败");
       const isHumanPause = code === "VERIFICATION_REQUIRED" || code === "LOGIN_REQUIRED";
-      const uncertain = sent && (err.uncertain || ["ALI1688_MCP_UNREACHABLE", "PUBLISH_UNCONFIRMED"].includes(code));
+      const uncertain = sent && (returned || err.uncertain || ["ALI1688_MCP_UNREACHABLE", "PUBLISH_UNCONFIRMED"].includes(code));
       const nextStatus = isHumanPause ? "paused_human" : uncertain ? "unconfirmed" : "failed";
       if (isHumanPause) {
         this.repository.updateShopStatus(shop.id, {

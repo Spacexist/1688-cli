@@ -1,5 +1,5 @@
 import { safeUrl } from "./api.js";
-import { esc, fmtNum, fmtTime, store } from "./store.js";
+import { esc, fmtNum, store } from "./store.js";
 import { renderMultiShopTrafficSvg } from "./views-shops.js";
 
 import { sellerReminders } from "./views-seller.js";
@@ -7,12 +7,6 @@ import { sellerReminders } from "./views-seller.js";
 const SVG_ARROW_UR = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>`;
 const SVG_PLUS = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
 const SVG_PRODUCT_FALLBACK = `<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="6"/><path d="M9 5h6l-1.5 2.5h-3L9 5Z"/></svg>`;
-
-const BOARD_ACCENTS = [
-  { color: "#e58352", bg: "rgba(229, 131, 82, 0.28)", bd: "rgba(229, 131, 82, 0.48)" },
-  { color: "#8b7cf6", bg: "rgba(139, 124, 246, 0.26)", bd: "rgba(139, 124, 246, 0.46)" },
-  { color: "#34d399", bg: "rgba(52, 211, 153, 0.24)", bd: "rgba(52, 211, 153, 0.42)" }
-];
 
 function deltaSpan(v) {
   if (v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) === 0) return "";
@@ -42,7 +36,6 @@ export function renderDashboardView() {
   const anomalies = Array.isArray(ov.anomalies) ? ov.anomalies.slice(0, 3) : [];
   const lowCtrItems = (ov.items || []).filter(it => it.reveal_cnt >= 20 && it.ctr > 0 && it.ctr < 5).sort((a, b) => b.reveal_cnt - a.reveal_cnt).slice(0, 3);
 
-  const recentBoards = (store.boards || []).slice(0, 6);
   const recentProducts = (store.products || []).slice(0, 8);
   const activeTemplates = (store.scrapeTemplates || []).slice(0, 6);
   const recentCompanies = (store.companies || []).slice(0, 6);
@@ -67,7 +60,6 @@ export function renderDashboardView() {
   const uvCls = uvVal > 0 ? "" : "is-zero";
   const ctrCls = ctrVal <= 0 ? "is-zero" : (ctrVal < 3 ? "is-warn" : "is-ok");
 
-  const showTemplates = hasSourcingItems && store.dashWorkTab === "templates";
 
   return `
     ${lt ? `
@@ -120,7 +112,7 @@ export function renderDashboardView() {
         <span class="ov-metric-meta">转化 ${payRateVal.toFixed(2)}%</span>
       </div>
 
-      <div class="ov-metric-cell is-click" data-go-nav="${hasShops ? "publish" : "products"}">
+      <div class="ov-metric-cell is-click" data-go-nav="products">
         <div class="ov-metric-main">
           <span class="ov-metric-label">在库商品</span>
           <div class="ov-metric-val-row">
@@ -133,62 +125,41 @@ export function renderDashboardView() {
 
     ${sellerReminders()}
 
-    <!-- Row 2: Creation-First Visual Recent Boards Grid -->
     <section class="ov-section">
       <div class="ov-section-head">
-        <div class="ov-section-title-group">
-          ${hasSourcingItems ? `
-            <div class="ov-seg">
-              <button type="button" class="${!showTemplates ? "active" : ""}" data-dash-work-tab="boards">最近画布 (${recentBoards.length})</button>
-              <button type="button" class="${showTemplates ? "active" : ""}" data-dash-work-tab="templates">竞对采品 (${activeTemplates.length + recentCompanies.length})</button>
-            </div>
-          ` : `
-            <h2 class="ov-section-title">最近画布</h2>
-            <span class="ov-section-count">${recentBoards.length}</span>
-          `}
-        </div>
-        <div class="ov-row">
-          ${showTemplates
-            ? `<button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-go-nav="sourcing">管理模板</button>`
-            : `<button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-create-board>${SVG_PLUS}<span>新画布</span></button>`}
-        </div>
+        <h2 class="ov-section-title">近期任务</h2>
       </div>
+      <div class="ov-tpl-grid">
+        ${[
+          ["竞对采品", "sourcing", store.scrapeJobs, "succeeded", "已采集"],
+          ["商品发品", "publish", pubTasks, "draft", "已存草稿"]
+        ].map(([title, nav, tasks, finished, label]) => {
+          const count = (...states) => tasks.filter(t => states.includes(t.status)).length;
+          const blocked = count("failed", "paused_human", "unconfirmed", "partial");
+          return `
+            <div class="ov-card">
+              <div class="ov-row between">
+                <h3 class="ov-card-title">${title}</h3>
+                <button type="button" class="ov-btn-soft" data-go-nav="${nav}">查看 ${SVG_ARROW_UR}</button>
+              </div>
+              <div class="ov-row wrap">
+                <span>进行中 ${count("queued", "running")}</span>
+                <span>${label} ${count(finished)}</span>
+                ${nav === "publish" ? `<span>待核实 ${count("submitted")}</span><span>已核实 ${tasks.filter(t => t.status === "live" && t.stage === "seller_verified").length}</span>` : ""}
+                <span class="ov-badge${blocked ? " warn" : ""}">待处理 ${blocked}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </section>
 
-      ${!showTemplates ? (
-        recentBoards.length ? `
-          <div class="ov-board-grid">
-            ${recentBoards.map((bd, idx) => {
-              const acc = BOARD_ACCENTS[idx % BOARD_ACCENTS.length];
-              return `
-                <a class="ov-board-card" href="/canvas?board=${encodeURIComponent(bd.id)}">
-                  <div class="ov-board-preview">
-                    <div class="ov-board-node-img" style="--node-bg:${acc.bg};--node-bd:${acc.bd};"></div>
-                    <svg class="ov-board-wire" viewBox="0 0 24 14" fill="none" aria-hidden="true">
-                      <path d="M1 7 C10 7, 14 7, 23 7" stroke="${acc.color}" stroke-width="1.5" stroke-dasharray="3 2"/>
-                    </svg>
-                    <div class="ov-board-node-card">
-                      <span class="ov-board-skel"></span>
-                      <span class="ov-board-skel is-short"></span>
-                    </div>
-                  </div>
-                  <div class="ov-board-foot">
-                    <div class="ov-board-meta">
-                      <span class="ov-board-name">${esc(bd.title || "创作画布")}</span>
-                      <span class="ov-board-sub">${Number(bd.node_count || 0)} 节点 · ${fmtTime(bd.updated_at)}</span>
-                    </div>
-                    <span class="ov-circle-ico" aria-hidden="true">${SVG_ARROW_UR}</span>
-                  </div>
-                </a>
-              `;
-            }).join("")}
-          </div>
-        ` : `
-          <div class="ov-shelf" style="flex-direction:row;align-items:center;justify-content:space-between;">
-            <span style="color:var(--text-3);font-size:12.5px;">暂无画布</span>
-            <button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-create-board>${SVG_PLUS}<span>新画布</span></button>
-          </div>
-        `
-      ) : `
+    ${hasSourcingItems ? `
+      <section class="ov-section">
+        <div class="ov-section-head">
+          <h2 class="ov-section-title">竞对与采集模板</h2>
+          <button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-go-nav="sourcing">管理模板</button>
+        </div>
         <div class="ov-board-grid">
           ${activeTemplates.map(tpl => `
             <div class="ov-card" style="padding:13px 14px;gap:8px;">
@@ -212,8 +183,8 @@ export function renderDashboardView() {
             </div>
           `).join("")}
         </div>
-      `}
-    </section>
+      </section>
+    ` : ""}
 
     <!-- Row 3: Conditional 1688 Multi-Shop Band (Hidden when 0 shops & 0 alerts) -->
     ${hasShops ? `
@@ -354,7 +325,6 @@ export function renderDashboardView() {
                   </div>
                 </div>
                 <div class="ov-shelf-actions">
-                  <a class="ov-btn-secondary ov-btn-sm ov-btn-pill" href="/canvas?product=${encodeURIComponent(pKey)}">进画布</a>
                   <button class="ov-btn-soft" type="button" data-publish-product="${esc(pKey)}">发多店</button>
                   <button class="ov-btn-soft" type="button" data-open-prod="${esc(pKey)}">编辑</button>
                 </div>

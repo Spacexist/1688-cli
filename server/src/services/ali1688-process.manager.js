@@ -81,7 +81,7 @@ class Ali1688ProcessManager {
       const existing = this.children.get(key);
       if (!existing || existing.exitCode !== null || existing.killed) {
         const portNum = Number(parsed.port || shop.port || 18071);
-        const headlessFlag = process.env.ALI1688_HEADLESS === "true" ? "true" : "false";
+        const headlessFlag = process.env.ALI1688_HEADLESS ?? (process.platform === "linux" && !process.env.DISPLAY ? "true" : "false");
         const args = [
           `-port=127.0.0.1:${portNum}`,
           `-headless=${headlessFlag}`
@@ -92,11 +92,11 @@ class Ali1688ProcessManager {
           stdio: "ignore",
           windowsHide: true
         });
-        child.once("exit", () => {
-          if (this.children.get(key) === child) {
-            this.children.delete(key);
-          }
-        });
+        const forgetChild = () => {
+          if (this.children.get(key) === child) this.children.delete(key);
+        };
+        child.once("exit", forgetChild);
+        child.once("error", forgetChild);
         this.children.set(key, child);
       }
 

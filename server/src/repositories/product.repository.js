@@ -4,9 +4,16 @@ const summaryFunctions = new WeakSet();
 
 /** Project only list/count/risk fields inside SQLite; full JSON leaves SQLite only for the requested page. */
 function summaryMetadataSql() {
-  return `WITH raw AS (
+  return `WITH tenant_products AS (
+    SELECT id,tenant_id,platform,platform_id,version,sort_order,updated_at,payload_json
+    FROM products WHERE tenant_id=? AND platform IN ('temu','tiktok','shein','1688') AND json_valid(payload_json)
+  ), raw AS (
     SELECT p.id,p.tenant_id,p.platform,p.platform_id,p.version,p.sort_order,p.updated_at,p.payload_json AS doc
-    FROM products p WHERE p.tenant_id=? AND p.platform IN ('temu','tiktok','shein','1688') AND json_valid(p.payload_json)
+    FROM tenant_products p
+    WHERE (p.platform<>'1688' OR COALESCE(json_extract(p.payload_json,'$.source_channel'),'') IN ('free_canvas','ali1688_sourcing')
+        OR json_type(p.payload_json,'$.source_data.offerMeta')='object' OR json_extract(p.payload_json,'$.workspace_edited')=1
+        OR p.platform_id NOT IN (SELECT CAST(json_extract(payload_json,'$.bound_1688_platform_id') AS TEXT)
+          FROM tenant_products WHERE platform<>'1688' AND json_extract(payload_json,'$.bound_1688_platform_id') IS NOT NULL))
   ), normalized AS (
     SELECT raw.*,
       CASE WHEN json_type(doc,'$.listing_json')='object' THEN json_extract(doc,'$.listing_json') WHEN json_type(doc,'$.source_data.listing')='object' THEN json_extract(doc,'$.source_data.listing') ELSE '{}' END AS listing,
@@ -35,7 +42,7 @@ function summaryMetadataSql() {
 
 function summarySearch(query) {
   const q = String(query || "").trim().toLowerCase();
-  return q ? { sql: " WHERE instr(lower(product_name||' '||product_category||' '||platform_id),?)>0", args: [q] } : { sql: "", args: [] };
+  return q ? { sql: " WHERE instr(lower(product_name||' '||product_category||' '||platform_id||' '||COALESCE(json_extract(doc,'$.product_id'),'')),?)>0", args: [q] } : { sql: "", args: [] };
 }
 
 /** Persist individual product identities without rewriting unrelated product rows. */

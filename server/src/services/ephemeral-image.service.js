@@ -19,7 +19,7 @@ class EphemeralImageService extends ImageCacheService {
   }
   ensureDirectories() {} // Do not create persistent image stores.
   sweep() {
-    for (const [id, entry] of this.entries) if (entry.expiresAt <= this.clock()) this.remove(id);
+    for (const [id, entry] of this.entries) if (!entry.retainers.size && entry.expiresAt <= this.clock()) this.remove(id);
   }
   remove(id) {
     const entry = this.entries.get(id);

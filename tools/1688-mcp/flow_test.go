@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -58,13 +60,14 @@ func TestNodeToShop(t *testing.T) {
 	t.Setenv("ALI1688_PUBLISH_URL", "")
 	dir := t.TempDir()
 	l := launcher.New().Bin(bin).UserDataDir(filepath.Join(dir, "profile")).Headless(true).
-		Set("disable-background-networking").Set("host-resolver-rules", "MAP * ~NOTFOUND").Set("no-proxy-server")
+		Set("disable-background-networking").Set("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1").Set("no-proxy-server")
 	b := rod.New().ControlURL(l.MustLaunch()).MustConnect()
 	svc := NewAli1688Service()
 	svc.pool.factory = func() browser.Instance { return fixtureBrowser{b} }
 	svc.pool.cookiePathFn = func() string { return filepath.Join(dir, "fixture.json") }
 	defer svc.Close()
 	defer func() { _ = b.Close() }()
+	t.Run("reconnect_browser_images", func(t *testing.T) { testPublishAssets(t, b) })
 	s := httptest.NewServer(setupRoutes(NewAppServer(svc, "test-key")))
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
@@ -78,4 +81,52 @@ func TestNodeToShop(t *testing.T) {
 	}
 	require.NoError(t, err, "%s", logs)
 	require.Contains(t, string(logs), "Company scrape")
+}
+
+func testPublishAssets(t *testing.T, b *rod.Browser) {
+	mux := http.NewServeMux()
+	mux.Handle("/src/", http.FileServer(http.Dir(filepath.Join("..", "..", "web"))))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<!doctype html><body></body>")
+	})
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	page := b.MustPage(s.URL).Timeout(10 * time.Second)
+	defer page.MustClose()
+	page.MustWaitLoad()
+	value, err := page.Eval(`async () => {
+        const {idbAssetOp} = await import("/src/shared-app/local-assets.js");
+        const {preparePublishAssets} = await import("/src/ali1688/publish-assets.js");
+        const sha="a".repeat(64), ref="/api/v1/cache/image/1/ephemeral/result-"+sha+"?sig=test";
+        const blob=new Blob(["test"],{type:"image/png"});
+        await idbAssetOp("readwrite", store => store.put({key:"/api/v1:1:"+sha,blob,mime:blob.type}));
+        const calls=[];
+        window.FashionClipAuth={fetch:async (url,init)=>{
+          calls.push([url,init.headers["X-Image-Sha256"],init.headers["X-Image-Bytes"],await init.body.text()]);
+          return Response.json({ok:true,data:{image_url:ref.replace("result-","input-")}});
+        }};
+        const item={product_platform:"1688",product_platform_id:"1"};
+        const api={get:async()=>({product:{version:2,gallery_image_urls:[ref],detail_image_urls:[ref],sku:[{sku_image_url:ref}]}})};
+        await preparePublishAssets(api,{tenant_id:1},[item]);
+        if(item.version!==2 || JSON.stringify(calls)!==JSON.stringify([["/api/v1/cache/assets",sha,"4","test"]])) return false;
+        try {await preparePublishAssets(api,{tenant_id:1},[{...item,version:1}]);return false;} catch {}
+        return calls.length===1;
+    }`)
+	require.NoError(t, err)
+	require.True(t, value.Value.Bool())
+	t.Run("overview", func(t *testing.T) {
+		result, err := page.Eval(`async () => {
+			const {store} = await import("/src/overview/store.js");
+			const {renderDashboardView} = await import("/src/overview/views-dashboard.js");
+			store.scrapeJobs = [{status:"running"}];
+			store.publishTasks = [{status:"draft"},{status:"submitted"},{status:"live"},{status:"live",stage:"seller_verified"}];
+			document.body.innerHTML = renderDashboardView();
+			const text = document.body.innerText;
+			return ["近期任务","进行中 1","已存草稿 1","待核实 1","已核实 1"].every(s => text.includes(s))
+				&& !document.querySelector('a[href*="canvas"]');
+		}`)
+		require.NoError(t, err)
+		require.True(t, result.Value.Bool())
+	})
 }

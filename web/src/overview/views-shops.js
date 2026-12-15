@@ -35,7 +35,6 @@ export function renderPublishMatrixView() {
 
         </div>
         <div class="ov-row">
-          <a class="ov-btn-secondary ov-btn-sm" href="/canvas?pop=ali1688_publish">画布内发品 ↗</a>
           <button class="ov-btn-primary ov-btn-sm" type="button" data-act="new-shop-modal">+ 添加 1688 店铺</button>
         </div>
       </div>

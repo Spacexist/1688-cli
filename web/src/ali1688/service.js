@@ -32,7 +32,7 @@ export function createAli1688Client(api) {
       return api.get("/1688/publish-tasks" + suffix);
     },
     startPublishBatch: (payload) => api.post("/1688/publish/batch", payload),
-    retryPublishTask: (taskId) => api.post(`/1688/publish-tasks/${encodeURIComponent(taskId)}/retry`, {}),
+    retryPublishTask: (taskId, options = {}) => api.post(`/1688/publish-tasks/${encodeURIComponent(taskId)}/retry`, options),
 
     getTrafficOverview: ({ days = 7, shopId = null } = {}) => {
       const qs = new URLSearchParams({ days: String(Number(days) === 30 ? 30 : 7) });

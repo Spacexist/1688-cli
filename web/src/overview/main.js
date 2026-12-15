@@ -158,11 +158,6 @@ async function loadProducts({ page = 0 } = {}) {
   store.productPagination = res?.pagination || { offset, limit, total: store.products.length };
 }
 
-async function loadBoards() {
-  const data = await api.get("/canvas/boards", { skipHydrate: true });
-  store.boards = data?.boards || [];
-}
-
 let companyRequest = 0;
 async function loadCompanyOffers(companyId, filter = store.competitorHistory.filter, page = 1) {
   const request = ++companyRequest;
@@ -214,7 +209,6 @@ async function load1688Data() {
 async function refreshAllData() {
   await Promise.allSettled([
     loadProducts(),
-    loadBoards(),
     load1688Data()
   ]);
   renderActiveView();
@@ -470,28 +464,9 @@ function bindEvents() {
     setup: () => openModalHtml(renderShopModal("new"))
   });
   main?.addEventListener("click", async e => {
-    if (e.target.closest("[data-create-board]")) {
-      const button = e.target.closest("[data-create-board]");
-      if (button.disabled) return;
-      button.disabled = true;
-      try {
-        const res = await api.post("/canvas/boards", { title: "" });
-        window.location.assign("/canvas?board=" + encodeURIComponent(res.board.id));
-      } catch (err) {
-        button.disabled = false;
-        toast(err.message || "创建画布失败", "err");
-      }
-      return;
-    }
     const goNav = e.target.closest("[data-go-nav]");
     if (goNav) { navigate(goNav.dataset.goNav); return; }
 
-    const workflow = e.target.closest("[data-dash-work-tab]");
-    if (workflow) {
-      store.dashWorkTab = workflow.dataset.dashWorkTab;
-      renderActiveView();
-      return;
-    }
     const shop = e.target.closest("[data-drill-shop]");
     if (shop) {
       store.trafficShopScope = shop.dataset.drillShop;

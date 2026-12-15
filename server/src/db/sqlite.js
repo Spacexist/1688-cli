@@ -444,6 +444,38 @@ CREATE TABLE IF NOT EXISTS ali1688_shops (
 );
 CREATE INDEX IF NOT EXISTS idx_ali1688_shops_tenant ON ali1688_shops(tenant_id, id ASC);
 
+-- Reviews are historical records. Keep their snapshots after product or shop removal.
+CREATE TABLE IF NOT EXISTS review_batches (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  request_key_hash TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  shop_id INTEGER NOT NULL,
+  shop_name TEXT NOT NULL,
+  created_by INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, request_key_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_review_batches_recent ON review_batches(tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS review_items (
+  tenant_id INTEGER NOT NULL,
+  batch_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+  version INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected','redo')),
+  reason TEXT NOT NULL DEFAULT '',
+  decided_by INTEGER,
+  decided_at TEXT,
+  PRIMARY KEY (tenant_id, batch_id, id),
+  UNIQUE (tenant_id, batch_id, ordinal),
+  FOREIGN KEY (tenant_id, batch_id) REFERENCES review_batches(tenant_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS ali1688_seller_summary (
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,

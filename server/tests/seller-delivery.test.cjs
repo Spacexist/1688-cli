@@ -343,7 +343,12 @@ test("MCP and HTTP share lossless draft edits, explicit zero, empty arrays and a
   assert.equal((await mcp("canvas_save_product_draft", { ...patch, wrongSKU: [] }, true)).code, "CAPABILITY_VALIDATION_ERROR");
   await api("canvas/products/save", patch, 409);
   await api("canvas/products/save", { ...id, product_name: "old" }, 409);
-  const zero = (await api("canvas/products/save", { ...id, version: 2, sku: [{ sku_price: "2.50", sku_stock: 0 }], attributes_json: [] })).product;
+  const changeStock = sku_stock => ({ ...id, version: 2, sku: [{ sku_id: second.sku[0].sku_id, sku_stock }] });
+  await api("canvas/products/save", changeStock(-1), 400);
+  await api("canvas/products/save", changeStock(1.5), 400);
+  const zero = (await api("canvas/products/save", { ...changeStock(0), attributes_json: [] })).product;
+  assert.equal(zero.sku[0].sku_price, "83.23");
+  assert.equal(zero.sku[0].SubSku1, second.sku[0].SubSku1);
   assert.equal(zero.sku[0].sku_stock, 0);
   assert.deepEqual(zero.attributes_json, []);
   const cleared = await mcp("canvas_save_product_draft", { ...id, version: 3, sku: [] });
@@ -457,6 +462,56 @@ test("Publication retries use corrected data and never replay unknown results", 
     }
   }
   assert.equal(calls.length, 4);
+});
+
+test("Scrape receipts report partial ingestion and do not turn failed writes into successes", async t => {
+  const { actor, app, wait } = await setup(t);
+  const { api, shop } = await actor("collector");
+  const service = app.locals.ali1688;
+  let failAll = false;
+  service.mcpClient.scrapeCompany = async () => ({
+    company: { shop_url: "https://fixture.1688.com", company_name: "Two products" },
+    products: [{ offer_id: failAll ? "102" : "100", title: "First" }, { offer_id: "101", title: "Second" }]
+  });
+  const collect = service.collection.collect.bind(service.collection);
+  service.collection.collect = async (...args) => {
+    if (failAll || args[0].source_data.offerId === "101") throw new Error("fixture storage failure");
+    return collect(...args);
+  };
+  for (const expected of ["partial", "failed"]) {
+    const { job } = await api("1688/company/scrape", { shop_id: shop, company_url: "https://fixture.1688.com" }, 202);
+    await wait();
+    const { job: result } = await api("1688/scrape-jobs/" + job.id);
+    assert.equal(result.status, expected);
+    assert.equal(result.progress.ingested_count, failAll ? 0 : 1);
+    assert.equal(result.progress.failed_count, failAll ? 2 : 1);
+    assert.equal(result.products[1].platform_id, undefined);
+    assert.equal(result.products[1].ingest_error, "COLLECTION_FAILED");
+    failAll = true;
+  }
+});
+
+test("HTTP live retry requires fresh confirmation, and assets cannot be taken from another workspace", async t => {
+  const { actor, wait, calls } = await setup(t);
+  const a = await actor("asset_source"), b = await actor("asset_target");
+  const url = await a.upload();
+  const { product } = await b.api("canvas/products/save", { platform: "1688", product_name: "Other", gallery_image_urls: [url] }, 201);
+  const body = { mode: "live", confirm: true, items: [{ product_platform: "1688", product_platform_id: product.platform_id, shop_ids: [b.shop] }] };
+  await b.api("1688/publish/batch", body, 400);
+  assert.equal(calls.length, 0);
+  const sku = [{ sku_price: "1.20", sku_stock: 11 }];
+  const saved = await a.api("canvas/products/save", { platform: "1688", product_name: "reject", gallery_image_urls: [url], sku }, 201);
+  body.items[0] = { ...body.items[0], product_platform_id: saved.product.platform_id, shop_ids: [a.shop] };
+  const queued = await a.api("1688/publish/batch", body, 202);
+  await wait();
+  const path = "1688/publish-tasks/" + queued.tasks[0].id + "/retry";
+  await a.api(path, {}, 403);
+  assert.equal(calls.length, 1);
+  await a.api("canvas/products/save", { platform: "1688", platform_id: saved.product.platform_id, version: 1, product_name: "fixed" });
+  await a.upload();
+  await a.api(path, { version: 2, confirm: true }, 202);
+  await wait();
+  assert.equal((await a.api("1688/publish-tasks")).tasks[0].offer_id, "123");
 });
 
 test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID listing check", async t => {

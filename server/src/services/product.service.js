@@ -158,7 +158,7 @@ class ProductService {
       const vm=this.viewModels.normalizeRecord(JSON.parse(row.payload_json));
       const comp=compliance.get(row.id)?.compliance || this.riskWords?.evaluateProductCompliance(vm);
       const matched=vm.matched_1688 ? { status:vm.matched_1688.status,similarity_pct:vm.matched_1688.similarity_pct ?? null,offer_id:vm.matched_1688.offer_id || vm.bound_1688_platform_id || "" }
-        : row.has_supply ? {status:"matched",similarity_pct:null,offer_id:vm.bound_1688_platform_id}:null;
+        : row.has_supply && vm.platform !== "1688" ? {status:"matched",similarity_pct:null,offer_id:vm.bound_1688_platform_id}:null;
       return { _summary:true,source_channel:vm.source_channel,platform:vm.platform,platform_id:vm.platform_id,main_id:vm.main_id,product_id:vm.product_id,version:vm.version,
         product_name:vm.product_name,product_category:vm.product_category,score:vm.score,prior_score:vm.prior_score,
         main_image_url:vm.main_image_url,gallery_image_urls:vm.gallery_image_urls.slice(0,1),gallery_count:Number(row.gallery_count),
@@ -649,6 +649,7 @@ class ProductService {
       const undoToken = service.repository.createHistorySnapshot(found.record, input.module);
       if (input.module === "images" || input.module === "skus") Object.assign(found.record, prepared);
       else service.applyModule(found.record, input.module, input.data);
+      if (input.platform === "1688") found.record.workspace_edited = true;
       found.record.version = currentVersion + 1;
       const productVm = service.viewModels.normalizeRecord(found.record);
       if (service.riskWords && String(productVm.platform || "").toLowerCase() !== "1688") {
@@ -678,6 +679,9 @@ class ProductService {
     const platformId = suppliedId || ("cv-" + Date.now().toString(36) + "-" + randomUUID().slice(0, 6));
     const existing = this.repository.findProduct({ platform, platformId });
     const expected = Number(input.version ?? 0);
+    if (suppliedId && input.version === undefined) {
+      throw Object.assign(new Error("请提供商品版本。创建指定 ID 的新商品请传版本 0。"), { statusCode: 409, code: "PRODUCT_VERSION_CONFLICT" });
+    }
     const assertVersion = current => {
       if (current ? expected !== Number(current.version || 1) : expected !== 0) {
         throw Object.assign(new Error(current ? "商品已更新，请重新读取后合并修改。" : "商品已删除，请另存为新商品。"), {
@@ -723,9 +727,12 @@ class ProductService {
       attributes
     };
 
+    const existingSkus = new Map((previous?.sku || []).filter(s => s.sku_id).map(s => [s.sku_id, s]));
     const rawSkus = input.sku ?? [];
     const skus = rawSkus.slice(0, 200).map((row, idx) => {
-      const item = row && typeof row === "object" ? row : {};
+      const item = { ...existingSkus.get(row.sku_id), ...row };
+      if (Object.hasOwn(row, "sku_image_urls") && !Object.hasOwn(row, "sku_image_url")) item.sku_image_url = row.sku_image_urls[0] || "";
+      if (Object.hasOwn(row, "sku_image_url") && !Object.hasOwn(row, "sku_image_urls")) item.sku_image_urls = row.sku_image_url ? [row.sku_image_url] : [];
       const skuImgs = cleanUrls(Array.isArray(item.sku_image_urls) ? item.sku_image_urls : (item.sku_image_url ? [item.sku_image_url] : []));
       const primarySkuImg = cleanUrls([item.sku_image_url])[0] || skuImgs[0] || "";
       if (primarySkuImg && !skuImgs.includes(primarySkuImg)) skuImgs.unshift(primarySkuImg);
@@ -733,6 +740,8 @@ class ProductService {
         sku_id: String(item.sku_id || "").trim() || ("sku-" + randomUUID()),
         SubSku1: String(item.SubSku1 || "").trim().slice(0, 200) || (`款式:默认款 ${idx + 1}`),
         SubSku2: String(item.SubSku2 || "").trim().slice(0, 200),
+        ...(item.sku_original_price !== undefined ? { sku_original_price: item.sku_original_price } : {}),
+        ...(item.merged_ali_sku_keys ? { merged_ali_sku_keys: item.merged_ali_sku_keys } : {}),
         sku_price: item.sku_price === undefined || item.sku_price === null ? "" : String(item.sku_price).trim().slice(0, 40),
         sku_stock: item.sku_stock === undefined || item.sku_stock === null || item.sku_stock === "" ? 0 : Number(item.sku_stock) || 0,
         sku_weight: item.sku_weight === undefined || item.sku_weight === null || item.sku_weight === "" ? 0 : Number(item.sku_weight) || 0,
@@ -762,6 +771,7 @@ class ProductService {
     prepared.main_id = prepared.main_id || platformId;
     prepared.product_id = prepared.product_id || platformId;
     prepared.product_name = productName;
+    if (platform === "1688") prepared.workspace_edited = true;
     prepared.product_category = String(input.product_category ?? existing?.product_category ?? "").trim().slice(0, 400);
     if (!existing || input.main_image_url !== undefined || input.gallery_image_urls !== undefined) {
       prepared.main_image_url = mainImage;

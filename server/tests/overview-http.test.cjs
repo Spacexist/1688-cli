@@ -57,10 +57,13 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
     assert.match(ovHtml, /星绘空间 · 经营总览/);
     assert.match(ovHtml, /src="\.\/src\/overview\/main\.js/);
 
-    const canvasRes = await fetch(`${baseUrl}/canvas`);
-    assert.equal(canvasRes.status, 200);
-    const canvasHtml = await canvasRes.text();
-    assert.match(canvasHtml, /href="\/overview"/);
+    assert.doesNotMatch(ovHtml, /href="\/canvas|进入画布|自由画布/);
+    assert.equal(await (await fetch(baseUrl + "/")).text(), ovHtml);
+    for (const url of ["/canvas", "/canvas/", "/canvas.html", "/canvas?board=old", "/overview/"]) {
+      const legacy = await fetch(baseUrl + url, { redirect: "manual" });
+      assert.equal(legacy.status, 302);
+      assert.equal(legacy.headers.get("location"), "/overview");
+    }
 
     for (const asset of [
       "/overview.css",
@@ -75,6 +78,9 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
     ]) {
       const r = await fetch(`${baseUrl}${asset}`);
       assert.equal(r.status, 200, `${asset} should return 200`);
+      if (asset.endsWith(".js")) {
+        assert.doesNotMatch(await r.text(), /href="\/canvas|data-create-board|\/canvas\/boards|进画布/);
+      }
     }
 
     // 2. Create two tenants with pro features (allow_1688, allow_toolbox) and login

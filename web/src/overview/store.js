@@ -35,7 +35,6 @@ export const store = {
   // Overview Preferences
   trendTab: "gmv", // "gmv" | "uv" | "reveal" | "orders"
   trendDays: 7, // 7 | 30
-  dashWorkTab: "boards", // "boards" | "templates"
 
   // Products
   products: [],
@@ -46,8 +45,7 @@ export const store = {
   productQuery: "",
   productDetail: null,
 
-  // Canvas & Queues (Read-only summary + jump links)
-  boards: [],
+  // Queue summaries
   queueStatus: { active: 0, per_account_limit: 10, pending: 0, server_active: 0, server_limit: 1000 },
   recentBatches: [],
 

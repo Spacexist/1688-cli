@@ -257,7 +257,7 @@ export function renderSourcingView() {
                     ${p.new_in_latest ? "新发现 · " : ""}${p.published_date ? "上架 " + esc(p.published_date) : "上架日期未知"}<br>首次发现 ${esc(fmtTime(p.first_seen))}
                   </div>
                   <div class="ov-row between" style="gap:5px;">
-                    ${p.platform_id ? `<a class="ov-btn-primary ov-btn-sm" href="/canvas?product=1688:${encodeURIComponent(p.platform_id)}">编辑商品 ↗</a>` : img ? `<a class="ov-btn-primary ov-btn-sm" style="flex:1;justify-content:center;" href="/canvas?spawn=${encodeURIComponent(p.image_url || "")}&title=${encodeURIComponent(p.title || "1688新品")}">进画布 ↗</a>` : ""}
+                    ${p.platform_id ? `<button class="ov-btn-primary ov-btn-sm" type="button" data-open-prod="1688:${esc(p.platform_id)}">编辑商品</button>` : img ? `<a class="ov-btn-secondary ov-btn-sm" href="${esc(img)}" target="_blank" rel="noopener noreferrer">查看图片</a>` : ""}
                     ${offerHref ? `<a class="ov-btn-secondary ov-btn-sm" href="${esc(offerHref)}" target="_blank" rel="noopener noreferrer">原品</a>` : ""}
                   </div>
                 </div>

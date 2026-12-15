@@ -440,19 +440,15 @@ function createApp(appOptions) {
   });
   app.use("/spacexist", blockInternalStaticMeta, express.static(adminWebRoot, { index: "index.html", setHeaders: noCacheStaticHeaders }));
 
-  // 5. Client Vanilla JS Free-Canvas Workbench & 1688 Overview Static UI
+  // 5. One user workspace. Keep canvas APIs for product saves and MCP.
   app.use("/shared", express.static(path.resolve(__dirname, "..", "..", "shared"), { setHeaders: noCacheStaticHeaders }));
   const webRoot = path.resolve(__dirname, "..", "..", "web");
-  const serveStandaloneCanvas = function serveStandaloneCanvas(request, response, next) {
-    response.setHeader("Cache-Control", "no-cache");
-    response.sendFile("canvas.html", { root: webRoot }, (err) => { if (err) next(err); });
-  };
   const serveSaasOverview = function serveSaasOverview(request, response, next) {
     response.setHeader("Cache-Control", "no-cache");
     response.sendFile("overview.html", { root: webRoot }, (err) => { if (err) next(err); });
   };
-  app.get(["/", "/canvas", "/canvas/"], serveStandaloneCanvas);
-  app.get(["/overview", "/overview/"], serveSaasOverview);
+  app.get(["/canvas", "/canvas.html", /^\/overview\/$/i], (_req, res) => res.redirect(302, "/overview"));
+  app.get(["/", "/overview"], serveSaasOverview);
   app.use(blockInternalStaticMeta, express.static(webRoot, { index: false, setHeaders: noCacheStaticHeaders }));
 
   // 6. 404 JSON envelope for unknown API paths

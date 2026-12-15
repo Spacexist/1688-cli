@@ -33,6 +33,7 @@ class Ali1688McpClient {
     const init = {
       method,
       headers,
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs)
     };
     if (body instanceof FormData) {

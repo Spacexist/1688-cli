@@ -150,7 +150,7 @@ function createCanvasModule({ canvasBoardService, canvasBoardController, toolbox
         name: "canvas.save_product_draft",
         module: "canvas",
         title: "Save Product Draft from Canvas",
-        description: "Persist a structured product draft (title, category, images, SKUs, listing) into the product archive. For updates include platform, platform_id and the latest version. Omitted fields are preserved. Supply complete SKU rows when replacing sku.",
+        description: "Persist a structured product draft (title, category, images, SKUs, listing) into the product archive. Supply version 0 for a new custom ID. For updates include platform, platform_id and the latest version. Omitted fields are preserved. Supply the full SKU list and use existing sku_id values to retain omitted row fields.",
         scope: "products:write",
         feature: "allow_toolbox",
         risk: "write",

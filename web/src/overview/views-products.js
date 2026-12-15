@@ -64,7 +64,6 @@ export function renderProductsView() {
                     </td>
                     <td style="text-align:right;white-space:nowrap;">
                       <div class="ov-row" style="justify-content:flex-end;gap:5px;">
-                        <a class="ov-btn-primary ov-btn-sm" href="/canvas?product=${encodeURIComponent(pKey)}">画布创作</a>
                         <button class="ov-btn-secondary ov-btn-sm" type="button" data-open-prod="${esc(pKey)}">编辑</button>
                         <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-del-prod="${esc(pKey)}">删除</button>
                       </div>
@@ -100,7 +99,6 @@ export function renderProductDetailDrawer(record) {
         <div class="ov-mono" style="font-size:11px;color:var(--text-3);">${esc(pKey)} · v${Number(record.version || 1)}</div>
       </div>
       <div class="ov-row">
-        <a class="ov-btn-primary ov-btn-sm" href="/canvas?product=${encodeURIComponent(pKey)}">打开画布 ↗</a>
         <button class="ov-btn-secondary ov-btn-sm" type="button" data-close-drawer="1">关闭</button>
       </div>
     </div>
@@ -125,12 +123,12 @@ export function renderProductDetailDrawer(record) {
     </form>
 
     <div>
-      <div style="font-size:12px;font-weight:650;margin-bottom:8px;">主图列表（点击送入画布）</div>
+      <div style="font-size:12px;font-weight:650;margin-bottom:8px;">商品主图</div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;">
         ${gallery.length ? gallery.map((url, idx) => {
           const clean = safeUrl(url);
           return clean ? `
-            <a href="/canvas?product=${encodeURIComponent(pKey)}&spawn=${encodeURIComponent(url)}&title=${encodeURIComponent((record.product_name || "商品图") + "#" + (idx + 1))}" style="display:block;aspect-ratio:1/1;border-radius:8px;overflow:hidden;border:1px solid var(--border);">
+            <a href="${esc(clean)}" target="_blank" rel="noopener noreferrer" aria-label="查看主图 ${idx + 1}" style="display:block;aspect-ratio:1/1;border-radius:8px;overflow:hidden;border:1px solid var(--border);">
               <img src="${esc(clean)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;">
             </a>
           ` : "";

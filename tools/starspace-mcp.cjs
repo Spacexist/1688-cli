@@ -136,8 +136,8 @@ function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARS
   };
 }
 
-async function main() {
-  const bridge = makeBridge(process.env);
+async function main(env = process.env) {
+  const bridge = makeBridge(env);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of input) {
     if (!line.trim()) continue;
@@ -154,4 +154,4 @@ async function main() {
   }
 }
 if (require.main === module) main().catch(() => { console.error("请检查 STARSPACE_URL 和 STARSPACE_TOKEN。"); process.exitCode = 1; });
-module.exports = { makeBridge, templateSnapshot, localTools: [uploadTool, importTool, templatesTool] };
+module.exports = { main, makeBridge, templateSnapshot, localTools: [uploadTool, importTool, templatesTool] };
