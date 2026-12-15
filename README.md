@@ -12,6 +12,8 @@
 
 ## 本机使用
 
+用 [制图与商品组装 CLI](scripts/image-lab/README.md) 导入制图方案、核对积分、提交或回查图片、组装和导出商品。命令直接调用本机后端，浏览器可以用来检查成图与调整商品。
+
 - 直接打开 [StarSpace.html](design/StarSpace.html) 评审总览、三图审核及移动端。所有数据为演示，页面不会发品。
 - 使用 Node 24，版本范围见 [服务端依赖](server/package.json)。全新检出后运行 `npm ci --prefix server`，再按 [开发入口](AGENTS.md) 测试。
 - 本机开发可在独立 PowerShell 会话使用以下命令。仅在回环地址启动，使用新项目自己的数据目录。正式环境需配置独立密钥和存储。
