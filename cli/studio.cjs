@@ -105,6 +105,7 @@ function createHttpClient(conn) {
       signal: AbortSignal.timeout(timeoutMs)
     });
     const json = await res.json().catch(() => null);
+    if (extra.rpc && json?.jsonrpc === "2.0" && (res.ok || json.error)) return json;
     if (!res.ok || !json?.ok) {
       const error = cliError(
         json?.error?.code || ("HTTP_" + res.status),
@@ -528,4 +529,8 @@ async function executeStudio(kind, values) {
   }
 }
 
-module.exports = { executeStudio };
+function studioClient(values) {
+  return createHttpClient(resolveConnection(values));
+}
+
+module.exports = { executeStudio, studioClient };

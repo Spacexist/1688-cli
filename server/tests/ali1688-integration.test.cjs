@@ -259,40 +259,36 @@ test("Ali1688Service runs multi-shop publish independently: one shop pause does 
     const repo = new Ali1688Repository({ db });
     const events = new EventHub();
     const mcpClient = {
+      ...require("./mock-draft-shop.cjs").mockDraftShop(),
       async publishOffer(shop, payload) {
         if (shop.shop_key === "zy") {
           throw Object.assign(new Error("需要滑块验证"), { code: "VERIFICATION_REQUIRED", statusCode: 429 });
         }
-        return { task_id: payload.task_id, offer_id: "9001", uploaded_images: 4, mode: payload.mode };
+        return { task_id: payload.task_id, draft_id: "9001", uploaded_images: 4, mode: payload.mode };
       }
     };
     const service = new Ali1688Service({ repository: repo, mcpClient, events });
     const shopA = service.upsertShop({ shop_key: "fn2", name: "芙宁娜饰品2店", port: 18071 }, 1);
     const shopB = service.upsertShop({ shop_key: "zy", name: "正樾3店", port: 18072 }, 1);
+    for (const shop of [shopA, shopB]) repo.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
     assert.equal(shopA.publish_config.template_shop, "芙宁娜1");
     assert.equal(shopB.publish_config.template_shop, "正樾");
 
-    const batch = await runWithTenantContext({ tenantId: 1, userId: 10 }, () =>
-      service.startMultiShopPublish({
-        mode: "live", confirm: true,
-        items: [{
-          product_platform: "temu",
-          product_platform_id: "prod-1",
-          product_name: "G23蝴蝶结耳钉",
-          cat_id: "1037271",
-          cargo_number: "HG-B01",
-          shop_ids: [shopA.id, shopB.id]
-        }]
-      }, 1, "req-pub")
-    );
-    assert.equal(batch.tasks.length, 2);
+    const send = (shop_ids,mode="draft") => runWithTenantContext({ tenantId: 1, userId: 10 }, () =>
+      service.startMultiShopPublish({ mode, confirm: mode === "live", items: [{
+        product_platform: "temu", product_platform_id: "prod-1", product_name: "G23蝴蝶结耳钉",
+        cat_id: "1037271", cargo_number: "HG-B01", shop_ids
+      }] }, 1, "req-pub"));
+    await assert.rejects(send([shopA.id, shopB.id],"live"), { code: "SHOP_APPROVAL_REQUIRED" });
+    const batches = await Promise.all([send([shopA.id]), send([shopB.id])]);
+    assert.equal(batches.flatMap(b => b.tasks).length, 2);
     await new Promise((r) => setTimeout(r, 80));
 
     const tasks = service.listPublishTasks({}, 1);
     const taskA = tasks.find((t) => t.shop_id === shopA.id);
     const taskB = tasks.find((t) => t.shop_id === shopB.id);
-    assert.equal(taskA.status, "submitted");
-    assert.equal(taskA.offer_id, "9001");
+    assert.equal(taskA.status, "draft");
+    assert.equal(taskA.draft_id, "9001");
     assert.equal(taskB.status, "paused_human");
     assert.equal(taskB.error_code, "VERIFICATION_REQUIRED");
     assert.equal(repo.findShopById(shopA.id, 1).publish_config.album_used, 4);
@@ -477,18 +473,19 @@ test("Publish batches are atomic, skip unavailable products and never replay act
     const service = new Ali1688Service({
       repository, events: new EventHub(),
       products: { getProduct: (_, id) => id === "missing" ? null : { product_name: id } },
-      mcpClient: { async publishOffer(shop, { product, task_id }) {
+      mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, { product, task_id }) {
         calls++;
         if (product.title === "timeout") throw Object.assign(new Error("timeout"), { code: "ALI1688_MCP_UNREACHABLE" });
         if (product.title === "empty") return {};
         if (product.title === "draft") return { task_id, draft_id: "222" };
-        return { task_id, offer_id: String(9000 + calls), uploaded_images: 4 };
+        return { task_id, draft_id: String(9000 + calls), uploaded_images: 4 };
       } }
     });
     const shop = service.upsertShop({ shop_key: "audit", name: "Test", port: 18071 }, 1);
+    repository.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
     const row = (id, ids = [shop.id]) => ({ product_platform: "1688", product_platform_id: id, shop_ids: ids });
     const batch = (...items) => runWithTenantContext({ tenantId: 1, userId: 10 }, () =>
-      service.startMultiShopPublish({ mode: "live", confirm: true, items }, 1));
+      service.startMultiShopPublish({ mode: "draft", items }, 1));
     const wait = () => Promise.all(service.shopPublishQueues.values());
     await assert.rejects(batch(row("valid"), row("missing")), { code: "PRODUCT_NOT_FOUND" });
     await assert.rejects(batch(row("valid", [shop.id, 999])), { code: "ALI1688_SHOP_NOT_FOUND" });

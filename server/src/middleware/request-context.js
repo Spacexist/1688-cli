@@ -36,6 +36,11 @@ function buildSafeHeaders(headers) {
 }
 
 /** Build a sanitized JSON snapshot of the incoming HTTP request for audit & live logs. */
+function isShopOperation(request) {
+  return /^\/api\/v1\/1688\/operations\//i.test(request.originalUrl || request.url || "") ||
+    /^ali1688[._]ops_/.test(String(request.body?.params?.name || ""));
+}
+
 function buildSafeRequestSnapshot(request) {
   const rawUrl = String(request && (request.originalUrl || request.url) || "/");
   const pathname = rawUrl.split("?")[0] || "/";
@@ -46,7 +51,7 @@ function buildSafeRequestSnapshot(request) {
     params: request && request.params && Object.keys(request.params).length ? request.params : undefined,
     query: request && request.query && Object.keys(request.query).length ? request.query : {},
     headers: buildSafeHeaders(request && request.headers),
-    body: request && request.body !== undefined ? request.body : null
+    body: isShopOperation(request) ? "[operations]" : request && request.body !== undefined ? request.body : null
   }, "");
 }
 
@@ -142,7 +147,7 @@ function attachRequestContext(request, response, next) {
 
   /** Capture one response body while summarizing the large workbench snapshot. */
   response.json = function sendCapturedJson(payload) {
-    request.responsePayload = createResponseDiagnosticsPayload(request, payload);
+    request.responsePayload = isShopOperation(request) ? {ok:payload?.ok,error:payload?.error?.code} : createResponseDiagnosticsPayload(request, payload);
     flushAuditResponses(request.responsePayload);
     return originalJson(payload);
   };

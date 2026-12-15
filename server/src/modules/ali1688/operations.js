@@ -1,5 +1,5 @@
 const z = require("zod");
-const { cdpIdSchema, cdpConfigSchema, publishConfigSchema, minOrderSchema, batchIdSchema,
+const { shopTerms, approvalSchema, matrixQuery, orderImportSchema, cdpIdSchema, cdpConfigSchema, publishConfigSchema, minOrderSchema, batchIdSchema,
   productionRunSchema, productionRunParams, reconcileSchema } = require("../../schemas/ali1688.schemas");
 
 const shop_id = z.number().int().positive();
@@ -10,8 +10,11 @@ const product = z.strictObject({
   platform: z.enum(["temu", "tiktok", "shein", "1688"]),
   platform_id: z.string().trim().min(1).max(120),
   version: z.number().int().positive().optional(),
+  shop_terms: shopTerms,
+  config_versions: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   cat_id: z.string().trim().max(40).optional(),
   cargo_number: z.string().trim().max(80).optional(),
+  final_digest:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   existing_draft_id: productionRunSchema.shape.existing_draft_id,
   min_order: minOrderSchema.describe("Minimum order quantity in selling units.")
 });
@@ -32,12 +35,32 @@ function items(input) {
 function registerOperations(registry, service) {
   const write = { module: "ali1688", feature: "allow_1688", scope: "ali1688:publish", risk: "write", idempotent: false };
   const read = { ...write, scope: "ali1688:read", risk: "read", idempotent: true };
+  registry.register({ ...write, scope: "ali1688:approve", name: "ali1688.approve_shop_draft", title: "批准并提交本店已核验草稿",
+    risk: "external_action", description: "Only with explicit approval for one verified shop draft. Requires products:read, ali1688:read and ali1688:publish. Replay the same key to inspect the original task.",
+    inputSchema: approvalSchema,
+    discoverySchema: ctx => ctx.hasScope("ali1688:publish") && ctx.hasScope("ali1688:read") && ctx.hasScope("products:read") && approvalSchema,
+    handler: (input, ctx) => {
+      for (const scope of ["ali1688:publish", "ali1688:read", "products:read"]) ctx.assertScope(scope);
+      return service.matrix.approve(input, ctx.tenantId, ctx.requestId);
+    }
+  });
+  registry.register({ ...read, scope: "ali1688:orders", name: "ali1688.matrix_summary", title: "分店经营和订单摘要",
+    description: "Requires ali1688:read. Filter saved summaries by shop or order ID. Imported orders are not online verification.",
+    inputSchema: matrixQuery, discoverySchema: ctx => ctx.hasScope("ali1688:read") && matrixQuery,
+    handler: (input, ctx) => { ctx.assertScope("ali1688:read"); return service.matrix.summary(input, ctx.tenantId); }
+  });
+  registry.register({ ...write, scope: "ali1688:orders", name: "ali1688.import_order_summaries", title: "分店导入脱敏订单摘要",
+    description: "Requires ali1688:traffic. Save newer local order status snapshots only. No customer details or external writes.",
+    inputSchema: orderImportSchema, discoverySchema: ctx => ctx.hasScope("ali1688:traffic") && orderImportSchema,
+    handler: (input, ctx) => { ctx.assertScope("ali1688:traffic"); return service.matrix.importOrders(input, ctx.tenantId); }
+  });
   registry.register({...read,name:"ali1688.list_cdp",title:"列出店铺浏览器路由",
     description:"List tenant CDP routes and saved settings without opening windows.",inputSchema:z.strictObject({}),
     handler:(_,ctx)=>service.browserRoutes(ctx.tenantId)});
   registry.register({...write,name:"ali1688.configure_cdp",title:"配置浏览器 IP 和端口",
     description:"Configure a dedicated, local Chrome profile for one shop. Close the route first.",
     inputSchema:cdpConfigSchema.extend({id:cdpIdSchema}),
+    discoverySchema:ctx=>(ctx.role==="admin" || (ctx.role==="owner" && !ctx.isSubAccount)) && cdpConfigSchema.extend({id:cdpIdSchema}),
     handler:({id,...config},ctx)=>service.browserRoute(id,"config",config,ctx.tenantId)});
   registry.register({...write,name:"ali1688.login_cdp",title:"打开店铺浏览器登录窗口",
     description:"Open or reuse the named visible browser only when interactive login is requested. Window ready does not mean logged in.",
@@ -76,10 +99,10 @@ function registerOperations(registry, service) {
   registry.register({
     ...read, name: "ali1688.prepare_publish", title: "逐店预检发品资料",
     description: "Local dry run. Check versions, assets, active tasks, price and stock. No login or platform call. Separate draft and live blockers.",
-    inputSchema: targets,
+    inputSchema: targets.extend({multi_shop: z.boolean().optional()}),
     handler: (input, ctx) => {
       ctx.assertScope("products:read");
-      return service.preparePublish({ items: items(input) }, ctx.tenantId);
+      return service.preparePublish({ items: items(input), multi_shop: input.multi_shop }, ctx.tenantId);
     }
   });
   registry.register({
@@ -106,8 +129,9 @@ function registerOperations(registry, service) {
   registry.register({
     ...write, name: "ali1688.publish_batch", title: "创建店铺草稿或正式上架",
     risk: "external_action",
-    description: "Default draft. Supply a stable request_key and version to recover an interrupted request. Publish only with explicit human approval and confirm=true.",
+    description: "Draft first. Supply request_key and versions. Single-shop live requires approved verified drafts, final_digest and confirm=true. For matrix, approve each verified draft separately with approve_shop_draft.",
     inputSchema: targets.extend({
+      multi_shop: z.boolean().optional(),
       mode: z.enum(["draft", "publish"]).optional(),
       confirm: z.boolean().optional(),
       request_key: z.string().trim().min(1).max(120).optional(),
@@ -121,7 +145,7 @@ function registerOperations(registry, service) {
       }
       if (input.wait_seconds) ctx.assertScope("ali1688:read");
       return service.startMultiShopPublish({
-        items: items(input), mode: input.mode === "publish" ? "live" : "draft",
+        items: items(input), multi_shop: input.multi_shop, mode: input.mode === "publish" ? "live" : "draft",
         confirm: input.confirm === true, verify_after_submit: input.verify_after_submit === true,
         request_key: input.request_key, wait_seconds: input.wait_seconds
       }, ctx.tenantId, ctx.requestId);
@@ -140,9 +164,9 @@ function registerOperations(registry, service) {
     ...write, scope: "ali1688:traffic", name: "ali1688.reconcile_publish_batch", title: "按批次回查草稿与在售结果",
     description: "Requires ali1688:read. Reopen drafts by ID, look up uncertain drafts by exact cargo number, and sync submitted offer IDs. Never resubmit.",
     inputSchema: reconcileSchema.extend({ batch_id: batchIdSchema }),
-    handler: ({ batch_id, existing_draft_id }, ctx) => {
+    handler: ({ batch_id, existing_draft_id, shop_id }, ctx) => {
       ctx.assertScope("ali1688:read");
-      return service.reconcilePublishBatch(batch_id, ctx.tenantId, ctx.requestId, existing_draft_id);
+      return service.reconcilePublishBatch(batch_id, ctx.tenantId, ctx.requestId, existing_draft_id, shop_id);
     }
   });
 }

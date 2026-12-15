@@ -4,7 +4,7 @@ import { api, disposeOverviewAssets, downloadWithAuth } from "./api.js";
 import { emit, esc, on, setTheme, store, toast, toggleSidebarCollapsed } from "./store.js";
 import { renderDashboardView } from "./views-dashboard.js";
 import { renderProductDetailDrawer, renderProductsView } from "./views-products.js";
-import { renderPublishMatrixView, renderShopModal, renderTrafficView } from "./views-shops.js";
+import { renderShopDelivery, renderPublishMatrixView, renderShopModal, renderTrafficView } from "./views-shops.js";
 import { renderScrapeTemplateModal, renderSourcingView } from "./views-sourcing.js";
 
 import { bindSeller, loadSellerOffers, loadSellerSummary, reconcileSellerShop } from "./seller.js";
@@ -15,7 +15,7 @@ const NAV_META = {
   dashboard: { title: "经营总览", sub: "" },
   products: { title: "1688 商品库", sub: "" },
   sourcing: { title: "竞对采品", sub: "" },
-  publish: { title: "1688 多店矩阵", sub: "" },
+  publish: { title: "多店管理", sub: "" },
   traffic: { title: "流量诊断", sub: "" }
 };
 
@@ -193,16 +193,18 @@ async function load1688Data() {
   const request = ++trafficRequest;
   const tParams = new URLSearchParams({ days: String(store.trafficDays) });
   if (store.trafficShopScope !== "all") tParams.set("shop_id", String(store.trafficShopScope));
-  const [shopsRes, tplRes, jobsRes, coRes, pubRes, trRes] = await Promise.allSettled([
+  const [shopsRes, tplRes, jobsRes, coRes, pubRes, trRes, summary] = await Promise.allSettled([
     api.get("/1688/shops", { skipHydrate: true }),
     api.get("/1688/scrape-templates", { skipHydrate: true }),
     api.get("/1688/scrape-jobs?limit=30", { skipHydrate: true }),
     api.get("/1688/companies", { skipHydrate: true }),
     api.get("/1688/publish-tasks?limit=120", { skipHydrate: true }),
     api.get("/1688/traffic/overview?" + tParams.toString(), { skipHydrate: true }),
+    api.post("/1688/matrix/summary", {}, { skipHydrate: true }),
     loadSellerSummary()
   ]);
   if (request !== trafficRequest) return;
+  store.matrixSummary = summary.status === "fulfilled" ? summary.value : null;
   if (shopsRes.status === "fulfilled") store.shops = shopsRes.value?.shops || [];
   const sellerReady = reconcileSellerShop();
   if (tplRes.status === "fulfilled") store.scrapeTemplates = tplRes.value?.templates || [];
@@ -241,12 +243,12 @@ async function refreshTaskProgress() {
 }
 
 function onTaskUpdate() {
-  if (store.activeNav === "dashboard") scheduleBackgroundPolls(true);
+  if (["dashboard","publish"].includes(store.activeNav)) scheduleBackgroundPolls(true);
 }
 
 // Events only invalidate the view. Reload through the scoped API.
 function syncProductionEvents() {
-  if (store.disposed || store.activeNav !== "dashboard") {
+  if (store.disposed || !["dashboard","publish"].includes(store.activeNav)) {
     productionEvents?.close();
     productionEvents = null;
     return;
@@ -255,6 +257,14 @@ function syncProductionEvents() {
     onmessage({ data }) {
       let event;
       try { event = JSON.parse(data); } catch { return; }
+      if (event.resource === "ali1688" && event.action === "shop_status" && store.activeNav === "publish") {
+        const shop = store.shops.find(s => s.id === event.shop_id);
+        if (shop) {
+          shop.login_status = event.login_status;
+          if (event.login_status === "offline") shop.connection = "offline";
+          renderActiveView();
+        }
+      }
       if (event.resource === "ali1688" && ["production_updated", "publish_updated"].includes(event.action)) onTaskUpdate();
     }
   });
@@ -678,10 +688,11 @@ function bindEvents() {
     const chkBtn = e.target.closest("[data-shop-check]");
     if (chkBtn) {
       try {
-        await api.get(`/1688/shops/${chkBtn.dataset.shopCheck}/status`, { skipHydrate: true });
+        const checked = await api.get(`/1688/shops/${chkBtn.dataset.shopCheck}/status`, { skipHydrate: true });
         await load1688Data();
         renderActiveView();
-        toast("店铺状态已校验");
+        if (checked.status?.is_logged_in) toast("店铺账号已核验");
+        else toast(checked.status?.message || "请在本店窗口登录后重新核验", "warn");
       } catch (err) { toast(err.message || "校验失败", "err"); }
       return;
     }
@@ -692,6 +703,35 @@ function bindEvents() {
       await load1688Data();
       renderActiveView();
       toast("店铺已移除");
+      return;
+    }
+    const action = e.target.closest("[data-matrix-approve],[data-matrix-check]");
+    if (action) {
+      if (action.disabled) return;
+      action.disabled = true;
+      try {
+        const id = action.dataset.matrixApprove;
+        if (id) {
+          const t = store.publishTasks.find(t => t.id === id);
+          const shop = store.shops.find(s => s.id === t.shop_id);
+          const p = t.payload;
+          const details = p.sku.map(s => [s.sku_id, s.SubSku1, s.SubSku2, "¥" + s.sku_price, "库存 " + s.sku_stock].filter(Boolean).join(" · "));
+          if (!window.confirm([`仅批准并正式提交 ${shop.name} · ${shop.login_username}？`,
+            `${t.cargo_number} · v${p.product_version} · 草稿 ${t.draft_id}`, p.title, ...details,
+            `起订 ${p.min_order ?? "未知"} · 主图 ${p.gallery_image_urls.length} · 详情 ${p.detail_image_urls.length}`,
+            `模板 ${p.shop_config.template_shop || "未设置"} · 运费 ${p.shop_config.freight_template || "未设置"}`].join("\n"))) return;
+          await api.post("/1688/publish/approve", { task_id:id, shop_id:t.shop_id, draft_id:t.draft_id,
+            version:p.product_version, request_key:"approve-"+id, confirm:true }, { skipHydrate:true });
+          toast("已接收本店审批，请等待平台回执");
+        } else {
+          const filter = store.publisher.scope === "all" ? {} : { shop_id: Number(store.publisher.scope) };
+          const result = await api.post("/1688/publish-batches/"+encodeURIComponent(action.dataset.matrixCheck)+"/reconcile", filter, {skipHydrate:true});
+          toast(`已核实在售 ${result.counts.verified} · 已核验草稿 ${result.counts.verified_drafts}`);
+        }
+        await load1688Data();
+        renderActiveView();
+      } catch (err) { toast(err.message || "请核对原批次", "err"); }
+      finally { action.disabled = false; }
       return;
     }
     const checkout = e.target.closest("[data-delivery],[data-verify-offer]");
@@ -706,7 +746,9 @@ function bindEvents() {
           renderActiveView();
           toast(result.verified ? `本次已核实 ${result.verified} 条上架记录` : "本次未核实新上架商品，请核对卖家后台", result.verified ? "ok" : "warn");
         } else {
-          const data = await api.get(`/1688/publish-batches/${encodeURIComponent(delivery)}/delivery`, { skipHydrate: true });
+          const filter = store.publisher.scope === "all" ? "" : "?shop_id=" + encodeURIComponent(store.publisher.scope);
+          const data = await api.get(`/1688/publish-batches/${encodeURIComponent(delivery)}/delivery${filter}`, { skipHydrate: true });
+          openDrawerHtml(renderShopDelivery(data));
           const link = document.createElement("a");
           link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
           link.download = "交付单-" + delivery + ".json";

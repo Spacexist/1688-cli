@@ -47,6 +47,7 @@ async function setup(t) {
       return reply(await client.checkDraft({ id: body.shop_id }, body));
     }
     if (req.url !== "/api/v1/offer/publish") return reply({}, 404);
+    if (body.product.title === "live reject" && body.mode === "live") return reply({code:"PUBLISH_FORM_INVALID"},422);
     if (body.product.title === "reject") return reply({ code: "PUBLISH_FORM_INVALID" }, 422);
     if (body.product.title === "mismatch") return reply({ task_id: "wrong", draft_id: "345" });
     if (body.product.title === "uncertain") return reply({}, 502);
@@ -62,6 +63,12 @@ async function setup(t) {
     }
     if (fixture && route === "/api/v1/offer/publish") {
       assert.match(fixture, /^http:\/\/127\.0\.0\.1:\d+$/);
+      if (typeof init.body === "string") {
+        const body = JSON.parse(init.body);
+        assert.equal(body.mode,"live");
+        calls.push({path:route,body});
+        return fetch(fixture + route,{...init,headers:{...init.headers,Authorization:"Bearer test-key"},redirect:"error"});
+      }
       const body = JSON.parse(init.body.get("payload"));
       const image = Buffer.from(await init.body.get(sha).arrayBuffer());
       calls.push({ path: route, body, image });
@@ -142,6 +149,11 @@ test("Local MCP product folder and template snapshot prepare a versioned product
   const templates = await call("local_list_publish_templates", { category_id: "1037271" });
   assert.match(templates.templates[0].warnings[0], /F136.*G23/);
   assert.equal(templates.templates.length, 2);
+  const {snapshotChoices} = await import("../../web/src/studio/listing-import.js");
+  const local = {...templates,shop:"S",captured:"2026-12-15"};
+  assert.throws(()=>snapshotChoices(local,"other","1037271"));
+  assert.throws(()=>snapshotChoices(local,"S","777"));
+  assert.deepEqual(snapshotChoices(local,"S","1037271")[0].fields,{title:"F136 外螺纹","attr.material":"G23"});
   assert.deepEqual((await call("local_list_publish_templates", { category_id: "777" })).templates, []);
   const prepare = expected_version => call("local_prepare_product", { shop_ids: [a.shop], expected_version });
   const initial = await prepare(0);
@@ -384,6 +396,13 @@ test("MCP and HTTP share lossless draft edits, explicit zero, empty arrays and a
   await api("products/1688/" + id.platform_id, undefined, 404);
 });
 
+async function approveDraft(mcp, shop) {
+  const center = await mcp("ali1688_delivery_center", {shop_id:shop});
+  const {task_id,final_digest} = center.items[0];
+  await mcp("ali1688_review_listing", {shop_id:shop,request_key:"approve-" + task_id,
+    rows:[{task_id,final_digest,decision:"approved"}]});
+}
+
 test("Company scrape → stored ID → product edit → multipart draft → confirmed live receipt", async t => {
   const { app, actor, calls, wait, png } = await setup(t);
   const { api, mcp, shop, upload } = await actor("seller_owner");
@@ -404,7 +423,7 @@ test("Company scrape → stored ID → product edit → multipart draft → conf
   const id = { platform: "1688", platform_id: pid };
   const image = await upload();
   const edited = (await api("canvas/products/save", { ...id, version: list.records[0].version,
-    cargo_number: "Fixture-100", unit: "只", min_order: 2,
+    cargo_number: "Fixture-100", unit: "只", min_order: 2, process:"镀银", packed_weight_g:6,
     product_name: "Edited", attributes_json: [{ name: "材质", value: "925银" }], gallery_image_urls: [image], listing_json: { description: "shop details" } })).product;
   await api("canvas/products/save", { platform: "temu", product_name: "Other" }, 201);
   await api("canvas/products/save", { platform: "1688", product_name: "Other 1688" }, 201);
@@ -434,10 +453,13 @@ test("Company scrape → stored ID → product edit → multipart draft → conf
   assert.equal((await last()).draft_check.source, "existing");
   assert.equal(calls.filter(c => c.path === "/api/v1/offer/publish").length, 1);
   await upload();
+  assert.equal((await mcp("ali1688_publish_batch", { ...live, confirm:true },true)).code,"LISTING_APPROVAL_REQUIRED");
+  await approveDraft(mcp,shop);
   const receipt = await mcp("ali1688_publish_batch", { ...live, confirm: true });
   await wait();
   assert.equal((await last()).offer_id, "123");
   assert.equal(calls.at(-1).body.mode, "live");
+  assert.equal(calls.at(-1).body.draft_id,"456");
   assert.equal(calls.at(-1).body.confirm, true);
   assert.equal((await last()).status, "submitted");
   if (process.env.STARSPACE_TEST_SHOP) {
@@ -519,18 +541,24 @@ test("HTTP live retry requires fresh confirmation, and assets cannot be taken fr
   await b.api("1688/publish/batch", body, 400);
   assert.equal(calls.length, 0);
   const sku = [{ sku_price: "1.20", sku_stock: 11 }];
-  const saved = await a.api("canvas/products/save", { platform: "1688", product_name: "reject", gallery_image_urls: [url], sku }, 201);
+  const saved = await a.api("canvas/products/save", { platform: "1688", product_name: "live reject", cargo_number:"X", process:"镀银", packed_weight_g:6, unit:"只", min_order:1, gallery_image_urls: [url], sku }, 201);
   body.items[0] = { ...body.items[0], product_platform_id: saved.product.platform_id, shop_ids: [a.shop] };
+  await a.api("1688/publish/batch",{...body,mode:"draft"},202);
+  await wait();
+  await approveDraft(a.mcp,a.shop);
+  await a.upload();
   const queued = await a.api("1688/publish/batch", body, 202);
   await wait();
   const path = "1688/publish-tasks/" + queued.tasks[0].id + "/retry";
   await a.api(path, {}, 403);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  await a.api(path,{version:1,confirm:true},202);
+  await wait();
+  assert.equal(calls.length,3);
   await a.api("canvas/products/save", { platform: "1688", platform_id: saved.product.platform_id, version: 1, product_name: "fixed" });
   await a.upload();
-  await a.api(path, { version: 2, confirm: true }, 202);
-  await wait();
-  assert.equal((await a.api("1688/publish-tasks")).tasks[0].offer_id, "123");
+  await a.api(path, { version: 2, confirm: true }, 409);
+  assert.equal(calls.length,3);
 });
 
 test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID listing check", async t => {
@@ -549,7 +577,7 @@ test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID l
     assert.equal((await u.mcp("ali1688_sync_seller", { shop_id: u.shop }, true)).code, "SCOPE_INSUFFICIENT");
   }
   await sync(a.shop);
-  const p = (await a.mcp("canvas_save_product_draft", { platform: "1688", product_name: "样品",
+  const p = (await a.mcp("canvas_save_product_draft", { platform: "1688", product_name: "样品", cargo_number:"Y", process:"镀银", packed_weight_g:6, unit:"只", min_order:2,
     sku: [{ sku_price: "11.80", sku_stock: 3 }], main_image_url: await a.upload() })).product;
   const args = { products: [{ platform: "1688", platform_id: p.platform_id, version: p.version, min_order: 2 }],
     shop_ids: [a.shop], mode: "publish", confirm: true };
@@ -558,6 +586,11 @@ test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID l
   let checks = 0;
   const fetchPage = app.locals.ali1688.sellerFetcher;
   app.locals.ali1688.sellerFetcher = async () => { checks++; throw new Error("shop offline"); };
+  await a.mcp("ali1688_publish_batch",{...args,mode:"draft"});
+  await wait();
+  await approveDraft(a.mcp,a.shop);
+  await a.upload();
+  calls.length = 0;
   const { batch_id } = await a.mcp("ali1688_publish_batch", { ...args, verify_after_submit: true });
   await wait();
   assert.equal(checks, 1);
@@ -602,4 +635,227 @@ test("seller MCP only delivers after a later, same-tenant, same-shop, exact-ID l
   assert.equal(done.counts.verified, 1);
   assert.ok(!JSON.stringify(done).includes("shop_config"));
   assert.equal(calls.length, 1);
+});
+
+async function singleShop(t,count) {
+  const {app,actor,wait} = await setup(t);
+  const {api,mcp,shop} = await actor("listing_owner");
+  const seller = app.locals.ali1688, sent = [];
+  seller.mcpClient.publishOffer = async (_,req) => {
+    const n = Number(req.cargo_number.slice(1));
+    sent.push(req);
+    if (req.mode === "draft") return {task_id:req.task_id,draft_id:String(1000+n)};
+    assert.equal(req.draft_id,String(1000+n));
+    if (n === 8) throw new Error("no response");
+    return {task_id:req.task_id,offer_id:String(2000+n)};
+  };
+  seller.sellerFetcher = async () => ({groups:{},items:Array.from({length:7},(_,i) => ({
+    offer_id:String(2001+i),product:{list_filter:"all",status:i<5?"在售":"审核中"}
+  }))});
+  const products = [];
+  const image = n => "https://img.alicdn.com/" + n + ".jpg";
+  for (let i=1;i<=count;i++) {
+    const {product} = await api("canvas/products/save",{platform:"1688",product_name:"饰品" + i,cargo_number:"A" + i,
+      category_id:"333",min_order:2,unit:"只",process:"电镀",packed_weight_g:6,
+      gallery_image_urls:[image(1)],detail_image_urls:[image(2),image(3)],
+      sku:[{sku_id:"gold",SubSku1:"颜色:金色",sku_price:"4.24",sku_stock:0,sku_image_url:image(4)},
+        {sku_id:"silver",SubSku1:"颜色:银色",sku_price:"4.60",sku_stock:12,sku_image_url:image(5)}]},201);
+    products.push({product_platform:"1688",product_platform_id:product.platform_id,version:1});
+  }
+  const center = (opts={}) => api("1688/delivery_center",{shop_id:shop,...opts});
+  const submit = async (mode,items,key=mode) => {
+    const result = await api("1688/publish/batch",{request_key:key,mode,confirm:mode==="live",
+      items:items.map(p => ({...p,shop_ids:[shop]}))},202);
+    await wait();
+    return result;
+  };
+  const decide = async n => {
+    const rows = (await center()).items.map(({task_id,final_digest,cargo_number}) => ({
+      task_id,final_digest,decision:Number(cargo_number.slice(1)) <= n ? "approved" : "returned",reason:"核对库存"
+    }));
+    const body = {shop_id:shop,request_key:"review",rows};
+    const result = await mcp("ali1688_review_listing",body);
+    assert.equal(result.events.length,count);
+    assert.equal((await api("1688/review_listing",body)).replayed,true);
+    await api("1688/review_listing",{...body,rows:[{...rows[0],reason:"changed"}]},409);
+  };
+  return {seller,shop,products,api,mcp,center,submit,decide,sent,actor};
+}
+
+test("same shop approves A only, binds version and never resubmits the draft or live offer",async t => {
+  const {shop,products,api,mcp,center,submit,decide,sent,actor} = await singleShop(t,2);
+  const draft = await submit("draft",products);
+  assert.equal((await center()).counts.approval,2);
+  await decide(1);
+  const live = {mode:"live",confirm:true,items:products.map(p=>({...p,shop_ids:[shop]}))};
+  await api("1688/publish/batch",live,409);
+  const other = await actor("listing_other",["mcp:invoke","ali1688:read","products:read"]);
+  await other.api("1688/delivery_center",{shop_id:shop},404);
+  assert.equal((await other.mcp("ali1688_review_listing",{shop_id:shop,request_key:"x",rows:[
+    {task_id:draft.tasks[0].id,final_digest:"0".repeat(64),decision:"approved"}]},true)).code,"SCOPE_INSUFFICIENT");
+  const batch = await submit("live",products.slice(0,1));
+  assert.equal((await center()).counts.verified,0);
+  assert.equal((await submit("live",products.slice(0,1))).replayed,true);
+  await mcp("ali1688_reconcile_publish_batch",{batch_id:batch.batch_id});
+  const done = await center({batch_id:draft.batch_id});
+  assert.equal(done.counts.verified,1);
+  assert.equal(done.items.find(r=>r.cargo_number==="A2").status,"draft");
+  assert.equal(done.items.find(r=>r.cargo_number==="A1").history.length,2);
+  await api("1688/publish/batch",{...live,items:live.items.slice(0,1)},409);
+  assert.equal(sent.length,3);
+});
+
+test("ten products reconcile to five live, two pending, one unknown, two returned, including CSV",async t => {
+  const {products,api,center,submit,decide,sent,seller,shop} = await singleShop(t,10);
+  await submit("draft",products);
+  await decide(8);
+  const batch = await submit("live",products.slice(0,8));
+  for (let i=0;i<2;i++) await api("1688/publish-batches/" + batch.batch_id + "/reconcile",{});
+  const result = await center({csv:true});
+  assert.equal(result.counts.total,10);
+  assert.equal(result.counts.verified,5);
+  assert.equal(result.counts.unconfirmed,1);
+  assert.equal(result.batches.length,1);
+  assert.equal(result.batches[0].sku_count,20);
+  assert.equal(result.csv.split("\r\n").length,11);
+  assert.equal((await center({status:"submitted"})).counts.total,2);
+  assert.equal((await center({status:"attention"})).counts.total,2);
+  assert.equal((await center({query:"2001",csv:true})).csv.split("\r\n").length,2);
+  const unknown = result.items.find(r=>r.status==="unconfirmed");
+  const candidate = {shop_id:shop,task_id:unknown.task_id,final_digest:unknown.final_digest,
+    request_key:"manual",offer_id:"2008"};
+  await api("1688/record_listing_receipt",candidate);
+  assert.equal((await api("1688/record_listing_receipt",candidate)).replayed,true);
+  await api("1688/publish-tasks/"+unknown.task_id+"/retry",{confirm:true,version:1},409);
+  const reconcile = () => api("1688/publish-batches/" + batch.batch_id + "/reconcile",{});
+  await reconcile();
+  assert.equal((await center()).counts.verified,5);
+  seller.sellerFetcher = async()=>({groups:{},items:[{offer_id:"2008",product:{list_filter:"valid",status:"在售"}}]});
+  await reconcile();
+  assert.equal((await center()).counts.verified,5,"a number alone is insufficient for a manual receipt");
+  const {SellerSnapshot}=require("../src/services/ali1688-seller-data");
+  const page = (cargoNumber,subject) => {
+    const snapshot = new SellerSnapshot();
+    snapshot.accept({kind:"offers",filter:"valid"},{ret:["SUCCESS::ok"],data:{items:[
+      {offerId:"2008",subject,cargoNumber,statusName:"在售"}
+    ]}});
+    return snapshot.finish();
+  };
+  seller.sellerFetcher = async()=>page("OTHER",unknown.title);
+  await reconcile();
+  assert.equal((await center()).counts.verified,5,"a different cargo number must not match");
+  seller.sellerFetcher = async()=>page(unknown.cargo_number,"另一款");
+  await reconcile();
+  assert.equal((await center()).counts.verified,5,"a conflicting seller title must not match");
+  const candidateAfter = (await center()).items.find(r=>r.task_id===unknown.task_id);
+  assert.equal(candidateAfter.stage,"manual_pending");
+  assert.equal(candidateAfter.url,null);
+  seller.sellerFetcher = async()=>page(unknown.cargo_number,unknown.title);
+  await reconcile();
+  assert.equal((await center()).counts.verified,6);
+  assert.equal(sent.length,18);
+});
+
+test("conflicting automatic receipts cannot deliver multiple products from one seller offer",async t => {
+  const {products,api,center,submit,decide,seller,shop} = await singleShop(t,3);
+  await submit("draft",products);
+  await decide(3);
+  seller.mcpClient.publishOffer=async (_,row)=>({task_id:row.task_id,offer_id:"2400"});
+  const batch=await submit("live",products);
+  seller.sellerFetcher=async()=>({groups:{},items:[{offer_id:"2400",product:{list_filter:"valid",status:"在售"}}]});
+  await api("1688/shops/"+shop+"/seller/sync",{});
+  const delivery=await api("1688/publish-batches/"+batch.batch_id+"/delivery");
+  assert.equal(delivery.counts.verified,0);
+  assert.equal(delivery.items.length,3);
+  for (const row of delivery.items) {
+    assert.equal(row.status,"unconfirmed");
+    assert.equal(row.error_code,"OFFER_ID_CONFLICT");
+    assert.equal(row.conflicting_offer_id,"2400");
+    assert.equal(row.url,null);
+  }
+  assert.equal((await center()).counts.verified,0);
+});
+
+test("explicit delisting clears current delivery while retaining the original verification",async t => {
+  const {products,api,center,submit,decide,seller,shop,sent} = await singleShop(t,1);
+  await submit("draft",products);
+  await decide(1);
+  const batch=await submit("live",products);
+  const sync=async status=>{
+    seller.sellerFetcher=async()=>({groups:{},items:status ? [
+      {offer_id:"2001",product:{list_filter:"all",status,cargo_number:"A1"}}
+    ] : []});
+    await new Promise(resolve=>setTimeout(resolve,5));
+    return api("1688/shops/"+shop+"/seller/sync",{});
+  };
+  const delivery=()=>api("1688/publish-batches/"+batch.batch_id+"/delivery");
+  await sync("在售");
+  const first=(await center()).items[0];
+  assert.ok(first.verified && first.url && first.first_verified_at);
+  await sync(null);
+  assert.equal((await delivery()).counts.verified,1,"partial pages do not prove delisting");
+  await sync("已下架");
+  const removed=await center({csv:true});
+  assert.equal(removed.counts.verified,0);
+  assert.equal(removed.items[0].platform_status,"已下架");
+  assert.equal(removed.items[0].group,"attention");
+  assert.equal(removed.items[0].stage,"seller_offline");
+  assert.equal(removed.items[0].url,null);
+  assert.equal(removed.items[0].first_verified_at,first.first_verified_at);
+  assert.ok(removed.csv.includes(first.first_verified_at));
+  const receipt=await delivery();
+  assert.equal(receipt.counts.verified,0);
+  assert.equal(receipt.items[0].url,null);
+  assert.equal(receipt.items[0].first_verified_at,first.first_verified_at);
+  await sync("在售");
+  assert.equal((await center()).counts.verified,1);
+  assert.equal((await delivery()).items[0].first_verified_at,first.first_verified_at);
+  assert.equal(sent.length,2);
+});
+
+test("offline template conflicts, required data and approval invalidation are scoped to the shop and category",async t => {
+  const {shop,products,api,center,submit,decide,sent} = await singleShop(t,1);
+  const target = {shop_id:shop,cat_id:"333"};
+  const snapshot = {id:"base",cat_id:"333",shop:"listing_owner",captured:"2026-01-01",modified:"2025-12-31",
+    fields:{title:"F136","attr.牌号":"G23",unit:"对",description:"店铺说明",related_offers:"other"}};
+  const select = { ...target,snapshot,expected_version:null,request_key:"select" };
+  await api("1688/select_listing_template",{...select,snapshot:{...snapshot,shop:"elsewhere"}},409);
+  const v = (await api("1688/select_listing_template",select)).events[0].event_id;
+  const check = (await api("1688/listing_preview",{shop_id:shop,products})).items[0];
+  assert.equal(check.sku[0].sku_stock,0);
+  assert.equal(check.fields.find(f=>f.field==="attr.牌号").reason,"材质牌号冲突");
+  assert.equal(check.fields.find(f=>f.field==="unit").final,"只");
+  assert.equal(check.fields.find(f=>f.field==="description").final,"店铺说明");
+  assert.equal(sent.length,0);
+  await submit("draft",products);
+  assert.equal(sent[0].product.listing_json.description,"店铺说明");
+  assert.equal((await api("products/1688/"+products[0].product_platform_id)).product.version,1);
+  await decide(1);
+  await api("1688/select_listing_template",{...select,expected_version:v,request_key:"select2",
+    snapshot:{...snapshot,required:["attr.牌号"]}});
+  assert.equal((await center()).items[0].approval,"expired");
+  await api("1688/publish/batch",{mode:"live",confirm:true,items:[{...products[0],shop_ids:[shop]}]},409);
+  assert.equal(sent.length,1);
+});
+
+test("queued live work rejects changed freight and only the changed product loses approval",async t=>{
+  const {shop,products,api,center,submit,decide,sent,seller} = await singleShop(t,2);
+  await submit("draft",products);
+  await decide(2);
+  await api("canvas/products/save",{platform:"1688",platform_id:products[0].product_platform_id,version:1,product_name:"changed"});
+  const states=(await center()).items;
+  assert.equal(states.find(r=>r.cargo_number==="A1").approval,"expired");
+  assert.equal(states.find(r=>r.cargo_number==="A2").approval,"approved");
+  let unblock;
+  const gate = new Promise(resolve=>{unblock=resolve;});
+  seller._enqueueShopPublishLane(shop,()=>gate);
+  try {
+    await api("1688/publish/batch",{mode:"live",confirm:true,items:[{...products[1],shop_ids:[shop]}]},202);
+    await api("1688/shops/"+shop+"/config",{freight_template:"changed"},200,"PATCH");
+  } finally { unblock(); }
+  await Promise.all(seller.shopPublishQueues.values());
+  assert.equal(sent.length,2);
+  const failed=(await center()).items.find(r=>r.cargo_number==="A2");
+  assert.equal(failed.error_code,"LISTING_APPROVAL_REQUIRED");
+  await api("1688/publish-tasks/"+failed.task_id+"/retry",{version:1,confirm:true},409);
 });

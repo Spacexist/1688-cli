@@ -12,7 +12,8 @@ function shopBinding(shop) {
 }
 
 function pauseRequired(code) {
-  return code === "LOGIN_REQUIRED" || code === "VERIFICATION_REQUIRED";
+  return ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "CDP_UNBOUND", "CDP_PORT_BUSY", "CDP_NOT_READY",
+    "CDP_ADDRESS_INVALID", "ALI1688_DAEMON_NOT_READY"].includes(code);
 }
 
 function draftReceipt(source) {
@@ -38,6 +39,7 @@ class DraftService {
 
   assertBinding(task, shop) {
     const current = this.seller.sellerShop(task.shop_id, task.tenant_id);
+    if (task.payload.matrix && (!shop.cdp || !task.payload.shop_binding)) throw appError("请核对独立实例。",409,"CDP_UNBOUND");
     if (shop.id !== task.shop_id || !shop.login_username || shop.login_username !== current.login_username ||
         shop.mcp_url !== current.mcp_url || JSON.stringify(shop.cdp) !== JSON.stringify(current.cdp) ||
         (task.payload.shop_binding && task.payload.shop_binding !== shopBinding(current))) {
@@ -53,6 +55,7 @@ class DraftService {
       throw appError("请先在该店铺登录原账号并检查登录状态。", 409, "LOGIN_REQUIRED");
     }
     this.assertBinding(task, shop);
+    this.repo.updateShopStatus(shop.id, { login_status: "online", verified_at: new Date().toISOString() }, task.tenant_id);
   }
 
   async inspect(task, shop, id) {

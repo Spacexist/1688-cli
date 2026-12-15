@@ -2,7 +2,7 @@ const express = require("express");
 const { validate } = require("../middleware/validate");
 const {
   sellerShopSchema, sellerQuerySchema, sellerOfferParams, deliveryParams,
-  cdpConfigSchema, cdpIdSchema,
+  cdpConfigSchema, cdpIdSchema, approvalSchema, matrixQuery, orderImportSchema,
   publishConfigSchema,
   upsertShopSchema,
   scrapeCompanySchema,
@@ -60,11 +60,23 @@ function createAli1688Router(options = {}) {
   router.post("/1688/scrape-templates/:templateId/run", scrape1688, controller.runScrapeTemplate.bind(controller));
 
   router.get("/1688/publish-tasks", read1688, controller.listPublishTasks.bind(controller));
+  router.post("/1688/publish/preview", [...feature1688, ...scope("ali1688:read"), ...scope("products:read")],
+    validate(publishBatchSchema), controller.matrixAction.bind(controller, "preview"));
+  router.post("/1688/publish/approve", [...publish1688, ...scope("ali1688:approve"), ...scope("products:read"), ...scope("ali1688:read")],
+    validate(approvalSchema), controller.matrixAction.bind(controller, "approve"));
+  router.post("/1688/matrix/summary", [...feature1688, ...scope("ali1688:orders"), ...scope("ali1688:read")],
+    validate(matrixQuery), controller.matrixAction.bind(controller, "summary"));
+  router.post("/1688/matrix/orders", [...traffic1688, ...scope("ali1688:orders")],
+    validate(orderImportSchema), controller.matrixAction.bind(controller, "importOrders"));
   router.post("/1688/publish/batch", publish1688, validate(publishBatchSchema, "body"), controller.startPublishBatch.bind(controller));
   router.post("/1688/publish-tasks/:taskId/retry", publish1688, controller.retryPublishTask.bind(controller));
 
   const sellerRead = [...feature1688, ...scope("ali1688:read")];
   const productionRead = [...sellerRead, ...scope("products:read")];
+  for (const action of require("../modules/ali1688/listing").actions) {
+    router.post("/1688/" + action.name, [...productionRead,...scope(action.scope)], validate(action.schema),
+      controller.listingAction.bind(controller,action.handle));
+  }
   const draftGuard = scope("ali1688:publish").map(check => (req, res, next) =>
     req.validatedBody.goal === "draft" ? check(req, res, next) : next());
   router.post("/production/runs", productionRead, validate(productionRunSchema), draftGuard,

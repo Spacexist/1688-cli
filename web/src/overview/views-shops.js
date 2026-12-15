@@ -14,7 +14,7 @@ function statusMeta(st) {
 function taskBadge(status) {
   if (status === "submitted") return '<span class="ov-badge warn">待核实上架</span>';
   if (status === "live") return '<span class="ov-badge ok">已上架</span>';
-  if (status === "draft") return '<span class="ov-badge info">草稿成功</span>';
+  if (status === "draft") return '<span class="ov-badge info">草稿待核验</span>';
   if (status === "paused_human") return '<span class="ov-badge warn">需验证</span>';
   if (status === "unconfirmed") return '<span class="ov-badge warn">待核对</span>';
   if (status === "failed") return '<span class="ov-badge err">失败</span>';
@@ -23,7 +23,14 @@ function taskBadge(status) {
 
 export function renderPublishMatrixView() {
   const shops = store.shops || [];
-  const tasks = store.publishTasks || [];
+  const scope = store.publisher.scope;
+  const matches = row => scope === "all" || String(row.shop_id) === scope;
+  const history = (store.publishTasks || []).filter(matches);
+  const promoted = new Set(history.map(t => t.payload?.matrix?.approval?.task_id));
+  const tasks = history.filter(t => !promoted.has(t.id));
+  const summaries = store.matrixSummary?.shops?.filter(matches);
+  const live = tasks.filter(t => t.status === "live" && t.stage === "seller_verified").length;
+  const drafts = tasks.filter(t => t.status === "draft" && t.draft_id).length;
 
 
   return `
@@ -31,7 +38,7 @@ export function renderPublishMatrixView() {
     <section class="ov-card">
       <div class="ov-card-head">
         <div>
-          <h2 class="ov-card-title">1688 多店铺矩阵 (${shops.length})</h2>
+          <h2 class="ov-card-title">店铺连接 · ${shops.length} 家</h2>
 
         </div>
         <div class="ov-row">
@@ -55,12 +62,13 @@ export function renderPublishMatrixView() {
                     <span class="ov-dot" style="background:${esc(cfg.accent_color || "#e58352")};width:9px;height:9px;"></span>
                     <div style="min-width:0;">
                       <div class="ov-ellipsis" style="font-weight:700;">${esc(s.name)}</div>
-                      <div style="font-size:11px;color:var(--text-3);">${esc([s.login_username || s.shop_key, s.port && "端口 " + s.port].filter(Boolean).join(" · "))}</div>
+                      <div style="font-size:11px;color:var(--text-3);">${esc(s.login_username || "账号待核验")} · ${s.cdp ? (s.connection === "connected" ? "已连接" : s.connection === "offline" ? "连接中断" : "已绑定，待检查") : "未绑定"}</div>
                     </div>
                   </div>
                   <span class="ov-badge ${st.cls}">${esc(st.text)}</span>
                 </div>
 
+                <div class="matrix-meta">最近身份核验 · ${s.verified_at ? fmtTime(s.verified_at) : "暂无记录"}</div>
                 <div class="ov-row wrap" style="gap:6px;">
                   ${cfg.template_shop ? `<span class="ov-badge ac">套版: ${esc(cfg.template_shop)}</span>` : ""}
                   <span class="ov-badge ov-mono">类目 ${esc(cfg.default_cat_id || "1037271")}</span>
@@ -69,12 +77,11 @@ export function renderPublishMatrixView() {
                 <div class="ov-prog"><span style="width:${pct}%;${rem < 60 ? "background:var(--warn);" : ""}"></span></div>
 
                 <div class="ov-row wrap" style="justify-content:flex-end;gap:5px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">cdp-${s.id} 浏览器登录</button>
-                  ${s.cdp ? `<span>${esc(s.cdp.ip)}:${esc(s.cdp.port)}</span>` : `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-qr="${s.id}">扫码</button>`}
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cdp="${s.id}">浏览器设置</button>
+                  ${s.cdp || s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>` : ""}
+                  ${s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cdp="${s.id}">管理连接</button>` : ""}
                   ${!s.cdp ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>` : ""}
                   <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cfg="${s.id}">模板</button>
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">验态</button>
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">核验账号</button>
                   <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
                 </div>
               </div>
@@ -85,7 +92,7 @@ export function renderPublishMatrixView() {
     </section>
 
     <!-- 2. Batch Multi-Shop Publish Launcher & Queue -->
-    <section class="ov-grid ov-g2">
+    <section class="ov-grid ov-g2 matrix-work">
       <div class="ov-card ov-publisher">
         ${renderPublisher(store.publisher, store, { esc, safeUrl })}
       </div>
@@ -93,8 +100,8 @@ export function renderPublishMatrixView() {
       <div class="ov-card">
         <div class="ov-card-head">
           <div>
-            <h2 class="ov-card-title">发品任务队列 (${tasks.length})</h2>
-
+            <h2 class="ov-card-title">最近任务 · ${tasks.length} 行</h2>
+            <div class="matrix-meta">已核实在售 ${live} · 保留草稿 ${drafts} · 随店铺筛选</div>
           </div>
           <button class="ov-btn-secondary ov-btn-sm" type="button" data-act="refresh-publish">刷新</button>
         </div>
@@ -102,18 +109,21 @@ export function renderPublishMatrixView() {
           ${tasks.length ? tasks.map(t => {
             const shop = shops.find(s => Number(s.id) === Number(t.shop_id));
             return `
-              <div class="ov-list-item">
+              <div class="ov-list-item matrix-task">
                 <div style="min-width:0;flex:1;">
                   <div class="ov-row" style="gap:6px;">
                     <span class="ov-badge">${esc(shop?.name || `店铺#${t.shop_id}`)}</span>
                     <span class="ov-ellipsis" style="font-weight:600;">${esc(t.product_name || t.product_platform_id)}</span>
                   </div>
                   <div style="font-size:11px;color:var(--text-3);margin-top:3px;">
-                    ${t.offer_id ? `OfferID: ${esc(t.offer_id)}` : t.draft_id ? `草稿: ${esc(t.draft_id)}` : esc(t.error_message || t.stage)} · ${fmtTime(t.updated_at)}
+                    ${t.error_message ? `<div class="matrix-alert">${esc(t.error_message)}</div>` : ""}
+                    ${esc(t.cargo_number)} · ${t.offer_id ? `商品号 ${esc(t.offer_id)}` : t.draft_id ? `草稿 ${esc(t.draft_id)}` : esc(t.stage)} · ${fmtTime(t.updated_at)}
                   </div>
                 </div>
                 <div class="ov-row">
-                  ${taskBadge(t.status)}
+                  ${t.stage === "draft_verified" ? '<span class="ov-badge ok">草稿已核验</span>' : taskBadge(t.status)}
+                  ${t.stage === "draft_verified" && t.payload?.matrix ? `<button type="button" class="ov-btn-primary ov-btn-sm" data-matrix-approve="${esc(t.id)}">审批上架</button>` : ""}
+                  ${t.batch_id && (t.status === "unconfirmed" || (t.status === "draft" && t.stage !== "draft_verified")) ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-matrix-check="${esc(t.batch_id)}">回查批次</button>` : ""}
                   ${t.status === "submitted" ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-verify-offer="${esc(t.shop_id)}">同步核对</button>` : ""}
                   ${t.batch_id ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-delivery="${esc(t.batch_id)}">交付单</button>` : ""}
                   ${t.status === "failed" || (t.status === "paused_human" && shop?.login_status === "online")
@@ -124,6 +134,14 @@ export function renderPublishMatrixView() {
           }).join("") : '<div class="ov-empty">暂无多店发品任务记录</div>'}
         </div>
       </div>
+    </section>
+    <section class="ov-card">
+      <h2 class="ov-card-title">分店经营与订单</h2>
+      <p class="matrix-meta">卖家快照和人工导入分列。未提供的数据以「—」标示。</p>
+      <div class="matrix-summary">${summaries?.length ? summaries.map(r => `<article>
+        <strong>${esc(r.shop_name)}</strong><div>待发货 ${r.shipping ?? "—"} · 待付款 ${r.unpaid ?? "—"} · 退款中 ${r.refunds ?? "—"}</div>
+        <div class="matrix-meta">${r.synced_at ? (r.source === "archive" ? "归档 " : "卖家快照 ") + fmtTime(r.synced_at) : "尚无快照"} · 导入订单 ${r.imported_orders ?? "—"}</div>
+      </article>`).join("") : "暂无可查看的分店数据"}</div>
     </section>
   `;
 }
@@ -457,6 +475,7 @@ export function renderShopModal(mode, shop = null) {
     const c = shop.cdp || {ip:"127.0.0.1",port:9221+shop.id%5000,language:"zh-CN",width:1366,height:900};
     return `
       <div class="ov-row between"><h2 class="ov-card-title">cdp-${shop.id} · ${esc(shop.name)}</h2><button class="ov-btn-secondary" data-close-modal="1">关闭</button></div>
+      <p>独立资料目录 · tenant_${shop.tenant_id}/cdp/${shop.id}/profile</p>
       <p>${shop.cdp ? "修改前请关闭该实例。" : "首次保存会切换到独立的 Chrome 目录，需要重新登录。"}仅限本机使用，保存后不会弹出浏览器。</p>
       <form id="ovShopCdpForm" data-shop-id="${shop.id}" class="ov-grid">
         <label class="ov-field">本机回环 IP<input class="ov-input" name="ip" value="${esc(c.ip)}" required></label>
@@ -528,4 +547,31 @@ export function renderShopModal(mode, shop = null) {
     `;
   }
   return "";
+}
+
+export function renderShopDelivery({counts, items, shops}) {
+  const summary = shops.map(s => {
+    const name = items.find(t => t.shop_id === s.shop_id)?.shop_name;
+    return `<div>${esc(name)} · 已核实在售 ${s.verified} · 保留草稿 ${s.drafts}</div>`;
+  }).join("");
+  return `<div class="ov-row between"><h2>分店交付单</h2><button class="ov-btn-secondary" data-close-drawer>关闭</button></div>
+    <p>共 ${counts.total} 行 · 已核实在售 ${counts.verified} · 保留草稿 ${counts.drafts}</p>
+    <div class="matrix-meta">${summary}</div>
+    <div class="matrix-summary matrix-delivery">${items.map(t => {
+      const approval = t.matrix?.approval;
+      const evidence = t.draft_check;
+      const reason = [...(evidence?.missing || []), ...(evidence?.differences || []).map(d =>
+        `${d.field} · 预期 ${d.expected} · 平台 ${d.actual}`)];
+      const link = t.verified ? t.url : t.draft_url;
+      return `<article><strong>${esc(t.shop_name)} · ${esc(t.cargo_number || t.product_platform_id)} · v${t.product_version || "—"}</strong>
+        <div>${esc(t.product_name)}</div>
+        <div>${t.stage === "draft_verified" ? "草稿已核验" : taskBadge(t.status)}
+          ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${t.verified ? "查看在售商品" : "打开草稿"}</a>` : ""}</div>
+        <div>草稿号 ${esc(t.draft_id || t.source_draft_id || "—")} · 商品号 ${esc(t.offer_id || "—")}</div>
+        ${approval ? `<div>审批人 #${approval.user} · ${fmtTime(approval.at)}</div>` : ""}
+        ${t.error_message ? `<p class="matrix-alert">${esc(t.error_message)}</p>` : ""}
+        ${reason.map(r => `<div class="matrix-alert">${esc(r)}</div>`).join("")}
+        <div class="matrix-meta">${esc(t.task_id)} · ${fmtTime(t.updated_at)}</div>
+      </article>`;
+    }).join("")}</div>`;
 }

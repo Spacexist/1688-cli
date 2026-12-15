@@ -15,3 +15,30 @@
 在安装目录中将下文的 `starspace` 替换为 `node node_modules/starspace-studio-cli/cli/portable.cjs`。每次调用先从 stderr 读取项目简介。使用 `--json` 时仅解析 stdout，按退出码和 ok 判断结果。
 
 由用户在本机配置 STARSPACE_URL 和 STARSPACE_TOKEN，或使用已有登录配置。生产服务只用 HTTPS。不要在对话、日志或下载链接里写入令牌。经用户授权后，先运行 `starspace product list --limit 5 --json`，再用 `starspace product get --id <编号> --json` 核对工作区和商品版本。写入时携带 --version，冲突后重新读取。删除、付费和对外提交均需单独授权。
+
+## 店铺控制台
+
+```powershell
+starspace tool list --json
+starspace tool show --name ali1688_listing_preview --json
+starspace tool call --name ali1688_list_shops --json
+starspace shop --action list --json
+starspace shop --action cdp --json
+starspace listing --action preview --file preview.json --json
+starspace ops --action board --file board.json --json
+starspace matrix --action summary --json
+```
+
+四个命令组使用固定的 HTTP 路径。用 `--help` 查看动作。工具发现与通用工具调用使用授权清单和 HTTP MCP，需 `mcp:invoke`。共享的草稿、单店正式提交和重试也先查清单，防止旧版服务忽略审批字段。当前账号查不到能力或收到 404 时检查服务版本与权限，勿改走旧版发布接口。不同服务的字段名可能不同，`tool show` 返回该工具的输入定义。下面的示例均为 HTTP 命令组格式。
+
+| 命令组 | 操作与输入 |
+|---|---|
+| `shop` | `list` 列店，`cdp` 读路由，`tasks` 读任务。其余动作带 `shop_id`，创建仅用 `name`。`status` 主动检查账号，`login` 请求在适配器所在电脑打开登录窗口，完成原生验证后重新检查。`configure` 配置本机回环地址和端口，`config` 修改店铺设置，`sync` 同步卖家数据。后三项、登录、创建和移除都要 `--apply`。 |
+| `listing` | `preview` 使用 `{"shop_id":1,"products":[{"product_platform":"1688","product_platform_id":"TEST-A1","version":1}]}`。模板读取用 `templates`，保存用 `select`。预检后核对摘要再 `draft`。用 `center` 加 `shop_id` 回读任务、审批和交付，`csv:true` 返回 CSV 字符串。`review` 逐款批准或退回，`receipt` 补录需回查，`publish` 才是正式提交。 |
+| `ops` | `shops` 查看获授权的店铺。`board` 使用 `{"shop_id":1,"start":"2026-12-10","end":"2026-12-16","period":"day"}`。`preview` 返回操作版本。`submit` 和 `update` 沿用文件内 `confirm:true` 与 `request_key`，只处理人工待办。导入、同步、定时、关注、选款、待办、策略和账号操作要 `--apply`。`account` 仅限管理员登录会话。 |
+| `matrix` | `summary` 读取摘要，`orders` 导入脱敏记录。`preview` 使用 `{"items":[{"product_platform":"1688","product_platform_id":"TEST-A1","version":1,"shop_ids":[1,2]}]}`。每行返回对应店铺的 `config_version`，确认后映射到对应商品的 `config_versions`。`draft` 仅保存草稿。**`approve` 会批准并正式提交一条已核验的草稿**，须核对店铺、版本、草稿号、任务号、请求号及明确授权。 |
+
+- 文件是 UTF-8 JSON 对象。单店批次使用 `items`，每款只有同一个目标店铺，携带其 `shop_ids`、`version` 和对应的 `final_digest`。矩阵批次使用逐店配置摘要。所有批次填写稳定的 `request_key`。选模板、审批、补录、导入订单、建草稿、正式提交及重试要 `--apply`。单店正式提交、多店批准提交和正式重试还要文件内 `confirm:true`，逐款授权后才可执行。
+- 单店与矩阵共用 `delivery`、`reconcile` 和 `retry`。前两者按 `batch_id` 查询交付或回查原任务，多店可带 `shop_id`。重试仅用于原因已排除且明确未发送的失败或暂停任务，提供 `task_id`、`version`、`expectedMode`（`draft` 或 `live`）。网络中断或结果不明先回查，不换请求号重发，不在 HTTP 与工具调用之间切换重放。遇到验证、限流或账号不符，暂停该店并等复核。
+- `tool call` 采用工具本身的字段，非只读需 `--apply`。计费还要 `--max-credits`。生图必须与文件内 `max_credits` 一致并提供 `request_key`，张数和总预算按本次授权核定。文案用 `client_operation_id`，仅接受固定单价、余额足够且估价不超预算的服务，估价无法锁定结算价格。登录二维码需另给 `--out` 私有新 PNG 文件，只向该店操作员展示，扫码后删除。
+- `shop --action remove` 删除当前工作区指定店铺绑定，关联的本地记录可能级联删除。仅在已确认目标和备份、完成原任务核对并取得删除授权后执行，无自动恢复。所有命令均不自动重发店铺写入。不要将登录文件、二维码、请求文件或回执提交到 Git。

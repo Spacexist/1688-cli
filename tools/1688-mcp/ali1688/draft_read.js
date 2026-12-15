@@ -1,4 +1,4 @@
-async (fields, request) => {
+async (fields, request, verifiedOriginals) => {
   const { selectors: sel, one, visible, wait, column } = fields;
   const { product, draft_id } = request;
   const sameDraft = () => {
@@ -39,6 +39,10 @@ async (fields, request) => {
   control("cargo_number", request.cargo_number, one(document, sel.cargo));
   control("title", product.title, subject);
   control("unit", product.unit, one(document, sel.unit));
+  for (const [key, name] of [["send_address","sendAddress"],["freight_template","freightTemplate"],["user_category","userCategory"]]) {
+    const value = product.shop_config?.[key];
+    if (value) control(key, value, one(document, '[name="'+name+'"],[name="'+name+'Id"]'));
+  }
   if (product.process) control("process", product.process, one(document, sel.process));
   for (const a of product.attributes_json || []) {
     control("attributes_json." + a.Name, a.Value, fields.attribute(a.Name));
@@ -50,8 +54,8 @@ async (fields, request) => {
 
   // Verify the exact position of every original. A CDN thumbnail, matching
   // filename or image count alone cannot identify a workspace asset.
-  function images(key, selector, refs = []) {
-    const nodes = [...document.querySelectorAll(":is(" + selector + ") img")];
+  function images(key, selector, refs = [], root = document) {
+    const nodes = [...root.querySelectorAll(":is(" + selector + ") img")];
     if (nodes.length !== refs.length) diff(key + ".length", refs.length, nodes.length);
     refs.forEach((ref, i) => {
       const image = nodes[i], field = key + "[" + i + "]";
@@ -71,32 +75,50 @@ async (fields, request) => {
   images("gallery_image_urls", sel.gallery, product.gallery_image_urls || []);
   images("detail_image_urls", sel.details, product.detail_image_urls || []);
 
-  const sku = product.sku?.[0];
+  const skus = product.sku || [], multi = skus.length > 1;
   const interval = one(document, sel.interval), table = one(document, sel.skuTable);
-  const rows = [...(table || document).querySelectorAll(table ? "tbody tr" : sel.rows)].filter(visible);
-  if (!sku || product.sku.length !== 1 || rows.length > 1 || (table && !rows.length)) {
-    missing.add("single_sku");
-  } else {
-    const row = rows[0] || document, tier = interval && one(interval, "tbody tr");
-    const priceEl = interval ? tier && column(interval, tier, "单价") : one(row, sel.sku_price);
-    const orderEl = interval ? tier && column(interval, tier, "购买数量") : one(document, sel.min_order);
+  const rows = fields.skuRows(table);
+  const tier = interval && one(interval, "tbody tr");
+  const orderEl = interval ? tier && column(interval, tier, "购买数量") : one(document, sel.min_order);
+  control("min_order", product.min_order, orderEl, true);
+  const match = multi ? fields.matchRows(skus, rows, table) : {aligned:[{row:rows[0] || document}], issues:[]};
+  if (!multi && (!skus.length || rows.length > 1 || table && !rows.length)) missing.add("single_sku");
+  for (const issue of match.issues) missing.add(issue);
+  skus.forEach((sku, i) => {
+    const {row, label} = match.aligned[i];
+    if (!row) return;
+    const prefix = multi ? label + "." : "";
+    const priceEl = interval ? tier && column(interval, tier, "单价") : one(row, sel.sku_price) || table && column(table, row, "单价");
     const stockEl = table ? column(table, row, "可售数量") : one(row, sel.sku_stock);
-    control("sku_price", sku.sku_price, priceEl, true);
-    control("sku_stock", sku.sku_stock, stockEl, true);
-    control("min_order", product.min_order, orderEl, true);
-    if (sku.sku_id && !/^sku-[0-9a-f-]{36}$/i.test(sku.sku_id)) {
-      control("sku_id", sku.sku_id, one(row, sel.sku_id) || table && column(table, row, "商家编码"));
-    }
+    control(prefix + "sku_price", sku.sku_price, priceEl, true);
+    control(prefix + "sku_stock", sku.sku_stock, stockEl, true);
+    if (fields.codeOf(sku)) control(prefix + "sku_id", fields.codeOf(sku), fields.codeInput(row, table));
     for (const key of ["SubSku1","SubSku2"]) {
-      if (!sku[key]) continue;
-      const el = one(row, 'input[name="' + key + '" i]');
-      if (el || !fields.specMatches(row, key, sku[key])) control(key, sku[key], el);
+      if (sku[key] && !fields.specEqual(row, key, sku[key])) control(prefix + key, sku[key], fields.specInput(row, key, sku[key]));
     }
     for (const {key, el, value} of fields.measurements(product, sku, row)) {
-      if (!Number.isFinite(value)) missing.add(key);
-      else control(key, value, el, true);
+      if (i && key === "packed_weight_g") continue;
+      const name = key === "packed_weight_g" ? key : prefix + key;
+      if (!Number.isFinite(value)) missing.add(name);
+      else control(name, value, el, true);
     }
-    images("sku_image_urls", sel.skuImage, fields.skuImages(sku));
+    images(prefix + "sku_image_urls", sel.skuImage, fields.skuImages(sku), multi ? row : document);
+  });
+  if (!sameDraft()) return null;
+  if (verifiedOriginals !== undefined) {
+    // Recheck the same form in the click's event loop turn, including CDN
+    // originals whose hashes were verified by Go during the first read.
+    if (request.mode !== "live" || request.confirm !== true || !Array.isArray(verifiedOriginals) ||
+        missing.size || differences.length || originals.length !== verifiedOriginals.length ||
+        originals.some(({field,digest,src},i) => {
+          const prior = verifiedOriginals[i];
+          return prior.Field !== field || prior.Digest !== digest || prior.Src !== src;
+        })) return false;
+    const actions = [...document.querySelectorAll('button,[role="button"],input[type="submit"],a.next-btn')]
+      .filter(el => visible(el) && /^(发布|确认发布|立即发布|发布商品|同意协议并发布)$/.test((el.innerText || el.value || "").trim()));
+    if (actions.length !== 1 || actions[0].disabled || actions[0].getAttribute("aria-disabled") === "true") return false;
+    actions[0].click();
+    return true;
   }
   return { draft_id, reopened:true, differences, missing:[...missing], originals };
 }

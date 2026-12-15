@@ -24,6 +24,8 @@ func TestOfferValidation(t *testing.T) {
 	in := OfferRequest{TaskID: "task", Mode: "live", CatID: "123", Product: OfferProduct{Title: "Test", Gallery: []string{"main"}, SKU: []OfferSKU{{Price: "1.20", Stock: "3"}}}}
 	require.Error(t, in.Validate())
 	in.Confirm = true
+	require.Error(t, in.Validate())
+	in.ShopID, in.ExpectedUsername, in.DraftID = 1, "fixture", "456"
 	require.NoError(t, in.Validate())
 	minimum := int32(2)
 	in.Product.MinOrder = &minimum
@@ -55,7 +57,7 @@ func TestDraftPageAndMeasurements(t *testing.T) {
 	require.NoError(t, in.Validate())
 	require.Equal(t, OfferMeasure("6.7"), in.Product.SKU[0].Width)
 	require.Empty(t, in.Product.PackedWeightG)
-	require.ErrorContains(t, in.validateSingleDraft(), "完整货号、销售单位、主图、起订量")
+	require.ErrorContains(t, in.validateDraftFields(), "完整货号、销售单位、主图、起订量")
 	const base = "https://offer-new.1688.com/popular/publish.htm?catId=123"
 	for _, address := range []string{base, base + "&draftId=555", base + "&offerDraftId=555",
 		base + "&offerId=666", base + "&catId=999", "https://offer-new.1688.com/popular/publish.htm?catId=999",
@@ -210,7 +212,7 @@ func TestMerchantForm(t *testing.T) {
 		require.Equal(t, 0, p.MustEval(`() => window.submissions`).Int())
 		require.Empty(t, p.MustEval(`() => document.querySelector("[name=packageWeight]").value`).Str())
 		in.Product.PackedWeightG, in.Product.Process = "12", "切换账号"
-		require.NoError(t, in.validateSingleDraft())
+		require.NoError(t, in.validateDraftFields())
 		_, err = PublishOffer(ctx, p, in)
 		require.ErrorIs(t, err, alierr.ErrLoginRequired)
 		require.Equal(t, 0, p.MustEval(`() => window.submissions`).Int())
@@ -259,18 +261,19 @@ func TestMerchantForm(t *testing.T) {
 			in.Product.Gallery = []string{ref}
 			in.Product.Details = []string{ref}
 			out, err := fillAndSubmit(ctx, p, in, srv.URL)
-			require.NoError(t, err)
-			if mode == "draft" {
-				require.Equal(t, "781", out.DraftID)
+			if mode == "live" {
+				require.Error(t, err)
 				require.Empty(t, out.OfferID)
-			} else {
-				require.Equal(t, "925", out.OfferID)
-				require.Empty(t, out.DraftID)
+				require.Zero(t, p.MustEval("()=>window.submissions||0").Int())
+				return
 			}
+			require.NoError(t, err)
+			require.Equal(t, "781", out.DraftID)
+			require.Empty(t, out.OfferID)
 			require.Equal(t, "戒指|中文详情|银|23.5|0|金|50|11", p.MustEval(`()=>[...document.querySelectorAll('input:not([type=file]),textarea')].map(x=>x.value).join('|')`).Str())
 			require.Equal(t, 2, p.MustEval(`()=>[...document.querySelectorAll('input[type=file]')].filter(x=>x.files[0]?.size>0).length`).Int())
 			require.Equal(t, 1, p.MustEval(`()=>window.submissions`).Int())
-			require.Empty(t, p.MustEval(offerReceipt, srv.URL, map[string]string{"live": "draft", "draft": "live"}[mode]).Str())
+			require.Empty(t, p.MustEval(offerReceipt, srv.URL, "live").Str())
 		})
 	}
 }

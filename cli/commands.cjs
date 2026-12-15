@@ -1,6 +1,7 @@
 "use strict";
 const {parseArgs} = require("node:util");
 const path = require("node:path");
+const consoleCli = require("./console.cjs");
 
 const studioUsage = `精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
   login --url <服务地址> --token <令牌> | --username <账号> --password <密码>
@@ -19,7 +20,9 @@ const studioUsage = `精编流水线（纯 HTTP，无需 MCP，每步自动推�
   feedback    [--rev <修订单号> | --id <编号>] [--pending] [--platform <平台>] [--limit 1-100] [--offset 0]
   upload      --id <编号> [--force]      终检并定稿到工作区。--force 仅为兼容保留，不能绕过阻断项
   单款默认 --platform 1688。写入可传 --version，重复 init 需明确线上版本，update/delete 未传时先读取当前版本。
-  SKU 数组表示完整行清单。按 sku_id 更新时保留未提供的字段，省略整行表示删除该行。CSV 的库存列留空表示未确认。`;
+  SKU 数组表示完整行清单。按 sku_id 更新时保留未提供的字段，省略整行表示删除该行。CSV 的库存列留空表示未确认。
+
+${consoleCli.help}`;
 
 const usage = `星绘空间 · 制图与精编 CLI    node tools/starspace.cjs <命令> [--json]
 
@@ -53,10 +56,12 @@ const offline = ["recipe","source","workspace","preset","version","dry-run"];
 const studioConn = ["url","token","platform"];
 const studioCommon = [...studioConn,"id","revision","summary","wait","timeout","version"];
 const studioCommands = new Set([
+  ...Object.keys(consoleCli.flags),
   "login","init","gen images","gen sku","gen listing","gen detail","compose","review wait","feedback","upload",
   "product get","product list","product update","product delete"
 ]);
 const flags = {
+  ...consoleCli.flags,
   login:[...studioConn,"username","password"],
   init:[...studioCommon,"folder","file","title","cargo","category","attrs"],
   "product get":[...studioConn,"id"],
@@ -76,6 +81,7 @@ const flags = {
   "task status":[], "image resume":[], "product export":["out"]
 };
 const stringOptions = [
+  "action","name",
   "recipe","source","workspace","preset","version","out","max-credits",
   "url","token","platform","username","password","id","folder","file","files",
   "title","cargo","category","attrs","original","scene","replace","revision",
@@ -83,7 +89,7 @@ const stringOptions = [
   "q","status","limit","offset"
 ];
 const options = Object.fromEntries(stringOptions.map(k=>[k,{type:"string"}]));
-for(const name of ["dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
+for(const name of ["apply","dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
 options.help={type:"boolean",short:"h"};
 const isLegacy = args => Object.hasOwn(aliases,args[0]) &&
   !(args[0]==="status" && args.some(arg=>arg==="--id" || arg.startsWith("--id=")));
@@ -149,6 +155,7 @@ async function execute(args, {studioOnly = false} = {}) {
     return {kind,data:{help}};
   }
   // An offline command must never load a provider credential or touch the active workbench.
+  if (Object.hasOwn(consoleCli.flags,kind)) return {kind:"console",data:await consoleCli.execute(kind,values)};
   if(studio){
     return {kind:"studio", subkind:kind, data:await require("./studio.cjs").executeStudio(kind, values)};
   }
@@ -163,6 +170,7 @@ async function execute(args, {studioOnly = false} = {}) {
 function print(kind,data) {
   switch(kind){
     case "help": return console.log(data.help);
+    case "console": return console.log(JSON.stringify(data,null,2));
     case "studio":
       if (data.image_storage?.mode === "local") {
         console.warn("图片仅本机可用，服务器尚未启用持久存储。重启后可能需要重新上传，请保留本机原件。");

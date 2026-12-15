@@ -315,7 +315,7 @@ test(`restart preserves selected artwork and never resubmits generation: ${mode}
       for (const result of [run, draft]) {
         assert.equal(result.status, "blocked");
         assert.equal(result.can_queue_draft, false);
-        assert.deepEqual(result.blockers.map(b => b.code), ["MULTIPLE_SKU"]);
+        assert.deepEqual(result.blockers.map(b => b.code), ["SKU_SPEC_REQUIRED"]);
         assert.equal(result.batch_id, null);
       }
       assert.equal(f.drafts.length, 0);

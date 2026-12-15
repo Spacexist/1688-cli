@@ -1,5 +1,6 @@
 /** Main controller for the Obsidian Atelier StarSpace Studio Workbench (/studio). */
 import { esc, loadAppConfig } from "../shared-app/bootstrap.js";
+import { installShopPanels } from "./shop-panels.js";
 import { createStudioApi } from "./api.js";
 import { createReviewNote } from "./review-note.js";
 import {
@@ -216,6 +217,8 @@ function renderAgentBadge() {
 
 function renderQueue() {
   $("stQueueTotal").textContent = String(state.counts.all || 0);
+  $("queueBadge").hidden = !state.counts.all;
+  $("queueBadge").textContent = state.counts.all > 99 ? "99+" : String(state.counts.all || 0);
   const filters = [
     { id: "all", label: `全部 ${state.counts.all || 0}` },
     { id: "pending", label: `待审 ${state.counts.pending || 0}` },
@@ -1084,6 +1087,7 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
+    if (document.querySelector("#listing[open], #ops[open], #matrix[open]")) return;
     if (e.key === "Escape") {
       if ($("stModal").classList.contains("open")) { closeModal(); return; }
       if (state.lightbox.open) { closeLightbox(); return; }
@@ -1204,6 +1208,7 @@ async function bootstrap() {
 
   $("stBoot").hidden = true;
   $("stApp").hidden = false;
+  installShopPanels({state,notes,showToast});
 }
 
 bootstrap().catch((err) => {

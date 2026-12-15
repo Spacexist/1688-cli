@@ -9,6 +9,12 @@ function createAuthMiddleware(authService, securityGuard) {
     try {
       const authContext = request._verifiedAuth || authService.verifyBearerRequest(request.get("Authorization"), request.clientIp || request.ip);
       request.auth = authContext;
+      if (authContext.restricted) {
+        const path=String(request.originalUrl||request.url).split("?")[0];
+        const limited=/^\/api\/v1\/(?:toolbox|images|provider)(?:\/|$)/i.test(path) && !hasScope(authContext.scopes,"canvas:run");
+        const blocked=/^\/api\/v1\/exports\//i.test(path) && !hasScope(authContext.scopes,"operations:export");
+        if (limited || blocked) throw Object.assign(new Error("无此操作权限。"),{statusCode:403,code:"SCOPE_INSUFFICIENT"});
+      }
       runWithTenantContext(authContext, function continueAuthenticatedRequest() {
         next();
       });

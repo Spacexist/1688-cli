@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -63,7 +64,7 @@ func (b fixtureBrowser) NewPage() *rod.Page {
     <input name="cargoNumber"><input name="unit"><input name="minOrder">
     <input name="subject"><input name="price"><input name="stock">
     <div class="main-image"><input type="file" name="images"></div>
-    <input name="材质"><textarea name="description"></textarea>
+    <input name="process"><input name="packedWeight"><input name="材质"><textarea name="description"></textarea>
     <button onclick="submitFixture(true)">保存草稿</button>
     <button onclick="submitFixture(false)">立即发布</button>
     <script>
@@ -79,7 +80,10 @@ func (b fixtureBrowser) NewPage() *rod.Page {
         const val=name=>document.querySelector('[name="'+name+'"]').value;
         if(val("subject")!=="Edited" || val("price")!=="83.23" || val("stock")!=="31"
           || val("材质")!=="925银" || val("description")!=="shop details"
-          || !document.querySelector('[name=images]').files[0]?.size) return;
+          || val("process")!=="镀银" || val("packedWeight")!=="6"
+          || (draft ? !document.querySelector('[name=images]').files[0]?.size :
+            !location.search.includes("offerDraftId=456") || !document.querySelector(".main-image img") || localStorage.published)) return;
+        if(!draft) localStorage.published="yes";
         if(draft){
           if (localStorage.saved) return;
           const data=Object.fromEntries(inputs.map(el=>[el.name,el.value]));
@@ -131,17 +135,18 @@ func TestNodeToShop(t *testing.T) {
 	t.Run("reconnect_browser_images", func(t *testing.T) { testPublishAssets(t, b) })
 	s := httptest.NewServer(setupRoutes(NewAppServer(svc, "test-key")))
 	defer s.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Company scrape", "tests/seller-delivery.test.cjs")
 	cmd.Dir = filepath.Join("..", "..", "server")
 	cmd.Env = append(os.Environ(), "STARSPACE_TEST_SHOP="+s.URL, "STARSPACE_FIXTURE_PROFILE="+filepath.Join(dir, "profile"))
 	logs, err := cmd.CombinedOutput()
+	matched := bytes.Contains(logs, []byte("Company scrape"))
 	if len(logs) > 2000 {
 		logs = logs[len(logs)-2000:]
 	}
 	require.NoError(t, err, "%s", logs)
-	require.Contains(t, string(logs), "Company scrape")
+	require.True(t, matched, "Node did not run the Company scrape fixture")
 	t.Run("single_sku_draft", func(t *testing.T) {
 		t.Setenv("ALI1688_PUBLISH_URL", "https://offer-new.1688.com/popular/publish.htm?catId={cat_id}")
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -150,11 +155,12 @@ func TestNodeToShop(t *testing.T) {
 		cmd.Dir = filepath.Join("..", "..", "server")
 		cmd.Env = append(os.Environ(), "STARSPACE_TEST_SHOP="+s.URL)
 		logs, err := cmd.CombinedOutput()
+		matched := bytes.Contains(logs, []byte("F-00221 单店单档"))
 		if len(logs) > 3500 {
 			logs = logs[len(logs)-3500:]
 		}
 		require.NoError(t, err, "%s", logs)
-		require.Contains(t, string(logs), "F-00221 单店单档")
+		require.True(t, matched, "Node did not run the single-SKU fixture")
 	})
 }
 

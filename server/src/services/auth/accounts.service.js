@@ -14,6 +14,33 @@ class AccountsService {
     this.services = services;
   }
 
+  saveShopAccount(input,tenant,passwordHash) {
+    const {access}=require("../../repositories/shop-operations.repository");
+    if (!input.actions.includes("read") || input.shops.some(id=>!this.db.prepare(
+      "SELECT 1 FROM ali1688_shops WHERE id=? AND tenant_id=?").get(id,tenant))) {
+      throw authError("请核对店铺范围和查看权限。",403,"SHOP_FORBIDDEN");
+    }
+    const now=new Date().toISOString();
+    let user=input.user_id;
+    if (user) {
+      const current=this.db.prepare("SELECT * FROM users WHERE id=? AND tenant_id=? AND role!='admin' AND status!='deleted'").get(user,tenant);
+      if (!current || (access(this.db,tenant,user)?.revision||0)!==input.revision)
+        throw authError("账号已变更，请刷新列表。",409,"ACCOUNT_CHANGED");
+      if (passwordHash) this.db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(passwordHash,user);
+      this.db.prepare("UPDATE users SET status=? WHERE id=?").run(input.status,user);
+      if (input.status==="disabled") this.db.prepare("UPDATE api_tokens SET is_active=0 WHERE user_id=?").run(user);
+      this._revokeUserSessions(user,now,tenant);
+    } else {
+      if (!input.username || !passwordHash || input.revision) throw authError("请填写新账号和密码。",400);
+      user=this.db.prepare(`INSERT INTO users (tenant_id,username,password_hash,role,status,created_at)
+        VALUES (?,?,?,'operator',?,?)`).run(tenant,input.username,passwordHash,input.status,now).lastInsertRowid;
+    }
+    this.db.prepare(`INSERT INTO shop_access VALUES (?,?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET
+      shops=excluded.shops,actions=excluded.actions,revision=revision+1`)
+      .run(tenant,user,JSON.stringify(input.shops),JSON.stringify(input.actions));
+    return {id:user,revision:input.revision+1,status:input.status};
+  }
+
   _notifyRevoked(filter) {
     if (this.authContext && typeof this.authContext.notifySessionRevoked === "function") {
       this.authContext.notifySessionRevoked(filter);
@@ -306,6 +333,11 @@ class AccountsService {
 
   _setAccountStatus(userId, tenantId, status, now) {
     this.db.prepare("UPDATE users SET status = ? WHERE id = ?").run(status, Number(userId));
+    if (status === "disabled") this.db.prepare("UPDATE api_tokens SET is_active=0 WHERE user_id=?").run(userId);
+    if (this.db.prepare("SELECT 1 FROM users WHERE id=? AND role='operator'").get(userId)) {
+      this._revokeUserSessions(userId, now, tenantId);
+      return;
+    }
     this.db.prepare("UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?")
       .run(status === "active" ? "active" : "suspended", now, Number(tenantId));
     this._revokeUserSessions(userId, now, tenantId);
@@ -374,6 +406,8 @@ class AccountsService {
 
   adminDeleteUser(userId, actorUserId) {
     const targetId = Number(userId);
+    if (this.db.prepare("SELECT 1 FROM users WHERE id=? AND role='operator'").get(targetId))
+      throw authError("工作区运营账号请使用停用，保留历史操作记录。",409,"OPERATOR_DISABLE_ONLY");
     const existing = this.db.prepare(
       "SELECT u.id, u.tenant_id, u.parent_user_id, u.username, u.role, u.status, u.account_class, "
       + "t.parent_tenant_id, t.credits_balance, t.status AS tenant_status "

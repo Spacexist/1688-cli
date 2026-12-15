@@ -288,7 +288,7 @@ class AuthController {
   /** GET /api/v1/auth/api-tokens */
   listApiTokens(request, response, next) {
     try {
-      const tokens = this.auth.listApiTokens(request.auth.tenantId);
+      const tokens = this.auth.listApiTokens(request.auth.tenantId,request.auth.userId);
       response.json({ ok: true, data: { tokens: tokens }, error: null, meta: { request_id: request.requestId } });
     } catch (error) {
       next(error);
@@ -317,7 +317,7 @@ class AuthController {
   /** DELETE /api/v1/auth/api-tokens/:tokenId */
   revokeApiToken(request, response, next) {
     try {
-      const data = this.auth.revokeApiToken(request.auth.tenantId, request.params.tokenId);
+      const data = this.auth.revokeApiToken(request.auth.tenantId, request.params.tokenId,request.auth.userId);
       response.json({ ok: true, data: data, error: null, meta: { request_id: request.requestId } });
     } catch (error) {
       next(error);

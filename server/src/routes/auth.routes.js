@@ -29,6 +29,11 @@ function createAuthRouter(options) {
   router.delete("/auth/api-tokens/:tokenId", session, controller.revokeApiToken.bind(controller));
   router.post("/events/ticket", auth.requireAuth, controller.createSseTicket.bind(controller));
 
+  router.use(["/sub-accounts","/user-groups"],auth.requireAuth,(req,res,next)=>{
+    if (req.auth.role==="operator" || !req.auth.scopes?.includes("*"))
+      return res.status(403).json({ok:false,error:{message:"无账号组管理权限。"}});
+    next();
+  });
   // Main / Sub account self-management
   router.get(["/sub-accounts", "/user-groups/me"], session, controller.getUserGroup.bind(controller));
   router.post("/sub-accounts/credit-pool", session, auth.requireActiveSubscription, controller.enableSharedPool.bind(controller));

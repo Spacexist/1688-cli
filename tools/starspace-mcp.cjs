@@ -63,12 +63,12 @@ async function templateSnapshot(file, { category_id, subject } = {}) {
         .flatMap(s => s.toUpperCase().match(/F136|G23|316L/g) || []));
       const images = components.map(c => c.src).filter(url => /^https:\/\/[a-z0-9.-]+\.alicdn\.com\//i.test(url));
       const offers = components.flatMap(c => c.items || []).map(i => ({ offer_id: String(i.itemId), title: i.title }));
-      templates.push({ group: group.name, type: group.type, category_id: group.category_id, subject: template.subject,
+      templates.push({ id:template.id ?? template.template_id, group: group.name, type: group.type, category_id: group.category_id, subject: template.subject,
         modified: template.gmt_modified, title: c.title, attrs, images, offers,
         warnings: grades.size > 1 ? ["材质牌号不一致，须核实 " + [...grades].join(" / ")] : [] });
     }
   }
-  return { source: "local_snapshot", shop: data.shop, captured: data.captured, category: data.category, templates };
+  return { source: "local_snapshot", shop: data.shop, captured: data.captured, category: data.category, category_id:data.category_id, templates };
 }
 
 function makeBridge({ STARSPACE_URL, STARSPACE_TOKEN, STARSPACE_ASSET_DIR, STARSPACE_TEMPLATE_FILE }) {

@@ -1,3 +1,5 @@
+import { renderComparison, previewPlan, applyTerms } from "./matrix.js";
+
 // Shared by the canvas drawer and the overview. Each host owns its own draft.
 export function createPublishDraft() {
   return { mode: "draft", scope: "all", focus: "", targets: new Map(), overrides: new Map(), templates: false, busy: false };
@@ -47,6 +49,7 @@ export function publishPlan(draft, { products, shops, publishTasks }) {
 }
 
 export function renderPublisher(draft, data, { esc, safeUrl, controls = "" }) {
+  if (draft.preview) return `<section class="pub-panel"><fieldset class="matrix-fieldset" ${draft.busy ? "disabled" : ""}>${renderComparison(draft.preview, esc)}</fieldset></section>`;
   const { shops } = data;
   const { rows, items, visible } = publishPlan(draft, data);
   const ids = items.flatMap(i => i.shop_ids);
@@ -105,11 +108,11 @@ export function renderPublisher(draft, data, { esc, safeUrl, controls = "" }) {
         : !rows.length ? "暂无可选商品，请先保存商品" : rows.map(card).join("")}
     </div>
     <div class="pub-foot">
-      <div class="pub-modes">
+      <div class="pub-modes" ${draft.matrix ? 'style="display:none"' : ""}>
         ${[["draft", "草稿验错"], ["live", "正式上架"]].map(([key, name]) => `<button type="button" data-pub-mode="${key}" aria-pressed="${key === draft.mode}">${name}</button>`).join("")}
       </div>
       <button type="button" class="pub-run" data-pub-run ${draft.busy || !items.length ? "disabled" : ""}>
-        ${draft.busy ? "提交中…" : !items.length ? "请为商品选择店铺" : `${draft.mode === "live" ? "正式上架" : "提交草稿"}（${new Set(ids).size}店 · ${ids.length}条）`}
+        ${draft.busy ? "提交中…" : !items.length ? "请为商品选择店铺" : `${draft.matrix || new Set(ids).size > 1 ? "预览分店草稿" : draft.mode === "live" ? "正式上架" : "提交草稿"}（${new Set(ids).size}店 · ${ids.length}条）`}
       </button>
     </div>
   </section>`;
@@ -138,6 +141,10 @@ export function rememberPublisher(host) {
 
 export function bindPublisher(host, draft, { data, render, post, prepare, refresh, toast, verify, setup }) {
   host.addEventListener("input", e => {
+    if (draft.preview && e.target.dataset.term) {
+      draft.preview.changes.set(e.target.dataset.term, e.target.value.trim());
+      return;
+    }
     const { pubField, pkey } = e.target.dataset;
     if (!pkey || !["cat_id", "cargo_number", "min_order"].includes(pubField)) return;
     draft.overrides.set(pkey, { ...draft.overrides.get(pkey), [pubField]: e.target.value });
@@ -148,7 +155,23 @@ export function bindPublisher(host, draft, { data, render, post, prepare, refres
     const d = btn.dataset;
     if ("aliOpenShopPop" in d) return setup();
     if (d.aliOpenQr) return verify(Number(d.aliOpenQr));
-    if (d.pubScope) draft.scope = d.pubScope;
+    if ("pubBack" in d) draft.preview = null;
+    else if ("pubConfirm" in d && draft.preview) {
+      const plan = draft.preview;
+      draft.busy = true;
+      render();
+      try {
+        const items = applyTerms(plan);
+        const res = await post("/1688/publish/batch", { mode: "draft", multi_shop: true, request_key: plan.key, items });
+        draft.preview = null;
+        draft.targets.clear();
+        toast(`已接收 ${res.tasks.length} 条分店草稿任务`, "ok");
+        await refresh();
+      } catch (error) { toast(error.message || "请核对原批次后继续", "err"); }
+      finally { draft.busy = false; render(); }
+      return;
+    }
+    else if (d.pubScope) draft.scope = d.pubScope;
     else if (d.pubMode) draft.mode = d.pubMode;
     else if ("pubTemplates" in d) draft.templates = !draft.templates;
     else if (d.pubTarget) {
@@ -163,7 +186,8 @@ export function bindPublisher(host, draft, { data, render, post, prepare, refres
       if (!d.pubRetry && items.some(item => item.shop_ids.length > 20)) return toast("每款商品最多选择 20 家店", "warn");
       const retry = d.pubRetry && data().publishTasks.find(t => t.id === d.pubRetry);
       if (d.pubRetry && !retry) return toast("任务已更新，请刷新", "warn");
-      const live = (retry ? retry.mode : draft.mode) === "live";
+      const matrix = !retry && (draft.matrix || new Set(items.flatMap(item => item.shop_ids)).size > 1);
+      const live = !matrix && (retry ? retry.mode : draft.mode) === "live";
       const targets = retry ? [retry] : items;
       if (live && !window.confirm("确认按当前商品资料正式上架至所选店铺？")) return;
       draft.busy = true;
@@ -171,6 +195,10 @@ export function bindPublisher(host, draft, { data, render, post, prepare, refres
       try {
         const selected = targets.map(t => ({ ...t }));
         await prepare(selected);
+        if (matrix) {
+          draft.preview = previewPlan(selected, await post("/1688/publish/preview", { items: selected, multi_shop: true }));
+          return;
+        }
         if (d.pubRetry) {
           await post(`/1688/publish-tasks/${encodeURIComponent(d.pubRetry)}/retry`, { confirm: live, version: selected[0].version });
           toast("已重新入队", "ok");

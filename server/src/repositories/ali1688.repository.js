@@ -3,9 +3,11 @@ const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId, getTenantContext } = require("../db/tenant-context");
 const { CompetitorWatchRepository } = require("./competitor-watch.repository");
 const { ProductionRunRepository } = require("./production-run.repository");
+const { shopBinding } = require("../services/ali1688-draft.service");
 const { encryptText, decryptText } = require("../services/crypto.service");
 
 const ENC_PREFIX = "enc:v1:";
+const SELLING = new Set(["上架中", "已上架", "出售中", "销售中", "在售"]);
 
 function sealField(plain, masterKey) {
   const text = String(plain || "");
@@ -99,6 +101,7 @@ function toShopRecord(row, includeSecrets = false, masterKey = "") {
     login_status: String(row.login_status || "unknown"),
     login_username: String(row.login_username || ""),
     publish_config: normalizePublishConfig(row.publish_config_json, row),
+    verified_at: row.verified_at || null,
     last_checked_at: row.last_checked_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at
@@ -230,14 +233,19 @@ class Ali1688Repository {
     if (!options.db) throw new Error("Ali1688Repository requires sqlite db");
     this.db = options.db;
     this.watch = new CompetitorWatchRepository(this.db);
+    this.matrix = new (require("./ali1688-matrix.repository").MatrixRepository)(this.db);
     this.production = new ProductionRunRepository(this.db);
     this.encryptionMasterKey = String(options.encryptionMasterKey || process.env.ENCRYPTION_MASTER_KEY || "");
   }
 
-  saveSellerSnapshot(shopId, snapshot, { source, at, startedAt }, explicitTenantId) {
+  saveSellerSnapshot(shopId, snapshot, { source, at, startedAt, binding }, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     return runInTransaction(this.db, () => {
-      if (!this.findShopById(shopId, tenantId)) throw Object.assign(new Error("店铺不存在"), { statusCode: 404 });
+      const shop = this.findShopById(shopId, tenantId);
+      if (!shop) throw Object.assign(new Error("店铺不存在"), { statusCode: 404 });
+      if (binding && binding !== shopBinding(shop)) {
+        throw Object.assign(new Error("店铺账号已变化，请重新同步。"), { statusCode: 409, code: "SELLER_SESSION_CHANGED" });
+      }
       const old = this.db.prepare("SELECT * FROM ali1688_seller_summary WHERE tenant_id=? AND shop_id=?").get(tenantId, shopId);
       if (old && old.synced_at > at) throw Object.assign(new Error("已有较新的卖家数据"), { statusCode: 409 });
       if (old && old.source !== source) throw Object.assign(new Error("归档与在线店铺须分开存放"), { statusCode: 409 });
@@ -251,24 +259,60 @@ class Ali1688Repository {
         VALUES (?,?,?,?,?,?,?) ON CONFLICT(tenant_id,shop_id,offer_id) DO UPDATE SET
         updated_at=excluded.updated_at,product=excluded.product,
         metrics=COALESCE(excluded.metrics,metrics),tasks=COALESCE(excluded.tasks,tasks)`);
-      // Only a later online read of this precise offer can verify a submission.
-      const verify = this.db.prepare(`UPDATE ali1688_publish_tasks
-        SET status='live', stage='seller_verified', updated_at=?
-        WHERE tenant_id=? AND shop_id=? AND offer_id=? AND mode='live'
-          AND status='submitted' AND updated_at < ?`);
-      let verified = 0;
       for (const row of snapshot.items) {
         put.run(tenantId, shopId, row.offer_id, at, JSON.stringify(row.product),
           row.metrics ? JSON.stringify({ ...row.metrics, at }) : null,
           row.tasks ? JSON.stringify({ names: row.tasks, at }) : null);
-        if (source === "live" && startedAt && startedAt <= at &&
-            ["valid", "all"].includes(row.product.list_filter) &&
-            ["上架中", "已上架", "出售中", "销售中", "在售"].includes(row.product.status)) {
-          verified += verify.run(at, tenantId, shopId, row.offer_id, startedAt).changes;
-        }
       }
+      const verified = source === "live" && binding && startedAt && startedAt <= at
+        ? this._verifySellerOffers(tenantId, shopId, binding, startedAt, at, snapshot.items) : 0;
       return { shop_id: shopId, synced_at: at, verified, updated: snapshot.items.length, fields: Object.keys(snapshot.groups) };
     });
+  }
+
+  // Called inside saveSellerSnapshot's transaction. A partial page cannot invalidate a
+  // previous delivery. An explicit later non-selling status removes its public link.
+  _verifySellerOffers(tenant, shop, binding, startedAt, at, items) {
+    if (!items.length) return 0;
+    const offers = new Map(items.map(row => [String(row.offer_id), row.product]));
+    const tasks = this.db.prepare(`SELECT id, status, stage, offer_id, cargo_number, product_name, updated_at,
+        json_extract(payload_json, '$.shop_binding') AS binding, COUNT(*) OVER (PARTITION BY offer_id) AS claims
+      FROM ali1688_publish_tasks WHERE tenant_id=? AND shop_id=? AND mode='live' AND offer_id<>''
+        AND (status IN ('submitted','live') OR stage='manual_pending')`).all(tenant,shop);
+    const change = this.db.prepare(`UPDATE ali1688_publish_tasks SET status=?, stage=?, updated_at=?,
+        payload_json=json_set(payload_json,'$.first_verified_at',COALESCE(json_extract(payload_json,'$.first_verified_at'),?)),
+        error_code='', error_message=''
+      WHERE tenant_id=? AND shop_id=? AND id=?`);
+    let verified = 0;
+    for (const task of tasks) {
+      const product = offers.get(task.offer_id);
+      if (!product || task.binding !== binding || task.updated_at >= startedAt) continue;
+      // Older installations may already have two unverified claims for one receipt.
+      if (task.claims > 1) {
+        this._conflictingOffer(tenant, task.id, task.offer_id);
+        continue;
+      }
+      const cargo = String(product.cargo_number ?? "").trim();
+      // A manually typed number is not a platform receipt. Require independent seller
+      // evidence for the exact cargo number, and reject a conflicting title if supplied.
+      if (task.stage === "manual_pending" && (!cargo || !task.cargo_number ||
+          (product.title && product.title.trim() !== task.product_name.trim()))) continue;
+      const mismatch = cargo && task.cargo_number && cargo !== task.cargo_number;
+      const selling = SELLING.has(product.status);
+      if (task.status === "live" && (mismatch || (product.status && !selling))) {
+        change.run("submitted", "seller_offline", at, task.updated_at, tenant, shop, task.id);
+      } else if (task.status !== "live" && selling && !mismatch && ["valid","all"].includes(product.list_filter)) {
+        verified += change.run("live", "seller_verified", at, at, tenant, shop, task.id).changes;
+      }
+    }
+    return verified;
+  }
+
+  _conflictingOffer(tenant, taskId, offerId) {
+    this.db.prepare(`UPDATE ali1688_publish_tasks SET status='unconfirmed', stage='unconfirmed', offer_id='',
+        payload_json=json_set(payload_json,'$.conflicting_offer_id',?), updated_at=?,
+        error_code='OFFER_ID_CONFLICT', error_message='商品号与同店另一任务冲突，请核对后补录。'
+      WHERE tenant_id=? AND id=? AND mode='live'`).run(offerId, new Date().toISOString(), tenant, taskId);
   }
 
   sellerSummaries(explicitTenantId) {
@@ -297,11 +341,17 @@ class Ali1688Repository {
   deliveryRows(batchId, tenantId) {
     return this.db.prepare(`SELECT t.id AS task_id, t.shop_id, s.name AS shop_name,
       t.product_platform, t.product_platform_id, t.product_name, t.cargo_number, t.mode,
+      json_extract(t.payload_json, '$.source_draft_task_id') AS source_draft_task_id,
+      json_extract(t.payload_json, '$.source_draft_id') AS source_draft_id,
+      json_extract(t.payload_json, '$.first_verified_at') AS first_verified_at,
+      json_extract(t.payload_json, '$.conflicting_offer_id') AS conflicting_offer_id,
       t.status, t.stage, t.offer_id, t.draft_id, t.draft_check_json, t.error_code, t.error_message, t.updated_at,
-      json_extract(t.payload_json, '$.product_version') AS product_version
+      json_extract(t.payload_json, '$.product_version') AS product_version,
+      json_extract(t.payload_json, '$.matrix') AS matrix_json
       FROM ali1688_publish_tasks t JOIN ali1688_shops s ON s.tenant_id=t.tenant_id AND s.id=t.shop_id
       WHERE t.tenant_id=? AND t.batch_id=? ORDER BY t.shop_id, t.id`).all(requireTenantId(tenantId), batchId)
-      .map(({ draft_check_json, ...row }) => ({ ...row, draft_check: safeJsonParse(draft_check_json, null) }));
+      .map(({ draft_check_json, matrix_json, ...row }) => ({ ...row, draft_check: safeJsonParse(draft_check_json, null),
+        ...(matrix_json && { matrix: JSON.parse(matrix_json) }) }));
   }
 
   sellerOffers(shopId, { filter, page, query }, explicitTenantId) {
@@ -336,7 +386,7 @@ class Ali1688Repository {
       if (!old) throw Object.assign(new Error("店铺不存在"),{statusCode:404});
       // Separate routed adapter from any legacy desktop process still serving the old profile.
       const port = old.cdp ? old.port : this.allocateAvailablePort(28071);
-      if (config.ip==="127.0.0.1" && port===config.port) throw Object.assign(new Error("端口与店铺服务冲突"),{statusCode:409});
+      if (config.ip==="127.0.0.1" && (port===config.port || this.db.prepare("SELECT 1 FROM ali1688_shops WHERE port=?").get(config.port))) throw Object.assign(new Error("端口与店铺服务冲突"),{statusCode:409});
       this.db.prepare("UPDATE ali1688_shops SET cdp_json=?,port=?,mcp_url=?,login_status='unknown',updated_at=? WHERE id=? AND tenant_id=?")
         .run(JSON.stringify(config),port,"http://127.0.0.1:"+port,new Date().toISOString(),shopId,tenantId);
     } catch (err) {
@@ -348,7 +398,7 @@ class Ali1688Repository {
 
   allocateAvailablePort(basePort = 18071) {
     const used = new Set(
-      this.db.prepare("SELECT port FROM ali1688_shops WHERE port IS NOT NULL").all().map((r) => Number(r.port))
+      this.db.prepare("SELECT port FROM ali1688_shops WHERE port IS NOT NULL UNION SELECT json_extract(cdp_json,'$.port') AS port FROM ali1688_shops WHERE cdp_json IS NOT NULL").all().map((r) => Number(r.port))
     );
     let port = Number(basePort || 18071);
     while (used.has(port) && port < 65000) port += 1;
@@ -447,8 +497,8 @@ class Ali1688Repository {
     const username = String(patch.login_username !== undefined ? patch.login_username : current.login_username);
     const checkedAt = patch.last_checked_at !== undefined ? patch.last_checked_at : now;
     this.db.prepare(
-      `UPDATE ali1688_shops SET login_status = ?, login_username = ?, last_checked_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
-    ).run(status, username, checkedAt, now, Number(shopId), tenantId);
+      `UPDATE ali1688_shops SET login_status = ?, login_username = ?, last_checked_at = ?, verified_at = COALESCE(?, verified_at), updated_at = ? WHERE id = ? AND tenant_id = ?`
+    ).run(status, username, checkedAt, patch.verified_at || null, now, Number(shopId), tenantId);
     return this.findShopById(shopId, tenantId, false);
   }
 
@@ -616,6 +666,11 @@ class Ali1688Repository {
     return rows.map(toJobRecord);
   }
 
+  shopScraping(shopId, tenant) {
+    return !!this.db.prepare("SELECT 1 FROM ali1688_scrape_jobs WHERE tenant_id=? AND shop_id=? AND status IN ('queued','running') LIMIT 1")
+      .get(requireTenantId(tenant), shopId);
+  }
+
   listScrapeJobs(limit = 30, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const bounded = Math.max(1, Math.min(100, Number(limit || 30)));
@@ -760,6 +815,11 @@ class Ali1688Repository {
     }
   }
 
+  listingTasks(shopId, tenant) {
+    return this.db.prepare(`SELECT * FROM ali1688_publish_tasks WHERE tenant_id=? AND shop_id=?
+      ORDER BY rowid DESC`).all(requireTenantId(tenant), shopId).map(toPublishTaskRecord);
+  }
+
   publishBatchTasks(batchId, tenantId) {
     return this.db.prepare("SELECT * FROM ali1688_publish_tasks WHERE tenant_id=? AND batch_id=? ORDER BY rowid")
       .all(requireTenantId(tenantId), batchId).map(toPublishTaskRecord);
@@ -772,14 +832,16 @@ class Ali1688Repository {
       }
       const created = tasks.map(task => {
         this.assertPublishSlotFree(task, tenantId);
-        return this.createPublishTask(task, tenantId);
+        const saved = this.createPublishTask(task, tenantId);
+        if (task.actor) this.matrix.attach(saved, task.actor);
+        return saved;
       });
       if (productionRun) this.production.attach(productionRun, created[0]);
       return created;
     });
   }
 
-  requeuePublishTask(taskId, tenantId, payload) {
+  requeuePublishTask(taskId, tenantId, payload, actor) {
     return runInTransaction(this.db, () => {
       const task = this.findPublishTask(taskId, tenantId);
       if (!task || !["failed", "paused_human"].includes(task.status)) {
@@ -788,6 +850,7 @@ class Ali1688Repository {
         });
       }
       this.assertPublishSlotFree(task, tenantId);
+      if (actor) this.matrix.replaceActor(task, actor);
       return this.updatePublishTask(taskId, {
         status: "queued", stage: "queued", error_code: "", error_message: "", payload
       }, tenantId);
@@ -798,6 +861,21 @@ class Ali1688Repository {
     return runInTransaction(this.db, () => {
       const task = this.findPublishTask(taskId, tenantId);
       if (!task) return null;
+      if (task.mode === "live" && patch.offer_id) {
+        const claims = this.db.prepare(`SELECT id,status,json_extract(payload_json,'$.first_verified_at') AS verified
+          FROM ali1688_publish_tasks WHERE tenant_id=? AND shop_id=? AND mode='live' AND id<>?
+            AND (offer_id=? OR (error_code='OFFER_ID_CONFLICT' AND json_extract(payload_json,'$.conflicting_offer_id')=?))`)
+          .all(task.tenant_id, task.shop_id, task.id, patch.offer_id, patch.offer_id);
+        if (claims.length) {
+          // Previously verified deliveries keep their identity. Two pending claims are
+          // both ambiguous, even if the seller page lists the number as currently live.
+          for (const prior of claims) {
+            if (prior.status !== "live" && !prior.verified) this._conflictingOffer(task.tenant_id, prior.id, patch.offer_id);
+          }
+          this._conflictingOffer(task.tenant_id, task.id, patch.offer_id);
+          return this.findPublishTask(task.id, task.tenant_id);
+        }
+      }
       if (Number.isSafeInteger(uploaded) && uploaded > 0) {
         const cfg = this.findShopById(task.shop_id, tenantId, false).publish_config || {};
         const used = Number(cfg.album_used ?? 0) + uploaded;

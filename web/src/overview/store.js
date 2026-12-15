@@ -64,7 +64,7 @@ export const store = {
   selectedTemplateIds: new Set(),
   templateCategoryFilter: "全部",
   scrapeJobs: [],
-  publisher: createPublishDraft(),
+  publisher: { ...createPublishDraft(), matrix: true },
   publishTasks: [],
   trafficDays: 7,
   trafficShopScope: "all",

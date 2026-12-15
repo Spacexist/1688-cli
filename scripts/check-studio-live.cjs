@@ -8,7 +8,17 @@ const { setTimeout: wait } = require("node:timers/promises");
 
 const READY = "/api/v1/health/ready";
 const MANIFEST = "/cli/manifest.json";
-const PAGES = { "/studio": "/src/studio/main.js", "/spacexist": "/spacexist/admin.js", "/": "/src/download.js" };
+const PAGES = { "/studio": "/src/studio/main.js", "/overview": "/src/overview/main.js", "/spacexist": "/spacexist/admin.js", "/": "/src/download.js" };
+// A manual rollback may target a release from before the extension rail existed.
+const verifyPanels = !/^[a-f0-9]{40}$/.test(process.env.ROLLBACK || "");
+const CLIENT_MODULES = {
+  "/src/studio/shop-panels.js":"installShopPanels",
+  "/src/studio/listing.js":"installListing",
+  "/src/studio/operations.js":"setupOperations",
+  "/src/studio/shop-matrix.js":"setupMatrix",
+  "/src/ali1688/matrix.js":"renderComparison",
+  "/shop-panels.css":".fc-rail-btn"
+};
 const LEVELS = [1, 10, 25, 50, 100];
 const TIMEOUT_MS = 12000;
 const PAUSE_MS = 3000;
@@ -28,6 +38,11 @@ function options(args) {
 }
 
 function valid(route, type, text) {
+  if (Object.hasOwn(CLIENT_MODULES,route)) {
+    const validType = route.endsWith(".css") ? type === "text/css" : /^(text|application)\/javascript$/.test(type);
+    return validType && text.includes(CLIENT_MODULES[route]);
+  }
+  if (verifyPanels && route === "/studio" && (!text.includes('id="shopRail"') || !text.includes('/shop-panels.css'))) return false;
   if (Object.hasOwn(PAGES, route)) {
     return type === "text/html" && /<html\b/i.test(text) && text.includes(PAGES[route]);
   }
@@ -52,7 +67,7 @@ async function probe(origin, route, agent) {
     const response = await new Promise((resolve, reject) => {
       https.get(new URL(route, origin), {
         agent, signal, rejectUnauthorized: true,
-        headers: { Accept: Object.hasOwn(PAGES, route) ? "text/html" : "application/json",
+        headers: { Accept: Object.hasOwn(CLIENT_MODULES,route) ? "*/*" : Object.hasOwn(PAGES, route) ? "text/html" : "application/json",
           "Accept-Encoding": "identity", "Cache-Control": "no-cache" }
       }, resolve).once("error", reject);
     });
@@ -61,7 +76,7 @@ async function probe(origin, route, agent) {
       response.destroy();
       return result(status >= 300 && status < 400 ? "REDIRECT" : "HTTP_" + status);
     }
-    const limit = Object.hasOwn(PAGES, route) ? 1024 * 1024 : 32768;
+    const limit = Object.hasOwn(CLIENT_MODULES,route) || Object.hasOwn(PAGES, route) ? 1024 * 1024 : 32768;
     const chunks = [];
     let size = 0;
     for await (const chunk of response) {
@@ -96,7 +111,7 @@ async function main() {
   const agent = new https.Agent({ keepAlive: true, maxSockets: 100, maxFreeSockets: 100, rejectUnauthorized: true });
   const checks = [], load = [];
   try {
-    for (const route of [READY, "/studio", "/spacexist", MANIFEST, "/"]) {
+    for (const route of [READY, "/studio", "/spacexist", MANIFEST, "/", "/overview", ...(verifyPanels ? Object.keys(CLIENT_MODULES) : [])]) {
       const row = await probe(config.origin, route, agent);
       checks.push(row);
       if (row.status === 429 || row.status >= 500 || row.status === 0) break;

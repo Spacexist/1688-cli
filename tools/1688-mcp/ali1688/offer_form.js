@@ -1,4 +1,5 @@
 async (fields, request, images, origin) => {
+  if (request.mode !== "draft" || request.draft_id) return "请先核对原草稿";
   if (location.origin !== origin) return "请在当前店铺登录发布页";
   const href = location.href;
   const product = request.product;
@@ -64,8 +65,7 @@ async (fields, request, images, origin) => {
         !before.has(url) && /^https:\/\/[^/]+\.(alicdn|aliimg)\.com\//i.test(url));
     });
   }
-  const labels = request.mode === "live" ? ["发布", "确认发布", "立即发布", "发布商品", "同意协议并发布"] :
-    ["保存草稿", "保存为草稿", "存为草稿", "存草稿", "保存到草稿箱"];
+  const labels = ["保存草稿", "保存为草稿", "存为草稿", "存草稿", "保存到草稿箱"];
   const buttons = () => [...document.querySelectorAll('button, [role="button"], input[type="submit"],a.next-btn,a#saveDraftButton')]
     .filter(el => visible(el) && labels.includes((el.innerText || el.value || "").trim()));
   const busy = () => document.querySelector('.next-upload-list-item-uploading,.ant-upload-list-item-uploading,[data-upload-status="uploading"],[aria-busy="true"],.uploading');
@@ -95,36 +95,62 @@ async (fields, request, images, origin) => {
     const skus = product.sku || [];
     const interval = one(document, sel.interval);
     const skuTable = one(document, sel.skuTable);
-    // Quantity pricing and SKU stock live in separate tables. Only map a
-    // single tier when the visible column labels and SKU match exactly.
+    const getRows = () => fields.skuRows(skuTable);
+    if (skus.length > 1) {
+      // Use only the category's explicit add-row control. Do not generate a Cartesian product.
+      while (getRows().length < skus.length) {
+        const before = getRows().length;
+        const add = [...document.querySelectorAll('button,[role="button"]')].filter(el =>
+          visible(el) && !el.disabled && !(el.form && el.type==="submit") && (el.matches('[data-action="add-sku"]') || /^(添加|新增)规格行$/.test(el.innerText.trim())));
+        if (add.length !== 1) return "类目缺少可识别的规格行控件，请人工处理";
+        add[0].click();
+        if (!await wait(() => getRows().length > before, 10)) return "未创建规格行，请核对销售属性";
+      }
+    }
     if (interval) {
       const tier = one(interval, "tbody tr");
-      if (!tier || skus.length !== 1 || !skuTable || !product.min_order) return "请核对起订量、阶梯报价和规格，目前仅支持单档单规格";
+      if (!tier || !skus.length || !skuTable || !product.min_order || skus.some(s => Number(s.sku_price) !== Number(skus[0].sku_price))) return "阶梯报价仅支持同价单档，不同价格请切换为按规格报价";
       set(column(interval, tier, "购买数量"), product.min_order, "起订量");
       set(column(interval, tier, "单价"), skus[0].sku_price, "单价");
     } else {
       put(sel.min_order, product.min_order, "起订量");
     }
-    const rows = skuTable ? [...skuTable.querySelectorAll('tbody tr')].filter(visible)
-      : [...document.querySelectorAll(sel.rows)].filter(visible);
+    let rows = getRows();
+    if (skus.length > 1) {
+      const match = fields.matchRows(skus, rows, skuTable, true);
+      if (match.issues.length) return "请核对 SKU：" + match.issues.join("、");
+      rows = match.aligned.map(entry => entry.row);
+      checks.push(() => {
+        const latest = fields.matchRows(skus, getRows(), skuTable);
+        return !latest.issues.length && latest.aligned.every((entry, i) => entry.row === rows[i]);
+      });
+    }
     if ((rows.length || skus.length > 1) && rows.length !== skus.length) return "SKU 行数不一致，请先核对销售属性";
     for (let i = 0; i < skus.length; i++) {
       const row = rows[i] || document, sku = skus[i];
       for (const name of ["SubSku1","SubSku2"]) {
         if (!sku[name]) continue;
-        const spec = one(row, 'input[name="' + name + '" i]');
-        if (spec) set(spec, sku[name], "SKU 规格");
+        const spec = fields.specInput(row, name, sku[name]);
+        if (spec) {
+          if (!fields.specEqual(row, name, sku[name])) {
+            if (spec.value) return "SKU 编码与销售属性不一致";
+            set(spec, spec.matches("select") ? sku[name].replace(/^[^:：]+[:：]/, "").trim() : sku[name], "SKU 规格");
+          }
+          checks.push(() => fields.specEqual(row, name, sku[name]));
+        }
         else {
           if (!rows.length || !fields.specMatches(row, name, sku[name])) return "SKU 规格不匹配";
           checks.push(() => row.isConnected && fields.specMatches(row, name, sku[name]));
         }
       }
-      if (!interval) put(sel.sku_price, sku.sku_price, "SKU 价格", row);
+      if (!interval) set(one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价"), sku.sku_price, "SKU 价格");
       if (skuTable) set(column(skuTable, row, "可售数量"), sku.sku_stock, "SKU 库存");
       else put(sel.sku_stock, sku.sku_stock, "SKU 库存", row);
-      const code = one(row, sel.sku_id) || (skuTable && column(skuTable, row, "商家编码"));
-      if (code && sku.sku_id && !/^sku-[0-9a-f-]{36}$/i.test(sku.sku_id)) set(code, sku.sku_id, "SKU 编码");
+      const code = fields.codeInput(row, skuTable);
+      if (code?.value && code.value.trim() !== fields.codeOf(sku)) return "已有商家编码与当前 SKU 不符";
+      if (fields.codeOf(sku) && (code || skus.length > 1)) set(code, fields.codeOf(sku), "SKU 编码");
       for (const {label, el, value} of fields.measurements(product, sku, row)) {
+        if (i && label === "包装重量") continue;
         if (!Number.isFinite(value)) fail("无法确认" + label + "的单位");
         set(el, value, label);
       }

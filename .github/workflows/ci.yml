@@ -151,7 +151,7 @@ jobs:
           # A green package with skipped browser tests does not satisfy the release gate.
           jq -es '
             [.[] | select(.Action == "pass") | .Test] as $passed |
-            ["TestDraftCheckInBrowser", "TestNodeToShop", "TestOverviewDraftReceipt", "TestMerchantForm"]
+            ["TestDraftCheckInBrowser", "TestNodeToShop", "TestOverviewDraftReceipt", "TestMerchantForm", "TestListingConsole", "TestTwoSKUs"]
             - $passed | if length > 0 then error("Missing browser tests: " + join(", ")) else true end
           ' "$report"
           exit "$status"

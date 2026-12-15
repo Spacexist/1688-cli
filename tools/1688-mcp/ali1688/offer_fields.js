@@ -62,7 +62,9 @@
     const matches = headers.filter(h => h.innerText.trim().split("\n")[0].trim() === label);
     if (matches.length !== 1) return null;
     const index = matches[0].getAttribute("data-next-table-col") ?? matches[0].cellIndex;
-    return one(row, 'td[data-next-table-col="' + CSS.escape(String(index)) + '"] input');
+    const cells = [...row.querySelectorAll("td")].filter(td =>
+      (td.dataset.nextTableCol ?? String(td.cellIndex)) === String(index));
+    return cells.length === 1 ? one(cells[0], "input") : null;
   }
   function specMatches(row, name, value) {
     const expected = value.replace(/^[^:：]+[:：]/, "").trim();
@@ -109,5 +111,69 @@
     }
     return [...items].slice(0, 12);
   }
-  return {selectors, visible, one, wait, attribute, description, skuImages, column, specMatches, measurements, missing};
+  const codeOf = sku => /^sku-[0-9a-f-]{36}$/i.test(sku.sku_id) ? "" : (sku.sku_id || "").trim();
+  const codeInput = (row, table) => one(row, selectors.sku_id) || (table && column(table, row, "商家编码"));
+  const specKeys = ["SubSku1", "SubSku2"];
+  function specInput(row, name, value) {
+    const label = value?.match(/^([^:：]+)[:：]/)?.[1].trim();
+    const controls = ':is(input:not([type=hidden]),select)';
+    const selector = controls + '[name="' + name + '" i]' +
+      (label ? ',[data-sale-attribute="' + CSS.escape(label) + '"] ' + controls : "");
+    const el = one(row,selector);
+    const field = el?.closest("[data-sale-attribute]")?.dataset.saleAttribute;
+    if (field && label && field !== label) return null;
+    return el;
+  }
+  const bare = value => (value || "").replace(/^[^:：]+[:：]/, "").trim();
+  const specEqual = (row, name, value) => {
+    const el = specInput(row, name, value);
+    if (!el) return specMatches(row, name, value);
+    const actual = el.selectedOptions?.[0]?.textContent ?? el.value;
+    const key = text => text.match(/^([^:：]+)[:：]/)?.[1].trim();
+    return (!key(actual) || !key(value) || key(actual) === key(value)) && bare(actual) === bare(value);
+  };
+  function skuRows(table) {
+    return [...(table || document).querySelectorAll(table ? "tbody tr" : selectors.rows)].filter(visible);
+  }
+  // Exact merchant code wins. A fallback requires a unique complete combination.
+  function matchRows(skus, rows, table, creating = false) {
+    const used = new Set(), codes = new Set(), specs = new Set(), issues = [];
+    const rowCodes = new Set();
+    for (const row of rows) {
+      const code = codeInput(row,table)?.value.trim();
+      if (code && rowCodes.has(code)) issues.push("sku[" + code + "].duplicate_code");
+      if (code) rowCodes.add(code);
+    }
+    const aligned = skus.map((sku, index) => {
+      const id = codeOf(sku), keys = specKeys.filter(k => sku[k]);
+      const key = JSON.stringify(keys.map(k => bare(sku[k])));
+      const label = "sku[" + (id || keys.map(k => bare(sku[k])).join("/") || index) + "]";
+      if ((id && codes.has(id)) || (!keys.length && !id) || (keys.length && specs.has(key))) {
+        issues.push(label + ".duplicate_or_missing_spec");
+        return {label};
+      }
+      codes.add(id);
+      specs.add(key);
+      const code = row => codeInput(row, table)?.value.trim();
+      let candidates = id ? rows.filter(row => code(row) === id) : [];
+      if (!candidates.length && keys.length) candidates = rows.filter(row =>
+        (!id || !code(row)) && keys.every(k => specEqual(row, k, sku[k])));
+      if (creating && !candidates.length) {
+        // Only a completely empty editable row may be assigned by position.
+        candidates = rows.filter(row => !used.has(row) && !code(row) &&
+          specKeys.every(k => !specInput(row, k, sku[k])?.value) &&
+          keys.every(k => specInput(row, k, sku[k])?.value === "")).slice(0, 1);
+      }
+      const row = candidates[0];
+      if (candidates.length !== 1 || used.has(row) || creating && code(row) && code(row) !== id) {
+        issues.push(label + (row ? ".ambiguous" : ".row"));
+        return {label};
+      }
+      used.add(row);
+      return {label, row};
+    });
+    if (rows.length !== skus.length) issues.push("sku.length");
+    return {aligned, issues};
+  }
+  return {codeOf, codeInput, specInput, specEqual, skuRows, matchRows, selectors, visible, one, wait, attribute, description, skuImages, column, specMatches, measurements, missing};
 }

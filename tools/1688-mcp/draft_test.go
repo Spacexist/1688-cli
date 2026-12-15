@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
@@ -218,4 +220,45 @@ func TestDraftCheckInBrowser(t *testing.T) {
 			require.Equal(t, []string{}, check.Missing)
 		})
 	}
+	t.Run("approved multi SKU draft keeps reversed rows and zero stock", func(t *testing.T) {
+		require.NoError(t, b.SetCookies([]*proto.NetworkCookieParam{
+			{Name: "__cn_logon_id__", Value: "fixture", Domain: ".1688.com", Path: "/", Secure: true},
+		}))
+		form := fmt.Sprintf(`<input name="catId" value="123"><input name="subject" value="耳钉">
+		<input name="cargoNumber" value="F-2"><input name="unit" value="只"><input name="minOrder" value="2">
+		<input name="sendAddressId" value="A1"><input name="freightTemplate" value="T1"><input name="userCategory" value="C1">
+		<div class="main-image"><img data-sha256="%[1]s"></div>
+		<div data-sku-row><input name="sku_id" value="silver"><input name="price" value="4.60">
+		<input name="stock" value="12"><div class="sku-image"><img data-sha256="%[2]s"></div></div>
+		<div data-sku-row><input name="sku_id" value="gold"><input name="price" value="4.24">
+		<input name="stock" value="0"><div class="sku-image"><img data-sha256="%[1]s"></div></div>
+		<button onclick="window.clicks=(window.clicks||0)+1;document.querySelector('.success').innerText='发布成功'">确认发布</button>
+		<div class="success" data-offer-id="955"></div>`, a, z)
+		var in ali1688.OfferRequest
+		require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(`{"task_id":"t","shop_id":1,"mode":"live","confirm":true,"cat_id":"123",
+			"expected_username":"fixture","cargo_number":"F-2","draft_id":"456","product":{"title":"耳钉","unit":"只","min_order":2,
+			"gallery_image_urls":["%[1]s%[2]s"],"sku":[{"sku_id":"gold","sku_price":"4.24","sku_stock":0,"sku_image_url":"%[1]s%[2]s"},
+			{"sku_id":"silver","sku_price":"4.60","sku_stock":12,"sku_image_url":"%[1]s%[3]s"}]}}`, img, a, z)), &in))
+		in.Product.Shop.Address, in.Product.Shop.Freight, in.Product.Shop.Category = "A1", "T1", "C1"
+		for i, html := range []string{form, strings.Replace(form, "T1", "T2", 1),
+			strings.Replace(form, "A1", "A2", 1), strings.Replace(form, "C1", "C2", 1),
+			strings.Replace(form, `value="0"`, `value=""`, 1),
+			strings.Replace(form, "silver", "gold", 1), strings.Replace(form, z, a, 1)} {
+			fake := &draftBrowser{b: b, editor: html}
+			p := fake.NewPage()
+			defer p.MustClose()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			receipt, err := ali1688.PublishOffer(ctx, p, in)
+			if i == 0 {
+				require.NoError(t, err)
+				require.Equal(t, "955", receipt.OfferID)
+				require.Equal(t, 1, p.MustEval("()=>window.clicks").Int())
+			} else {
+				require.Error(t, err)
+				require.Zero(t, p.MustEval("()=>window.clicks||0").Int())
+			}
+			require.Zero(t, fake.unexpected.Load())
+		}
+	})
 }

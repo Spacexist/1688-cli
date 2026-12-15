@@ -112,7 +112,7 @@ class ProductionRunService {
     // A single draft is the only possible side effect. A retry reads the linked batch.
     this.authorize(row);
     await this.seller.startMultiShopPublish({
-      items: [{ ...item, cat_id: result.cat_id, existing_draft_id: existing }], mode: "draft", request_key: row.id
+      items: [{ ...item, cat_id: result.cat_id, existing_draft_id: existing, final_digest:result.final_digest }], mode: "draft", request_key: row.id
     }, tenant, requestId, { productionRun: row });
   }
 }

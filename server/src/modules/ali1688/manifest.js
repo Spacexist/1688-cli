@@ -1,3 +1,4 @@
+const { registerShopTools, mountShopRoutes } = require("./shop-operations");
 const z = require("zod");
 const { sellerQuerySchema, offerIdSchema, batchIdSchema } = require("../../schemas/ali1688.schemas");
 const { registerOperations } = require("./operations");
@@ -13,6 +14,7 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
     description: "1688 multi-shop matrix bindings, peer company scraping, multi-shop publishing & traffic analytics.",
 
     mountHttp(app) {
+      mountShopRoutes(app, authMiddleware, ali1688Service);
       app.use("/api/v1", createAli1688Router({
         controller: ali1688Controller,
         authMiddleware
@@ -20,7 +22,9 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
     },
 
     registerCapabilities(registry) {
+      registerShopTools(registry, ali1688Service);
       registerCompetitors(registry, ali1688Service);
+      require("./listing").registerListing(registry, ali1688Service);
       registry.register({
         name: "ali1688.list_shops",
         module: "ali1688",
@@ -161,8 +165,8 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
       registry.register({
         ...sellerTool, name: "ali1688.get_publish_delivery", title: "查询铺货批次交付单",
         description: "Read per-shop draft and offer IDs, verified listing links, failures and pending checks by batch ID. Only verified live listings count as delivered.",
-        inputSchema: z.strictObject({ batch_id: batchIdSchema }),
-        handler: (input, ctx) => ali1688Service.publishDelivery(input.batch_id, ctx.tenantId)
+        inputSchema: z.strictObject({ batch_id: batchIdSchema, shop_id: shopId.optional() }),
+        handler: (input, ctx) => ali1688Service.publishDelivery(input.batch_id, ctx.tenantId, input.shop_id)
       });
 
       registry.register({

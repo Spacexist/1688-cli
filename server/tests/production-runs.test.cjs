@@ -18,9 +18,10 @@ const product = { platform: "1688", platform_id: "clover", version: 0, product_n
   sku: [{ sku_id: "F0022101", SubSku1: "变色坦桑", SubSku2: "单只装", sku_price: "4.24", sku_stock: 1 }] };
 const endpoint = "production/runs";
 
-async function setup(t) {
+async function setup(t, persistent = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "production-runs-"));
   const config = makeTestConfig(dir);
+  if (persistent) config.storage.privateImagesDirectory = path.join(dir,"private");
   const calls = [];
   let lifecycle, base, app;
   const client = {
@@ -285,13 +286,14 @@ test("登录暂停后仅有权限的原版本可以重试，恢复复用原图�
   await a.api(retry, { version: 2 }, 409);
   await a.api(retry, {}, 409);
   assert.deepEqual(calls, []);
+  await a.api("1688/shops/" + a.shop.id + "/status");
   await a.mcp("ali1688_retry_publish_task", { task_id: paused.task_id, version: 1, mode: "draft" });
   const done = await a.wait(paused.id);
   assert.equal(done.status, "draft");
   assert.equal(done.batch_id, paused.batch_id);
   assert.equal(done.task_id, paused.task_id);
   assert.equal(done.error_code, null);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   const cache = locals().images.forTenant(a.shop.tenant_id);
   const input = cache.entries.get(cache.inputId(image_url));
   assert.equal(input.retainers.size, 0);
@@ -438,6 +440,7 @@ test("查重缺少证据、返回错店错任务、账号漂移或商品被编�
   assert.equal(status.status.is_logged_in, false);
   assert.equal((await submit()).error_code, "LOGIN_REQUIRED");
   locals().ali1688.repository.updateShopStatus(a.shop.id, { login_username: "fixture" }, a.shop.tenant_id);
+  await a.api("1688/shops/" + a.shop.id + "/status");
   client.checkDraft = async (shop, body) => {
     await a.api("canvas/products/save", { ...product, version: 1, product_name: "人工编辑" });
     return read(shop, body);
@@ -626,4 +629,317 @@ test("后台连接与登录请求同时到达时，只有显式登录能打开�
   assert.deepEqual(await login, { reused: false });
   assert.deepEqual(calls, [false, true]);
   assert.equal(router.pending.size, 0);
+});
+
+async function matrixFixture(t) {
+  const env = await setup(t, true);
+  const a = await env.actor("matrix_owner", "shop-a");
+  const b = (await a.api("1688/shops", { name: "B" })).shop;
+  const ids = [a.shop.id, b.id], tenant = a.shop.tenant_id;
+  const repo = env.locals().ali1688.repository;
+  for (const [i, id] of ids.entries()) {
+    repo.saveBrowserRoute(id, { ip: "127.0.0.1", port: 9380+i }, tenant);
+    repo.updateShopStatus(id, { login_username: i ? "shop-b" : "shop-a" }, tenant);
+    repo.updateShopPublishConfig(id, { freight_template: "freight-" + id, template_shop: "shop-" + id }, tenant);
+  }
+  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const products = [];
+  for (const id of ["one","two"]) {
+    await a.api("canvas/products/save", { ...product, platform_id: id, cargo_number: "F-"+id,
+      process: "电镀", packed_weight_g: 18, gallery_image_urls: [image_url],
+      sku: [{sku_id:"gold", SubSku1:"颜色:金", sku_price:"4.24", sku_stock:0},
+        {sku_id:"silver", SubSku1:"颜色:银", sku_price:"4.60", sku_stock:12}] }, 201);
+    products.push({ platform:"1688", platform_id:id, version:1 });
+  }
+  const writes = [];
+  env.client.checkLoginStatus = async shop => ({ is_logged_in: true, username: shop.id === b.id ? "shop-b" : "shop-a" });
+  env.client.publishOffer = async (shop, req) => {
+    assert.equal(req.shop_id, shop.id);
+    assert.equal(req.product.shop_config.freight_template, "freight-"+shop.id);
+    writes.push([shop.id,req.mode,req.cargo_number,req.draft_id]);
+    return req.mode === "draft" ? { task_id:req.task_id, draft_id:String(200+writes.length), uploaded_images:1 }
+      : { task_id:req.task_id, offer_id:"8555" };
+  };
+  const waitAll = async () => Promise.all([...env.locals().ali1688.shopPublishQueues.values()]);
+  return { ...env, a, b, tenant, writes, waitAll, repo, targets:{products, shop_ids:ids}, ids };
+}
+
+test("双店两款按店恢复、重放与逐店审批，原批次只统计最终状态", async t => {
+  const { a,b,targets,client,writes,waitAll,locals,restart } = await matrixFixture(t);
+  const good = client.checkLoginStatus;
+  client.checkLoginStatus = async shop => {
+    if (shop.id === b.id) throw Object.assign(new Error("需人工验证"), {code:"VERIFICATION_REQUIRED"});
+    return good(shop);
+  };
+  const preview = await a.mcp("ali1688_prepare_publish", targets);
+  assert.equal(preview.items.length, 4);
+  assert.equal(preview.items[0].skus[0].stock, 0);
+  assert.notEqual(preview.items[0].config_version, preview.items[1].config_version);
+  const input = {...targets, request_key:"two-by-two", wait_seconds:3};
+  const batch = await a.mcp("ali1688_publish_batch", input);
+  const left = batch.tasks.filter(t=>t.shop_id===a.shop.id), right = batch.tasks.filter(t=>t.shop_id===b.id);
+  assert.deepEqual(left.map(t=>t.stage), ["draft_verified","draft_verified"], JSON.stringify(left));
+  assert.deepEqual(right.map(t=>t.stage), ["paused_human","paused_human"]);
+  assert.equal(writes.length,2);
+  await restart();
+  client.checkLoginStatus = good;
+  await a.api("1688/shops/" + b.id + "/status");
+  for (const task of right) await a.api("1688/publish-tasks/"+task.id+"/retry", {version:1},202);
+  await waitAll();
+  const replay = await a.mcp("ali1688_publish_batch", input);
+  assert.equal(replay.batch_id,batch.batch_id);
+  assert.equal(replay.delivery.counts.verified_drafts,4,JSON.stringify(replay.tasks.map(t=>[t.error_code,t.error_message])));
+  assert.equal(new Set(writes.map(JSON.stringify)).size,4);
+  assert.equal(writes.length,4);
+  const approval = { task_id:left[0].id, shop_id:a.shop.id, draft_id:left[0].draft_id, version:1, confirm:true, request_key:"approve1" };
+  await a.api("1688/publish/approve", {...approval,shop_id:b.id},409);
+  const token = await a.issue(["ali1688:read","ali1688:publish","products:read"]);
+  await a.api("1688/publish/approve",approval,403,token);
+  const bypass = await a.mcp("ali1688_publish_batch",{...targets,shop_ids:[b.id], mode:"publish",confirm:true},true);
+  assert.equal(bypass.code,"SHOP_APPROVAL_REQUIRED");
+  const res = await a.mcp("ali1688_approve_shop_draft",approval);
+  await waitAll();
+  assert.equal((await a.api("1688/publish/approve",approval)).task.id,res.task.id);
+  assert.deepEqual(writes[4],[a.shop.id,"live","F-one",left[0].draft_id]);
+  const delivery = shop_id => a.mcp("ali1688_get_publish_delivery",{batch_id:batch.batch_id, shop_id});
+  assert.equal((await delivery()).counts.verified,0);
+  locals().ali1688.sellerFetcher = async () => ({groups:{shipping:2},items:[{offer_id:"8555",product:{list_filter:"valid",status:"在售"}}]});
+  await a.api("1688/shops/"+b.id+"/seller/sync", {});
+  assert.equal((await delivery()).counts.verified,0);
+  await a.api("1688/shops/"+a.shop.id+"/seller/sync", {});
+  const receipt = await delivery();
+  const summary = await a.api("1688/matrix/summary",{});
+  assert.equal(summary.shops[0].shipping,2);
+  assert.equal(summary.totals.shipping,4);
+  assert.equal(summary.totals.unpaid,null);
+  assert.equal(receipt.counts.total,4);
+  assert.equal(receipt.counts.verified,1);
+  assert.equal(receipt.counts.drafts,3);
+  assert.equal((await delivery(b.id)).counts.drafts,2);
+  const afterApproval = await a.mcp("ali1688_publish_batch",input);
+  assert.equal(afterApproval.tasks.length,4);
+  assert.equal(afterApproval.delivery.counts.verified,1);
+  assert.equal(writes.length,5);
+});
+
+test("同号订单按店和租户隔离，导入去重，模板变化和草稿箱不完整不写入", async t => {
+  const { a,b,ids,targets,actor,repo,tenant,writes,client } = await matrixFixture(t);
+  const other = await actor("other_matrix");
+  for (const shop_id of ids) {
+    const body = {shop_id,orders:[{order_id:"999",snapshot_at:"2026-12-03T01:00:00Z",status:"shipping"}]};
+    assert.equal((await a.api("1688/matrix/orders",body)).changed,1);
+    assert.equal((await a.mcp("ali1688_import_order_summaries",body)).changed,0);
+    await other.api("1688/matrix/orders",body,404);
+  }
+  assert.equal((await a.mcp("ali1688_matrix_summary",{order_id:"999"})).matched,2);
+  assert.equal((await a.api("1688/matrix/summary",{shop_id:b.id})).matched,1);
+  assert.equal((await other.api("1688/matrix/summary",{})).matched,0);
+  const read = client.checkDraft;
+  client.checkDraft = async (shop,req) => ({ ...await read(shop,req), complete:false });
+  const login = client.checkLoginStatus;
+  client.checkLoginStatus = async shop => shop.id===b.id ? {is_logged_in:true,username:"shop-a"} : login(shop);
+  const batch = await a.mcp("ali1688_publish_batch",{...targets,request_key:"test2",wait_seconds:3});
+  assert.equal(batch.tasks[0].status,"unconfirmed");
+  assert.equal(batch.tasks[1].status,"paused_human");
+  await a.api("1688/publish-tasks/"+batch.tasks[0].id+"/retry",{version:1},409);
+  repo.updateShopPublishConfig(b.id,{freight_template:"changed"},tenant);
+  await a.api("1688/publish-tasks/"+batch.tasks[1].id+"/retry",{version:1},409);
+  assert.equal(writes.length,0);
+});
+
+test("多店重启只恢复提交前的任务，提交临界点以后只读核对", async t => {
+  const {a, b, repo, targets, tenant, waitAll, restart, writes, client} = await matrixFixture(t);
+  client.checkLoginStatus = async () => ({is_logged_in:false});
+  const input = { ...targets, request_key:"power-loss", wait_seconds:3 };
+  const batch = await a.mcp("ali1688_publish_batch", input);
+  const [first,second] = batch.tasks;
+  assert.ok(batch.tasks.every(t => t.status === "paused_human"));
+  repo.updatePublishTask(first.id, {status:"running",stage:"checking_drafts"}, tenant);
+  repo.updatePublishTask(second.id, {status:"running",stage:"uploading_images"}, tenant);
+  client.checkLoginStatus = async shop => ({is_logged_in:true,username:shop.id===b.id ? "shop-b" : "shop-a"});
+  await a.api("1688/shops/" + a.shop.id + "/status");
+  await restart();
+  await waitAll();
+  const replay = await a.mcp("ali1688_publish_batch",input);
+  assert.equal(replay.tasks[0].id,first.id);
+  assert.equal(replay.tasks[0].stage,"draft_verified");
+  assert.equal(replay.tasks[1].status,"unconfirmed");
+  assert.equal(writes.length,1);
+  await a.api("1688/publish-tasks/"+second.id+"/retry",{version:1},409);
+  assert.equal(writes.length,1);
+});
+
+test("跨店铺货分别锁定 SKU 库存和模板，逐店汇总只计一份交付", async t => {
+  const {a,b,targets,waitAll,locals,client,writes} = await matrixFixture(t);
+  const item = { ...targets.products[0], shop_terms:[{shop_id:b.id,sku_id:"silver",stock:8,price:"4.78"}] };
+  const input = { ...targets, products:[item] };
+  const check = await a.mcp("ali1688_prepare_publish",input);
+  assert.deepEqual(check.items.map(r=>r.stock),[12,8]);
+  const publish = client.publishOffer;
+  client.publishOffer = async (shop,req) => {
+    assert.equal(req.product.sku[1].sku_stock, shop.id === b.id ? 8 : 12);
+    assert.equal(req.product.shop_config.template_shop, "shop-"+shop.id);
+    return publish(shop,req);
+  };
+  const batch = await a.mcp("ali1688_publish_batch",{...input,request_key:"two-shops",wait_seconds:3});
+  const [left,right] = batch.tasks;
+  assert.equal(right.stage,"draft_verified");
+  await a.api("1688/publish/approve",{task_id:left.id,shop_id:a.shop.id,version:1,draft_id:left.draft_id,confirm:true,request_key:"only-a"});
+  await waitAll();
+  locals().ali1688.sellerFetcher = async () => ({groups:{},items:[{offer_id:"8555",product:{list_filter:"valid",status:"在售"}}]});
+  const done = await a.mcp("ali1688_reconcile_publish_batch",{batch_id:batch.batch_id});
+  assert.deepEqual(done.shops.map(s=>[s.verified,s.drafts]),[[1,0],[0,1]]);
+  assert.equal(done.counts.verified,1);
+  assert.equal(done.counts.verified_drafts,1);
+  assert.equal(done.items[1].offer_id,"");
+  assert.equal(writes.length,3);
+});
+
+test("多店连接未绑定、端口冲突与只读身份均不能借用其他店会话", async t => {
+  const {a, b, targets, client, locals, writes, waitAll, tenant, repo} = await matrixFixture(t);
+  const token = await a.issue(["ali1688:read"]);
+  const routes = await a.api("1688/cdp", null, 200, token);
+  assert.deepEqual(routes.routes[0].config,{bound:true});
+  assert.equal(routes.routes[0].profile,undefined);
+  const fresh = (await a.api("1688/shops",{name:"C"})).shop;
+  repo.updateShopPublishConfig(fresh.id,{freight_template:"freight-"+fresh.id},tenant);
+  assert.throws(() => repo.saveBrowserRoute(fresh.id, {ip:"127.0.0.1",port:9381},tenant),{code:"CDP_ENDPOINT_TAKEN"});
+  const calls = [];
+  const service = locals().ali1688;
+  const { ShopBrowserRouter } = require("../src/services/ali1688-cdp-router");
+  const router = new ShopBrowserRouter(t.name);
+  service.processManager = { router, hasActiveWork:()=>false, closeAll:async()=>router.close(),
+    async ensureStarted(shop) {
+      calls.push(shop.id);
+      if (shop.id === b.id) throw Object.assign(new Error("端口占用"),{code:"CDP_PORT_BUSY"});
+      return true;
+    }
+  };
+  const batch = await a.mcp("ali1688_publish_batch",{...targets,shop_ids:[...targets.shop_ids,fresh.id],
+    products:[targets.products[0]], request_key:"route-guard", wait_seconds:3});
+  assert.deepEqual(batch.tasks.map(t=>t.stage),["draft_verified","paused_human","paused_human"]);
+  assert.equal(batch.tasks[1].error_code,"CDP_PORT_BUSY");
+  assert.equal(batch.tasks[2].error_code,"CDP_UNBOUND");
+  assert.ok(!calls.includes(fresh.id));
+  assert.equal(writes.length,1);
+  repo.saveBrowserRoute(fresh.id,{ip:"127.0.0.1",port:9382},tenant);
+  repo.updateShopStatus(fresh.id,{login_username:"shop-c"},tenant);
+  client.checkLoginStatus = async () => ({is_logged_in:true,username:"shop-c"});
+  await a.api("1688/publish-tasks/"+batch.tasks[2].id+"/retry",{version:1},202);
+  await waitAll();
+  assert.equal(repo.findPublishTask(batch.tasks[2].id,tenant).stage,"draft_verified");
+  assert.equal(writes.length,2);
+});
+
+test("多店待提交期间令牌撤销，后续各行不得再写店", async t => {
+  const {a, targets, client, locals, writes, tenant} = await matrixFixture(t);
+  const check = client.checkDraft;
+  let revoked = false;
+  client.checkDraft = async (shop, body) => {
+    if (!revoked) {
+      revoked = true;
+      const service = locals().authService;
+      const token = service.listApiTokens(tenant)[0];
+      service.revokeApiToken(tenant, token.id);
+    }
+    return check(shop, body);
+  };
+  const batch = await a.mcp("ali1688_publish_batch",{...targets,request_key:"revoke",wait_seconds:3});
+  assert.equal(revoked, true);
+  assert.ok(batch.tasks.every(row => row.status === "failed"));
+  assert.equal(writes.length,0);
+});
+
+const singleMatrix = (a, item, request_key) => ({ multi_shop: true, products: [item], shop_ids: [a.shop.id], request_key });
+const approveRow = task => ({ task_id: task.id, shop_id: task.shop_id, draft_id: task.draft_id, version: task.payload.product_version,
+  confirm: true, request_key: "approve-" + task.id });
+
+test("同店验证跨批暂停草稿和已审批原稿，重启和重试都不能替代账号核验", async t => {
+  const { a, targets, client, writes, waitAll, locals, tenant, restart } = await matrixFixture(t);
+  const publish = input => a.mcp("ali1688_publish_batch", input);
+  const [one, two] = targets.products;
+  const verified = (await publish({ ...singleMatrix(a, one, "first"), wait_seconds: 3 })).tasks[0];
+  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  await a.api("canvas/products/save", { ...product, platform_id: "three", cargo_number: "F-three", gallery_image_urls: [image_url] }, 201);
+  const check = client.checkDraft;
+  client.checkDraft = async (shop, body) => {
+    if (body.cargo_number === "F-two") throw Object.assign(new Error("verify"), { code: "VERIFICATION_REQUIRED" });
+    return check(shop, body);
+  };
+  const gate = Promise.withResolvers();
+  const tasks = [];
+  locals().ali1688._enqueueShopPublishLane(a.shop.id, () => gate.promise);
+  try {
+    tasks.push((await publish(singleMatrix(a, two, "pause"))).tasks[0]);
+    tasks.push((await publish(singleMatrix(a, { ...one, platform_id: "three" }, "behind"))).tasks[0]);
+    tasks.push((await a.api("1688/publish/approve", approveRow(verified))).task);
+  } finally { gate.resolve(); }
+  await waitAll();
+  for (const { id } of tasks) {
+    const saved = locals().ali1688.repository.findPublishTask(id, tenant);
+    assert.equal(saved.status, "paused_human");
+    assert.equal(saved.error_code, "VERIFICATION_REQUIRED");
+  }
+  assert.equal(writes.length, 1);
+  client.checkDraft = check;
+  // Independent collection can mark a shop online without resolving its publishing challenge.
+  locals().ali1688.repository.updateShopStatus(a.shop.id, { login_status: "online" }, tenant);
+  await restart();
+  const retry = (task, status) => a.api("1688/publish-tasks/" + task.id + "/retry",
+    { version: 1, confirm: task.mode === "live" }, status);
+  for (const task of tasks) assert.equal((await retry(task, 409)).code, "VERIFICATION_REQUIRED");
+  assert.equal(writes.length, 1);
+  assert.equal((await a.api("1688/shops/" + a.shop.id + "/status")).shop.login_status, "online");
+  await retry(tasks[1], 202);
+  await retry(tasks[2], 202);
+  await waitAll();
+  assert.deepEqual(writes.slice(1), [[a.shop.id, "draft", "F-three", undefined], [a.shop.id, "live", "F-one", verified.draft_id]]);
+});
+
+test("正式任务提交前版本失效可重新核验新版，丢失回执仍阻止重发", async t => {
+  const { a, targets, client, repo, writes, waitAll, tenant } = await matrixFixture(t);
+  const item = targets.products[0];
+  const draft = async (version, key) => (await a.mcp("ali1688_publish_batch",
+    { ...singleMatrix(a, { ...item, version }, key), wait_seconds: 3 })).tasks[0];
+  const first = await draft(1, "v1");
+  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const inspect = client.checkDraft;
+  client.checkDraft = async (shop, args) => {
+    await a.api("canvas/products/save", { ...product, ...item, product_name: "人工更新", cargo_number: "F-one",
+      process: "电镀", packed_weight_g: 18, gallery_image_urls: [image_url],
+      sku: [{ sku_id: "silver", SubSku1: "颜色:银", sku_price: "4.60", sku_stock: 12 }] });
+    return inspect(shop, args);
+  };
+  const old = (await a.api("1688/publish/approve", approveRow(first))).task;
+  await waitAll();
+  assert.equal(repo.findPublishTask(old.id, tenant).error_code, "PRODUCT_VERSION_CONFLICT");
+  assert.equal(writes.length, 1);
+  client.checkDraft = inspect;
+  const updated = await draft(2, "v2");
+  assert.equal(updated.stage, "draft_verified");
+  assert.equal(updated.draft_id, first.draft_id);
+  let attempts = 0;
+  client.publishOffer = async () => { attempts++; throw Object.assign(new Error("unknown"), { code: "ALI1688_MCP_UNREACHABLE" }); };
+  const live = (await a.api("1688/publish/approve", approveRow(updated))).task;
+  await waitAll();
+  assert.equal(repo.findPublishTask(live.id, tenant).status, "unconfirmed");
+  const duplicate = await a.mcp("ali1688_publish_batch", singleMatrix(a, { ...item, version: 2 }, "another"), true);
+  assert.equal(duplicate.code, "ALI1688_PUBLISH_ACTIVE");
+  assert.equal(attempts, 1);
+});
+
+test("HTTP and MCP replay the same matrix batch across property order, but reject changed shop terms", async t => {
+  const { a, targets, writes } = await matrixFixture(t);
+  const term = { stock: 0, price: "4.15", sku_id: "gold", shop_id: targets.shop_ids[0] };
+  const request_key = "shared-identity";
+  const http = await a.api("1688/publish/batch", { request_key, mode: "draft", multi_shop: true,
+    items: [{ product_platform: "1688", product_platform_id: "one", version: 1, shop_ids: targets.shop_ids, shop_terms: [term] }] }, 202);
+  const replay = stock => ({ request_key, shop_ids: targets.shop_ids, wait_seconds: 3,
+    products: [{ ...targets.products[0], shop_terms: [{ ...term, stock }] }] });
+  const mcp = await a.mcp("ali1688_publish_batch", replay(0));
+  assert.equal(mcp.replayed, true);
+  assert.equal(mcp.batch_id, http.batch_id);
+  assert.deepEqual(mcp.tasks.map(task => task.id), http.tasks.map(task => task.id));
+  assert.equal((await a.mcp("ali1688_publish_batch", replay(1), true)).code, "ALI1688_REQUEST_CONFLICT");
+  assert.equal(writes.length, 2);
 });

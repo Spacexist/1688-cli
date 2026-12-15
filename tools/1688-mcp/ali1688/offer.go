@@ -107,6 +107,9 @@ func (r OfferRequest) Validate() error {
 	if r.TaskID == "" || (r.Mode != "draft" && !(r.Mode == "live" && r.Confirm)) || !category.MatchString(r.CatID) || strings.TrimSpace(r.Product.Title) == "" {
 		return &FormError{"请检查商品标题、类目和上架确认"}
 	}
+	if r.Mode == "live" && (r.ShopID <= 0 || strings.TrimSpace(r.ExpectedUsername) == "" || !draftNumber.MatchString(r.DraftID)) {
+		return &FormError{"正式发布须指定已核验的草稿和店铺账号"}
+	}
 	if len(r.Product.SKU) > 200 || len(r.Product.Gallery) > 40 || len(r.Product.Details) > 60 {
 		return &FormError{"超出商品规格或图片数量限制"}
 	}
@@ -157,6 +160,9 @@ func PublishOffer(ctx context.Context, p *rod.Page, in OfferRequest) (OfferRecei
 	if err := in.Validate(); err != nil {
 		return none, err
 	}
+	if in.Mode == "live" {
+		return publishVerifiedDraft(ctx, p, in)
+	}
 	if in.DraftID != "" {
 		return none, &FormError{"已知草稿号，请先回查，不能新建"}
 	}
@@ -187,14 +193,14 @@ func PublishOffer(ctx context.Context, p *rod.Page, in OfferRequest) (OfferRecei
 		return none, &FormError{"请核对发布页、商品类目和草稿状态，新版仅支持同类目新建草稿"}
 	}
 	if current.Host == "offer-new.1688.com" {
-		if err := in.validateSingleDraft(); err != nil {
+		if err := in.validateDraftFields(); err != nil {
 			return none, err
 		}
 	}
 	return fillAndSubmit(ctx, pp, in, "https://"+current.Host)
 }
 
-func (in OfferRequest) validateSingleDraft() error {
+func (in OfferRequest) validateDraftFields() error {
 	var missing []string
 	if strings.TrimSpace(in.Cargo) == "" {
 		missing = append(missing, "完整货号")
@@ -205,8 +211,8 @@ func (in OfferRequest) validateSingleDraft() error {
 	if len(in.Product.Gallery) == 0 {
 		missing = append(missing, "主图")
 	}
-	if len(in.Product.SKU) != 1 {
-		missing = append(missing, "单规格 SKU")
+	if len(in.Product.SKU) == 0 {
+		missing = append(missing, "SKU")
 	}
 	if in.Product.MinOrder == nil {
 		missing = append(missing, "起订量")
@@ -218,7 +224,7 @@ func (in OfferRequest) validateSingleDraft() error {
 }
 
 func newOfferPage(u *url.URL, in OfferRequest) bool {
-	if u.Scheme != "https" || u.User != nil {
+	if in.Mode != "draft" || u.Scheme != "https" || u.User != nil {
 		return false
 	}
 	q, err := url.ParseQuery(u.RawQuery)
@@ -240,6 +246,9 @@ func newOfferPage(u *url.URL, in OfferRequest) bool {
 // during the click, so any error from that point requires reconciliation.
 func fillAndSubmit(ctx context.Context, p *rod.Page, in OfferRequest, origin string) (OfferReceipt, error) {
 	var none OfferReceipt
+	if in.Mode != "draft" || in.DraftID != "" {
+		return none, &FormError{"新建表单只能用于保存新草稿"}
+	}
 	if err := CheckPageBlocked(p); err != nil {
 		return none, err
 	}
@@ -281,6 +290,11 @@ func fillAndSubmit(ctx context.Context, p *rod.Page, in OfferRequest, origin str
 	if err == nil && !clicked.Value.Bool() {
 		return none, &FormError{"发布控件或表单内容已变化，请核对"}
 	}
+	return waitForReceipt(ctx, p, in, origin, len(images))
+}
+
+func waitForReceipt(ctx context.Context, p *rod.Page, in OfferRequest, origin string, uploaded int) (OfferReceipt, error) {
+	var none OfferReceipt
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
@@ -300,7 +314,7 @@ func fillAndSubmit(ctx context.Context, p *rod.Page, in OfferRequest, origin str
 			if id == "" {
 				continue
 			}
-			out := OfferReceipt{TaskID: in.TaskID, Uploaded: len(images)}
+			out := OfferReceipt{TaskID: in.TaskID, Uploaded: uploaded}
 			if in.Mode == "draft" {
 				out.DraftID = id
 			} else {

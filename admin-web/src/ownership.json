@@ -32,9 +32,6 @@
   "features/accounts.js": [
     "loadAccountsData",
     "renderUsers",
-    "toggleTreeMain",
-    "expandAllTrees",
-    "collapseAllTrees",
     "openCreateUserModal",
     "submitCreateUser",
     "openUserDrawer",

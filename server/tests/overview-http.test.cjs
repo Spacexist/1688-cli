@@ -13,6 +13,7 @@ const { makeTestConfig } = require("./temporary-config.cjs");
 test("Overview static routes, dashboard APIs, and templatized 1688 scraping work end-to-end", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "starspace-overview-http-"));
   const fakeMcpClient = {
+    async checkLoginStatus() { return { is_logged_in: true, username: "fixture" }; },
     async scrapeCompany(_shop, payload) {
       return {
         fetched_at: "2026-12-14T22:30:00Z",
@@ -180,6 +181,12 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
       groups: { shipping: 2, urgent: 0 },
       items: [{ offer_id: "3001", product: { title: "样品", stock: 6 }, metrics: { exposure: 2, gmv: 0 } }]
     });
+    const beforeLogin = await fetch(sellerUrl + "/seller/sync", { method: "POST", headers: authHeaders(tok1), body: "{}" });
+    assert.equal(beforeLogin.status, 409);
+    const identity = await fetch(sellerUrl + "/status", { headers: authHeaders(tok1) });
+    const verified = (await identity.json()).data.shop;
+    assert.equal(verified.login_username, "fixture");
+    assert.ok(verified.verified_at);
     const synced = await fetch(sellerUrl + "/seller/sync", { method: "POST", headers: authHeaders(tok1), body: "{}" });
     assert.equal(synced.status, 200);
     assert.equal((await synced.json()).data.updated, 1);

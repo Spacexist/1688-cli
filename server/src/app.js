@@ -249,6 +249,7 @@ function createApp(appOptions) {
         mcpClient: ali1688McpClient
       });
   const ali1688Service = new Ali1688Service({
+    operationsReader: opts.operationsReader,
     repository: new Ali1688Repository({ db, encryptionMasterKey: config.security.encryptionMasterKey }),
     authService,
     mcpClient: ali1688McpClient,
@@ -509,6 +510,7 @@ function createApp(appOptions) {
   });
   app.use(errorModule.handleApiError);
   ali1688Service.production.recover();
+  ali1688Service.matrix.recover();
   return app;
 }
 

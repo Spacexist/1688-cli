@@ -14,7 +14,7 @@ export function registerNavigationFeatures(adminContext) {
     {
       label: "客户与账务",
       items: [
-        { id: "users", title: "客户账号", sub: "管理主账号与子账号（子账号共享主账号套餐和积分）、在线设备与封禁状态", icon: "◎", subtabs: [["all", "全部账号"], ["main", "客户主账号"], ["sub", "子账号"], ["admin", "管理员"]] },
+        { id: "users", title: "账号列表", sub: "管理工作区账号、登录设备和操作记录", icon: "◎", subtabs: [["all", "全部账号"], ["staff", "工作区账号"], ["admin", "管理员"]] },
         { id: "billing", title: "积分与账单", sub: "查看客户积分余额、消费与充值明细、设置各项 AI 功能扣分单价", icon: "◈", subtabs: [["customers", "客户余额总览"], ["ledger", "积分收支明细"], ["rates", "功能扣分单价"]] },
         { id: "commerce", title: "套餐与系统设置", sub: "调整各档套餐额度、控制自助注册与全站公告、限制同时生图并发数", icon: "◆", subtabs: [["plans", "套餐档位配置"], ["governance", "注册与全站公告"], ["concurrency", "生图并发限制"]] }
       ]
@@ -181,15 +181,14 @@ export function registerNavigationFeatures(adminContext) {
         }
       }
     }
-    items.push({ kind: "操作", title: "开通新客户主账号或子账号", desc: "弹出开号表单", action: () => a.openCreateUserModal() });
+    items.push({ kind: "操作", title: "开通工作区账号", desc: "弹出开号表单", action: () => a.openCreateUserModal() });
     items.push({ kind: "操作", title: "安全清理租户无引用临时缓存", desc: "清理 transfer/temp 孤儿临时图", action: () => a.cleanupTempStorageCache(null, 0) });
     items.push({ kind: "操作", title: "刷新全站实时数据", desc: "重新拉取当前面板接口", action: () => refreshActiveView() });
     for (const u of (s.allUsers || []).slice(0, 60)) {
-      const isSub = a.resolveAccountClass(u) === "sub";
       items.push({
         kind: "客户",
         title: `治理客户：${u.username} (#${u.tenant_id})`,
-        desc: `${u.plan_name || u.plan_code} · ${isSub ? `共用 ${u.owner_username || "主账号"} 积分池` : `共享积分池余额 ${fmtNum(u.credits_balance)}`}`,
+        desc: `${u.plan_name || u.plan_code} · 工作区可用积分 ${fmtNum(u.credits_balance)}`,
         action: async () => {
           await switchView("users");
           a.openUserDrawer(u.user_id);
@@ -261,9 +260,6 @@ export function registerNavigationFeatures(adminContext) {
 
     if (act === "open-create-user") return a.openCreateUserModal();
     if (act === "toggle-today-users") return a.toggleTodayRegisteredFilter();
-    if (act === "toggle-tree-main") return a.toggleTreeMain(Number(el.dataset.tid));
-    if (act === "tree-expand-all") return a.expandAllTrees();
-    if (act === "tree-collapse-all") return a.collapseAllTrees();
     if (act === "open-user") return a.openUserDrawer(Number(el.dataset.id));
     if (act === "open-user-wallet") return a.openUserDrawer(Number(el.dataset.id), "wallet");
     if (act === "quick-toggle-user") return a.quickToggleUserStatus(Number(el.dataset.id), el.dataset.next);

@@ -123,9 +123,12 @@ class ProductionRunRepository {
         status=CASE WHEN stage='uploading_images' THEN 'unconfirmed' ELSE 'failed' END,
         stage=CASE WHEN stage='uploading_images' THEN 'unconfirmed' ELSE 'failed' END,
         error_code='PRODUCTION_INTERRUPTED',
-        error_message=CASE WHEN stage='uploading_images' THEN '提交中断，请先核对店铺草稿箱。'
+        error_message=CASE WHEN stage='uploading_images' AND mode='live' THEN '上架中断，请核对商品号并回查，禁止重发。'
+          WHEN stage='uploading_images' THEN '提交中断，请先核对店铺草稿箱。'
           ELSE '服务重启时尚未提交，请核对后重试原任务。' END, updated_at=?
-        WHERE status IN ('queued','running') AND mode='draft'`).run(now);
+        WHERE status IN ('queued','running') AND mode IN ('draft','live')
+          AND NOT EXISTS (SELECT 1 FROM ali1688_matrix_tasks m
+            WHERE m.tenant_id=ali1688_publish_tasks.tenant_id AND m.task_id=ali1688_publish_tasks.id)`).run(now);
       return this.db.prepare(`UPDATE production_runs SET status='queued', stage='queued', updated_at=?
         WHERE task_id IS NULL AND status IN ('queued','running') RETURNING tenant_id,id`).all(now);
     });

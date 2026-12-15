@@ -4,6 +4,7 @@ const { runInTransaction } = require("../../db/sqlite");
 const cryptoService = require("../crypto.service");
 
 const { authError, toPublicModelView, toPublicModelList } = require("./auth-support");
+const { accountScopes } = require("../../repositories/shop-operations.repository");
 const { normalizeScopes, hasScope } = require("../../kernel/scopes");
 
 /** Own session rules; cross-domain collaborators are injected by AuthService. */
@@ -400,6 +401,8 @@ class SessionService {
     } else if (!actor.device || !u.session_version || u.revoked_at || u.session_version !== actor.session_version) {
       throw authError("设备已下线", 403);
     }
+    const allowed = accountScopes(this.db,tenantId,u.id,["*"]);
+    if (scopes.some(scope=>!hasScope(allowed,scope))) throw authError("任务权限已变更",403,"SCOPE_INSUFFICIENT");
     const policy = this.services.policy.resolveTenantPolicy(tenantId);
     if (u.role !== "admin" && (!policy.subscription?.is_active || !policy.features?.allow_1688
         || this.authContext.getAnnouncementSettings()?.maintenance_mode)) throw authError("当前不可执行后台任务", 403);
@@ -449,7 +452,8 @@ class SessionService {
         role: tokRow.role,
         actorType: "api_token",
         clientIp,
-        scopes: tokenScopes,
+        restricted: Boolean(this.db.prepare("SELECT 1 FROM shop_access WHERE user_id=?").get(tokRow.user_id)),
+        scopes: accountScopes(this.db,tokRow.tenant_id,tokRow.user_id,tokenScopes),
         accountClass: policy.tenant.account_class,
         accountType: policy.tenant.account_type,
         isSubAccount: Boolean(policy.group && policy.group.is_sub_account),
@@ -510,7 +514,8 @@ class SessionService {
       username: user.username,
       role: user.role,
       actorType: "session",
-      scopes: ["*"],
+      restricted: Boolean(this.db.prepare("SELECT 1 FROM shop_access WHERE user_id=?").get(user.id)),
+      scopes: accountScopes(this.db,user.tenant_id,user.id,["*"]),
       accountClass: policy.tenant.account_class,
       accountType: policy.tenant.account_type,
       isSubAccount: Boolean(policy.group && policy.group.is_sub_account),
@@ -782,12 +787,12 @@ class SessionService {
     };
   }
 
-  listApiTokens(tenantId) {
+  listApiTokens(tenantId,actor=null) {
     const pending = this.services.billing.apiTokenPendingBudgets(tenantId);
     return this.db.prepare(
       "SELECT id, tenant_id, user_id, name, key_prefix, max_credits, used_credits, allowed_models_json, allowed_ips_json, scopes_json, expires_at, is_active, last_used_at, created_at "
-      + "FROM api_tokens WHERE tenant_id = ? ORDER BY id DESC"
-    ).all(Number(tenantId)).map((r) => ({
+      + "FROM api_tokens WHERE tenant_id = ? AND (? IS NULL OR user_id=?) ORDER BY id DESC"
+    ).all(Number(tenantId),actor,actor).map((r) => ({
       id: Number(r.id),
       name: r.name,
       key_prefix: r.key_prefix,
@@ -805,9 +810,9 @@ class SessionService {
     }));
   }
 
-  revokeApiToken(tenantId, tokenId) {
-    const info = this.db.prepare("UPDATE api_tokens SET is_active = 0 WHERE id = ? AND tenant_id = ?")
-      .run(Number(tokenId), Number(tenantId));
+  revokeApiToken(tenantId, tokenId,actor=null) {
+    const info = this.db.prepare("UPDATE api_tokens SET is_active = 0 WHERE id = ? AND tenant_id = ? AND (? IS NULL OR user_id=?)")
+      .run(Number(tokenId), Number(tenantId),actor,actor);
     if (!info.changes) throw authError("API Key 不存在。", 404, "API_TOKEN_NOT_FOUND");
     this._notifyRevoked({ tenantId: Number(tenantId), apiTokenId: Number(tokenId) });
     return { deleted: true, revoked: true, id: Number(tokenId) };
@@ -830,7 +835,7 @@ class SessionService {
       throw authError("API Key 预算必须为非负整数，或留空表示不单独限制。", 400, "API_TOKEN_BUDGET_INVALID");
     }
     return runInTransaction(this.db, () => {
-      const token = this.db.prepare("SELECT * FROM api_tokens WHERE id = ? AND tenant_id = ?").get(Number(tokenId), Number(tenantId));
+      const token = this.db.prepare("SELECT * FROM api_tokens WHERE id = ? AND tenant_id = ? AND user_id=?").get(Number(tokenId), Number(tenantId),Number(actorUserId));
       if (!token) throw authError("API Key 不存在。", 404, "API_TOKEN_NOT_FOUND");
       if (body.is_active === true) {
         const actor = this.db.prepare("SELECT u.status AS user_status, t.status AS tenant_status, p.status AS parent_status FROM users u JOIN tenants t ON t.id = u.tenant_id LEFT JOIN tenants p ON p.id = t.parent_tenant_id WHERE u.id = ?")

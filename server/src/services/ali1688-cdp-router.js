@@ -107,7 +107,10 @@ class ShopBrowserRouter {
       }
       const timer=setInterval(async()=>{
         const current=await this.endpoint(shop).catch(()=>"");
-        if (this.listeners.get(key)?.server===server && current!==ws) this.release(shop);
+        if (this.listeners.get(key)?.server===server && current!==ws) {
+          this.release(shop);
+          this.onDisconnect?.(shop);
+        }
       },10000);
       timer.unref();
       this.listeners.set(key,{server,shop,timer,ip,port,ws,sockets});

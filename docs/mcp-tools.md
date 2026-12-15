@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 60 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 83 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -31,11 +31,31 @@
 | `canvas_list_templates` | List Canvas Scene Templates | `canvas:read` | read |
 | `canvas_save_product_draft` | Save Product Draft from Canvas | `products:write` | write |
 | `canvas_generate_copywriting` | Generate Product Copywriting (Paid) | `canvas:run` | paid |
+| `ali1688_ops_shops` | 列出允许访问的店铺和动作，不显示连接参数 | `operations:read` | read |
+| `ali1688_ops_board` | 查看单店经营、SKU、缺页、竞对、履约及最近上传 | `operations:read` | read |
+| `ali1688_ops_import` | 导入一页授权卖家数据或竞对公开资料 | `operations:collect` | write |
+| `ali1688_ops_sync` | 只读刷新卖家、流量、竞对或指定日期缺页 | `operations:collect` | write |
+| `ali1688_ops_schedule` | 保存当前店的只读采集周期，hours 为零时关闭 | `operations:collect` | write |
+| `ali1688_ops_watch` | 设置单店竞对关注及选款条件，只读采集，不自动入库或发品 | `operations:collect` | write |
+| `ali1688_ops_select` | 批量选款、忽略或建立本地制作待办 | `operations:edit` | write |
+| `ali1688_ops_todo` | 按商品、异常和日期范围合并优化待办 | `operations:edit` | write |
+| `ali1688_ops_preview` | 预览变更，核对版本、逐项差异、复核原因和人工处理入口 | `operations:read` | write |
+| `ali1688_ops_submit` | 按预览版本确认创建一次人工变更或履约待办，不直接写入平台 | `operations:read` | write |
+| `ali1688_ops_update` | 复核或退回待办、补录人工回执、只读回查 | `operations:read` | write |
+| `ali1688_ops_export` | 按权限导出当前店铺的经营、订单或拣货记录并留痕 | `operations:export` | write |
+| `ali1688_ops_admin` | 管理员查看当前店规则、版本、复核记录和工作区账号 | `operations:admin` | read |
+| `ali1688_ops_policy` | 管理员试算历史命中，携带试算结果和版本启用规则 | `operations:admin` | write |
 | `ali1688_list_competitors` | 查看关注的竞对 | `ali1688:read` | read |
 | `ali1688_add_competitor` | 添加竞对 | `ali1688:scrape` | write |
 | `ali1688_update_competitor` | 编辑竞对 | `ali1688:scrape` | write |
 | `ali1688_remove_competitor` | 取消关注竞对 | `ali1688:scrape` | write |
 | `ali1688_check_competitors` | 检查竞对上新 | `ali1688:scrape` | write |
+| `ali1688_listing_preview` | 预览单店上传字段 | `ali1688:read` | read |
+| `ali1688_listing_templates` | 读取店铺类目模板及离线版本 | `ali1688:read` | read |
+| `ali1688_select_listing_template` | 选用离线模板或取消选用 | `ali1688:publish` | write |
+| `ali1688_review_listing` | 逐款批准或退回已核验草稿 | `ali1688:approve` | write |
+| `ali1688_record_listing_receipt` | 补录原任务的人工商品号，等待卖家回查 | `ali1688:publish` | write |
+| `ali1688_delivery_center` | 跨批次查询单店交付及导出 CSV | `ali1688:read` | read |
 | `ali1688_list_shops` | List 1688 Bound Shops | `ali1688:read` | read |
 | `ali1688_get_shop_status` | Check 1688 Shop Login Status | `ali1688:read` | read |
 | `ali1688_list_companies` | List Scraped 1688 Companies | `ali1688:read` | read |
@@ -43,6 +63,9 @@
 | `ali1688_scrape_company` | Start 1688 Company Scrape Job | `ali1688:scrape` | write |
 | `ali1688_list_scrape_jobs` | List 1688 Scrape Jobs | `ali1688:read` | read |
 | `ali1688_list_publish_tasks` | List 1688 Multi-Shop Publish Tasks | `ali1688:read` | read |
+| `ali1688_approve_shop_draft` | 批准并提交本店已核验草稿 | `ali1688:approve` | external_action |
+| `ali1688_matrix_summary` | 分店经营和订单摘要 | `ali1688:orders` | read |
+| `ali1688_import_order_summaries` | 分店导入脱敏订单摘要 | `ali1688:orders` | write |
 | `ali1688_list_cdp` | 列出店铺浏览器路由 | `ali1688:read` | read |
 | `ali1688_configure_cdp` | 配置浏览器 IP 和端口 | `ali1688:publish` | write |
 | `ali1688_login_cdp` | 打开店铺浏览器登录窗口 | `ali1688:publish` | write |

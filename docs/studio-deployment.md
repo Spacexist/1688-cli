@@ -18,7 +18,7 @@
 
 ## 核查和回退
 
-- 用 `node scripts/check-studio-live.cjs https://主机:8443` 核对 TLS、首页、管理端、工作台与清单。加 `--load` 后按 1、10、25、50、100 并发只读探测 readiness，出现异常停止升压。读接口耗时包含网络连接，只反映该入口的表现。
+- 用 `node scripts/check-studio-live.cjs https://主机:8443` 核对 TLS、首页、管理端、工作台、总览、CLI 清单和扩展栏的脚本与样式。回滚旧版本时仅检查共有页面与健康状态。加 `--load` 后按 1、10、25、50、100 并发只读探测 readiness，出现异常停止升压。读接口耗时包含网络连接，只反映该入口的表现。
 - 在 /srv/starspace/current 下以非 root 身份运行 `/usr/local/bin/starspace-node scripts/stress-studio.cjs`。仅启动临时本机实例，模拟供应商、额度及限流，结束后清理。线上点数和真实商家都不参与压测。
 - 用 `readlink /srv/starspace/current`、`systemctl status starspace-studio.service` 检查版本和进程。切换日志查 `journalctl -g starspace-switch`。反向代理配置在 /etc/nginx/conf.d/starspace-studio.conf。对外只开放 TCP 8443，内部 3018 保持回环监听。
 - 启动或内部就绪检查失败时，切换脚本回到旧版及其切换前数据库。失败库隔离保存。手动回退时在 Actions 的 rollback 输入已存在发布目录的 40 位提交号，保留当前业务库。若目标版本不兼容当前库，先停写、备份、核对迁移方案。

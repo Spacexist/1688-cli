@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>星绘空间 · 精编工作台</title>
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/listing.css">
+  <link rel="stylesheet" href="/operations.css">
+  <link rel="stylesheet" href="/src/ali1688/publish.css">
+  <link rel="stylesheet" href="/shop-panels.css">
   <script src="/shared/http-client.js"></script>
   <script src="/src/auth-bootstrap.js"></script>
 </head>
@@ -61,6 +65,23 @@
       </div>
     </header>
 
+    <nav id="shopRail" class="fc-flora-rail" aria-label="工作台扩展栏">
+      <button type="button" class="fc-rail-btn" id="queueToggle" title="商品队列" aria-label="商品队列" aria-controls="stQueuePane" aria-pressed="true">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5"/></svg>
+        <span class="fc-rail-badge" id="queueBadge" hidden></span>
+      </button>
+      <span class="fc-rail-sep" hidden></span>
+      <button type="button" class="fc-rail-btn" data-panel="listing" id="stConsole" title="单店上传" aria-label="单店上传" aria-controls="listing" hidden>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+      </button>
+      <button type="button" class="fc-rail-btn" data-panel="ops" title="店铺运营" aria-label="店铺运营" aria-controls="ops" hidden>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18M19 9l-5 5-4-4-4 4"/></svg>
+      </button>
+      <button type="button" class="fc-rail-btn" data-panel="matrix" title="多店管理" aria-label="多店管理" aria-controls="matrix" hidden>
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 12v8h16v-8M5 4h14l3 5a3 3 0 0 1-6 1 4 4 0 0 1-8 0 3 3 0 0 1-6-1zM10 20v-5h4v5"/></svg>
+      </button>
+    </nav>
+    <div id="stShade" hidden></div>
     <!-- Symmetric 3-Column Obsidian Atelier Workspace -->
     <main id="workspaceGrid" class="workspace no-product">
       <!-- LEFT RAIL: Product Queue -->
@@ -206,6 +227,8 @@
   <!-- Hidden Multi-File Upload Input -->
   <input id="stFileUpload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
 
+  <dialog id="matrix" aria-label="多店管理"></dialog>
+  <dialog id="listing" aria-label="单店上传控制台"></dialog>
   <script type="module" src="/src/studio/main.js"></script>
 </body>
 </html>

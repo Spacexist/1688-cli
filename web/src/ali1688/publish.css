@@ -58,3 +58,32 @@
 .pub-modes button[data-pub-mode=live][aria-pressed=true] { color:var(--accent-copper); }
 .pub-run { flex:1 1 155px; min-height:34px; padding:7px; font-weight:650; border:0; font-size:12px; border-radius:9px; }
 .fc-ali-target-pill.st-unconfirmed { color:var(--warn); border-color:var(--warn-bd); }
+
+/* Shop comparison, receipt and approval controls */
+.matrix-fieldset { min-width:0; margin:0; border:0; padding:0; }
+.matrix-review > p { padding:0 14px 10px; color:var(--text-2); margin:0; }
+.matrix-rows { max-height:52vh; overflow:auto; padding:0 12px; }
+.matrix-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; }
+.matrix-summary article,.matrix-rows article {
+  background:var(--bg-subtle); border:1px solid var(--border); border-radius:12px;
+  padding:12px; line-height:1.8; font-size:13px; overflow-wrap:anywhere;
+}
+.matrix-rows article { margin-bottom:10px; }
+.matrix-rows summary { cursor:pointer; color:var(--text-2); }
+.matrix-alert { color:var(--warn); overflow-wrap:anywhere; }
+.matrix-meta { color:var(--text-2); font-size:12px; line-height:1.6; }
+.matrix-sku,.matrix-task,.matrix-task > .ov-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.matrix-sku { padding-top:8px; }
+.matrix-sku > span { flex:1 1 90px; }
+.matrix-sku input { width:70px; margin-left:4px; padding:6px; border:1px solid var(--border); border-radius:7px; color:var(--text-1); background:var(--bg-input); }
+.matrix-task > div:first-child { flex-basis:185px !important; overflow-wrap:anywhere; }
+.matrix-work .ov-card { min-width:0; }
+@media(max-width:700px) {
+  .matrix-work .pub-panel button,.matrix-work .ov-btn-sm,.matrix-sku input,.matrix-work .pub-fields input,
+  .ov-tpl-card [data-shop-login],.ov-tpl-card .ov-btn-sm { min-height:44px; }
+  .matrix-sku > span { flex-basis:100%; }
+  .matrix-rows { max-height:56vh; }
+}
+
+.matrix-delivery { margin-top:16px; grid-template-columns:minmax(0,1fr); }
+.matrix-delivery a { color:var(--text-1); text-decoration:underline; }

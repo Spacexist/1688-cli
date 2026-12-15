@@ -149,7 +149,11 @@ class SellerSnapshot {
       if (count !== null) groups[filter] = count;
       for (const it of data.items) {
         if (!it || typeof it.subject !== "string") continue;
+        // Keep explicit seller cargo numbers only. Never infer an identity from a similar title.
+        const cargo = it.cargoNumber ?? it.cargo_number ?? it.cargoNo;
+        const numberText = typeof cargo === "string" || Number.isSafeInteger(cargo) ? String(cargo).trim() : "";
         this.part(it.offerId, "product", {
+          ...(numberText && numberText.length <= 80 ? { cargo_number: numberText } : {}),
           title: it.subject.slice(0, 240), image: imageUrl(it.size100x100URL || it.imgUrl),
           list_filter: filter, status: String(it.statusName || "").slice(0, 30), stock: number(it.availableStock),
           low_stock: it.isLowStock === true, price: number(it.unitPrice, false)

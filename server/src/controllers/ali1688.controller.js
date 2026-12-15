@@ -130,6 +130,13 @@ class Ali1688Controller {
     }
   }
 
+  async matrixAction(action, request, response) {
+    const input = request.validatedBody;
+    const data = action === "preview" ? await this.service.preparePublish(input, requireTenantId())
+      : await this.service.matrix[action](input, requireTenantId(), request.requestId);
+    response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
+  }
+
   async startPublishBatch(request, response, next) {
     try {
       const tenantId = requireTenantId();
@@ -156,14 +163,19 @@ class Ali1688Controller {
     response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
   }
 
+  async listingAction(handle, request, response) {
+    const data = await handle(this.service,request.validatedBody,requireTenantId());
+    response.json({ok:true,data,error:null,meta:{request_id:request.requestId}});
+  }
+
   publishDelivery(request, response) {
-    const data = this.service.publishDelivery(request.validatedParams.batchId, requireTenantId());
+    const data = this.service.publishDelivery(request.validatedParams.batchId, requireTenantId(), request.query.shop_id);
     response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
   }
 
   async reconcilePublishBatch(request, response) {
     const data = await this.service.reconcilePublishBatch(request.validatedParams.batchId, requireTenantId(),
-      request.requestId, request.validatedBody.existing_draft_id);
+      request.requestId, request.validatedBody.existing_draft_id, request.validatedBody.shop_id);
     response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
   }
 

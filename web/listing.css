@@ -1,0 +1,100 @@
+#listing, #lsDrawer {
+  color-scheme:dark; color:var(--text-1); background:#101117; border:none; padding:0; margin:0;
+  width:100%; max-width:none; height:100dvh; max-height:none; overflow:hidden; overflow-wrap:anywhere;
+}
+#listing[open] { display:flex; flex-direction:column }
+#listing header, #listing .ls-line { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+#listing header { flex-shrink:0; padding:10px 24px; background:#151620; border-bottom:1px solid var(--border); justify-content:space-between }
+#listing header strong { font-size:16px }
+#listing header strong span { font-weight:400; color:var(--text-2) }
+#listing .ls-layout { display:grid; grid-template-columns:216px minmax(0,1fr); min-height:0; flex:1 }
+#listing aside { padding:28px 18px; border-right:1px solid var(--border); background:#14151d; overflow:auto }
+#listing aside select { margin-top:10px; width:100% }
+#listing nav { display:grid; gap:6px; margin:30px 0 16px; color:var(--text-2) }
+#listing nav > * { padding:13px 10px; border-radius:8px }
+#listing nav b { color:#d2cbff; background:#2b2847; box-shadow:inset 3px 0 #9c8afb }
+#listing main { overflow:auto; padding:20px clamp(20px,3vw,58px) 60px }
+#listing h1,#listing h2,#listing #lsCount { margin:0 auto 0 0 }
+#listing h1 { font-size:24px }
+#listing h3 { margin:24px 0 12px }
+#listing p, #listing small, #listing details { color:var(--text-2) }
+#listing small { font-size:12px; display:block; font-weight:400 }
+#listing .warn { color:#f6c778 }
+#listing .ok { color:var(--ok) }
+#listing a { color:#c8bcff }
+#listing button,#listing input:not([type=checkbox]),#listing select {
+  min-height:36px; min-width:0; max-width:100%; padding:7px 13px; background:#1c1d28;
+  border:1px solid var(--border-strong); border-radius:8px; font-size:13px;
+}
+#listing input[type=checkbox] { accent-color:#9780ff; height:17px; width:17px; cursor:pointer }
+#listing input:not([type=checkbox]) { background:#101118 }
+#lsSearch { flex:1; min-width:min(260px,100%)!important }
+#listing button:hover { background:#2e2e41 }
+#listing button.primary { background:#7055d8; color:white }
+#listing button.primary:hover { background:#8068ea }
+#listing[aria-busy] :is(button, select, input) { pointer-events:none; opacity:.7 }
+#listing .ls-metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin:22px 0 }
+#listing .ls-metrics button { background:linear-gradient(130deg,#1d1e29,#171821); text-align:left; padding:16px 22px; color:var(--text-2); border-radius:14px }
+#listing .ls-metrics b { display:block; font-size:29px; line-height:1.2; margin-top:9px; font-variant-numeric:tabular-nums; color:var(--text-1) }
+#listing .ls-metrics button:last-child b { color:#f6c778 }
+#listing .ls-metrics button:is(.active,:hover) { background:#282441; border-color:#8976f2 }
+#listing .ls-tabs { display:flex; border-bottom:1px solid var(--border); margin-bottom:18px }
+#listing .ls-tabs button { border:none; background:none; border-radius:0; padding:12px 16px; color:var(--text-2) }
+#listing .ls-tabs button.active { color:#c9bcff; box-shadow:inset 0 -2px #9886ff }
+#lsBody .ls-line { margin:14px 0 }
+#listing summary { cursor:pointer; padding-block:8px }
+#listing .ls-table { overflow:auto; border-radius:12px; border:1px solid var(--border); background:#15161f }
+#listing table { border-collapse:collapse; width:100%; text-align:left }
+#listing th { color:#b6b9cc; background:#1c1d28; white-space:nowrap; font-size:12px }
+#listing td,#listing th { padding:12px; vertical-align:middle; max-width:290px }
+#listing td { border-top:1px solid var(--border); min-width:58px }
+#listing td:has(input) { min-width:42px; width:42px }
+#listing td button { white-space:nowrap }
+#listing tr:hover td { background:var(--bg-card-hover) }
+#listing .ls-product { display:flex; align-items:center; gap:10px; min-width:145px }
+#listing .ls-empty { padding:70px 15px; color:var(--text-2); text-align:center; background:#15161e; border-radius:12px }
+#listing img { width:46px; height:46px; object-fit:cover; border-radius:6px; flex-shrink:0 }
+#listing .ls-images img { margin:4px; width:84px; height:84px }
+#listing .ls-qr { width:min(300px,100%); height:auto }
+#lsDrawer { margin-left:auto; width:min(720px,100%); overflow:auto; background:#191a24; padding:24px 24px 0; box-shadow:var(--shadow-lg) }
+#lsDrawer::backdrop { background:#05061199 }
+#listing .ls-foot { position:sticky; bottom:0; padding:16px 0; background:#191a24; border-top:1px solid var(--border) }
+@media(max-width:850px) {
+  #listing .ls-layout { display:block; overflow:auto }
+  #listing aside { padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+  #listing aside select { width:42%; margin:0 }
+  #listing aside p { margin:0 }
+  #listing aside small:last-child { display:none }
+  #listing nav { display:flex; width:100%; margin:0; justify-content:space-between; font-size:12px }
+  #listing nav > * { padding:8px 6px }
+  #listing .ls-metrics { grid-template-columns:1fr 1fr; margin:12px 0; gap:8px }
+  #listing .ls-metrics button { display:flex; align-items:center; justify-content:space-between; padding:12px }
+  #listing .ls-metrics b { font-size:22px; margin:0 }
+  #listing main,#lsDrawer { padding:14px }
+  #listing header { padding:8px 14px }
+  #listing header strong { font-size:14px }
+  #listing header .ls-line span { display:none }
+  #listing h1 { font-size:18px }
+  #listing .ls-line { gap:6px }
+  #listing button,#listing input:not([type=checkbox]),#listing select { min-height:44px; padding:7px 9px }
+  #listing .ls-tabs button { padding:10px 4px; flex:1 }
+  #listing .ls-table { border:none; background:none }
+  #listing table, #listing tbody { display:block }
+  #listing thead { display:none }
+  #listing tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:#20212d; border-radius:10px; padding:10px; margin-bottom:10px }
+  #listing td { border:none; max-width:none; padding:5px }
+  #listing .ls-product { min-width:0 }
+  #lsBody tr[data-row] td:nth-child(2) { grid-column:1/-1; grid-row:1; padding-left:40px }
+  #lsBody tr[data-row] td:first-child { grid-row:1; grid-column:1; z-index:1 }
+  #lsBody tr[data-row] td:nth-child(4)::after { content:" SKU" }
+  #lsBody tr[data-row] td:nth-child(6)::before { content:"起订 " }
+  #lsBody thead:has(input),#lsBody thead:has(input) tr { display:block; background:none; padding:0; margin:0 }
+  #lsBody th { display:none }
+  #lsBody th:has(input) { display:flex; gap:8px; align-items:center; background:none }
+  #lsBody th:has(input)::after { content:"全选" }
+  #lsDrawer td::before,#lsTemplate td::before { content:attr(data-label); display:block; color:var(--text-2); font-size:12px }
+  #lsDrawer .ls-foot { bottom:-14px }
+}
+@media(max-width:480px) {
+  .topbar .tb-center { display:none }
+}

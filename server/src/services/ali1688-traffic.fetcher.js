@@ -210,9 +210,9 @@ class Ali1688TrafficFetcher {
   async fetchShopTraffic({ shop, days = 7, mcpClient }) {
     const profileDir = resolveShopProfileDir(shop, this.runtimeDirectory);
     let wsUrl = await readActiveCdpUrl(profileDir);
-    if (!wsUrl && mcpClient) {
+    if (mcpClient && (!wsUrl || shop.login_username)) {
       const status = await mcpClient.checkLoginStatus(shop);
-      if (!status || !status.is_logged_in) {
+      if (!status || !status.is_logged_in || (shop.login_username && status.username!==shop.login_username)) {
         throw Object.assign(new Error("该 1688 店铺尚未登录，请先扫码或导入 Cookie。"), {
           statusCode: 401,
           code: "LOGIN_REQUIRED"
@@ -500,6 +500,7 @@ class Ali1688TrafficFetcher {
       const snapshotsByDate = new Map();
       const statDates = Array.isArray(raw.statDates) ? raw.statDates : [];
       const tr = raw.trends || {};
+      const observed = value => value == null || String(value).trim()==="" || !Number.isFinite(Number(value)) ? null : Number(value);
 
       for (let i = 0; i < statDates.length; i++) {
         const dt = toBeijingDateStr(statDates[i]);
@@ -521,6 +522,8 @@ class Ali1688TrafficFetcher {
 
         snapshotsByDate.set(dt, {
           stat_date: dt,
+          observed: { visitors:observed(tr.uv?.[i]), exposure:observed(tr.revealCnt?.[i]),
+            gmv:observed(tr.payAmt?.[i]), orders:observed(tr.payMordCnt?.[i]) },
           uv,
           pv,
           reveal_cnt: reveal,
@@ -549,6 +552,8 @@ class Ali1688TrafficFetcher {
         const gmv = round2(Number(liveToday?.payAmt?.value || 0));
         snapshotsByDate.set(todayDate, {
           stat_date: todayDate,
+          observed: { visitors:observed(liveToday.uv?.value), gmv:observed(liveToday.payAmt?.value),
+            orders:observed(liveToday.payMordCnt?.value) },
           uv,
           pv,
           reveal_cnt: 0,

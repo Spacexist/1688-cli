@@ -66,7 +66,14 @@ const productionRunParams = z.strictObject({ id: z.string().regex(/^run_[a-f0-9]
 const productionRunQuery = z.strictObject({
   detail: z.enum(["0", "1", "false", "true"]).optional().transform(value => value === "1" || value === "true")
 });
+const shopTerms = z.array(z.strictObject({
+  shop_id: z.number().int().positive(),
+  sku_id: z.string().min(1).max(160),
+  price: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/).refine(value => Number(value) > 0).optional(),
+  stock: z.number().int().min(0).max(2147483647).optional()
+})).max(4000).optional();
 const publishBatchSchema = z.object({
+  multi_shop: z.boolean().optional(),
   mode: z.enum(["draft", "live"]).default("draft"),
   confirm: z.boolean().optional(),
   request_key: z.string().trim().min(1).max(120).optional(),
@@ -79,9 +86,12 @@ const publishBatchSchema = z.object({
     product_name: z.string().trim().max(200).optional(),
     cat_id: z.string().trim().max(40).optional(),
     cargo_number: z.string().trim().max(80).optional(),
+    final_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     existing_draft_id: existingDraftId,
     draft_id: z.never().optional(),
     min_order: minOrderSchema,
+    shop_terms: shopTerms,
+    config_versions: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)).optional(),
     shop_ids: z.array(z.number().int().positive()).min(1, "至少选择 1 个目标店铺").max(20)
   })).min(1, "至少选择 1 款商品").max(50)
 });
@@ -148,7 +158,18 @@ const offerIdSchema = z.string().regex(/^[1-9]\d{0,23}$/);
 const batchIdSchema = z.string().regex(/^pub1688_[a-f0-9]{16}$/);
 const sellerOfferParams = z.object({ shopId: z.coerce.number().int().positive(), offerId: offerIdSchema });
 const deliveryParams = z.object({ batchId: batchIdSchema });
-const reconcileSchema = z.strictObject({ existing_draft_id: existingDraftId });
+const approvalSchema = z.strictObject({
+  task_id: z.string().regex(/^pt1688_[a-f0-9]{16}$/), shop_id: z.number().int().positive(),
+  draft_id: offerIdSchema, version: z.number().int().positive(), confirm: z.literal(true),
+  request_key: z.string().trim().min(1).max(120)
+});
+const matrixQuery = z.strictObject({ shop_id: z.number().int().positive().optional(), order_id: offerIdSchema.optional() });
+const orderImportSchema = z.strictObject({
+  shop_id: z.number().int().positive(),
+  orders: z.array(z.strictObject({ order_id: offerIdSchema, snapshot_at: z.iso.datetime({ offset: true }),
+    status: z.enum(["unpaid", "shipping", "shipped", "completed", "cancelled", "refund"]) })).min(1).max(500)
+});
+const reconcileSchema = z.strictObject({ shop_id: z.number().int().positive().optional(), existing_draft_id: existingDraftId });
 const sellerShopSchema = z.object({ shopId: z.coerce.number().int().positive() });
 const sellerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -157,6 +178,7 @@ const sellerQuerySchema = z.object({
 });
 
 module.exports = {
+  shopTerms, approvalSchema, matrixQuery, orderImportSchema,
   cdpIdSchema, cdpConfigSchema,
   sellerShopSchema, sellerQuerySchema, sellerOfferParams, offerIdSchema, batchIdSchema, deliveryParams,
   publishConfigSchema,

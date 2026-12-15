@@ -1,0 +1,427 @@
+#ops {
+  --op-bg: #101117;
+  --op-panel: #191a23;
+  --op-line: #30313e;
+  --op-text: #f2f1fa;
+  --op-muted: #aaaabd;
+  --op-accent: #b3a0ff;
+  --op-chip: #312950;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  color: var(--op-text);
+  background: var(--op-bg);
+  color-scheme: dark;
+  font:
+    14px/1.55 system-ui,
+    "Microsoft Yahei",
+    sans-serif;
+  text-align: left;
+}
+@media (prefers-color-scheme: light) {
+  #ops {
+    --op-bg: #f6f6fa;
+    --op-panel: white;
+    --op-line: #e2e1ea;
+    --op-text: #252335;
+    --op-muted: #696778;
+    --op-accent: #6541cf;
+    --op-chip: #eee9ff;
+    color-scheme: light;
+  }
+}
+#ops * {
+  box-sizing: border-box;
+}
+#ops :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+  border-radius: 9px;
+  border: 1px solid var(--op-line);
+  padding: 7px 13px;
+  min-height: 38px;
+  background: var(--op-panel);
+  max-width: 100%;
+}
+#ops button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+#ops button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+#ops button:hover:enabled,
+#ops .active {
+  color: var(--op-accent);
+  background: var(--op-chip);
+}
+#ops button.primary {
+  color: white;
+  background: #714ce1;
+  border-color: transparent;
+}
+#ops button.primary:hover {
+  color: white;
+  background: #6240c7;
+}
+#ops :focus-visible {
+  outline: 2px solid var(--op-accent);
+  outline-offset: 2px;
+}
+#ops .ops-head,
+#ops header,
+#ops .tabs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#ops .ops-head {
+  padding: 0 24px;
+  height: 64px;
+  border-bottom: 1px solid var(--op-line);
+  background: var(--op-panel);
+}
+#ops .ops-head b {
+  margin-right: auto;
+  font-size: 16px;
+}
+#ops .ops-grid {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  height: calc(100% - 64px);
+}
+#ops nav {
+  padding: 28px 16px;
+  border-right: 1px solid var(--op-line);
+}
+#ops nav label {
+  margin: 0 0 28px;
+}
+#ops nav button {
+  width: 100%;
+  text-align: left;
+  padding: 13px 14px;
+  margin: 3px 0;
+  background: none;
+  border-color: transparent;
+}
+#ops main {
+  overflow: auto;
+  padding: 28px clamp(18px, 3vw, 60px) 70px;
+}
+#ops main > * {
+  max-width: 1560px;
+  margin-inline: auto;
+}
+#ops header {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+#ops h1,
+#ops h2,
+#ops h3,
+#ops h4 {
+  color: inherit;
+  font-weight: 650;
+  margin: 0;
+}
+#ops h1 {
+  font-size: 26px;
+}
+#ops h2 {
+  font-size: 21px;
+}
+#ops h3 {
+  font-size: 16px;
+}
+#ops p,
+#ops small,
+#ops label,
+#ops th {
+  color: var(--op-muted);
+}
+#ops small {
+  display: block;
+  font-size: 12px;
+}
+#ops p {
+  margin: 12px 0;
+}
+#ops .tabs {
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--op-line);
+  padding: 0 0 10px;
+  margin-bottom: 20px;
+}
+#ops .tabs button {
+  border: 0;
+  background: transparent;
+}
+#ops .tabs .active {
+  background: var(--op-chip);
+  font-weight: 600;
+}
+#ops section,
+#ops .tiles button {
+  background: var(--op-panel);
+  border: 1px solid var(--op-line);
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+#ops .tiles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+#ops .tiles button {
+  text-align: left;
+  color: var(--op-muted);
+}
+#ops .tiles strong {
+  display: block;
+  font-size: 28px;
+  line-height: 1.3;
+  margin-top: 12px;
+  color: var(--op-text);
+}
+#ops .tiles button:first-child strong {
+  color: var(--op-accent);
+}
+#ops .bars {
+  display: flex;
+  gap: 4px;
+  align-items: end;
+  height: 144px;
+  margin-bottom: 12px;
+  background: repeating-linear-gradient(0deg, var(--op-line) 0 1px, transparent 1px 36px);
+}
+#ops .bars div {
+  flex: 1;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: 100%;
+}
+#ops .bars i {
+  width: 100%;
+  max-width: 64px;
+  background: linear-gradient(#a790ff, #6d4bed);
+  border-radius: 4px 4px 0 0;
+}
+#ops .bars .gap {
+  background: repeating-linear-gradient(-45deg, var(--op-line) 0 2px, transparent 2px 6px);
+}
+#ops .scroll {
+  overflow: auto;
+  max-height: 55vh;
+}
+#ops table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+#ops td,
+#ops th {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--op-line);
+  white-space: nowrap;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ops th {
+  font-weight: 500;
+  background: var(--op-bg);
+  position: sticky;
+  top: 0;
+}
+#ops a,
+#ops .link,
+#ops summary {
+  color: var(--op-accent);
+  border: none;
+  cursor: pointer;
+}
+#ops .empty {
+  text-align: center;
+  padding: 26px 12px;
+}
+#ops form,
+#ops fieldset {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+#ops fieldset {
+  width: 100%;
+  border: 1px solid var(--op-line);
+  padding: 12px;
+  border-radius: 12px;
+  min-width: 0;
+}
+#ops label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  max-width: 100%;
+}
+#ops .check {
+  flex-direction: row;
+  align-items: center;
+}
+#ops input,
+#ops select {
+  color: var(--op-text);
+  min-width: 0;
+  background: var(--op-bg);
+}
+#ops input[type="number"] {
+  width: 140px;
+}
+#ops input[type="checkbox"] {
+  min-height: 16px;
+  width: 17px;
+  height: 17px;
+  accent-color: #845cff;
+}
+#ops .drawer {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(640px, 100%);
+  background: var(--op-bg);
+  padding: 24px;
+  overflow: auto;
+  box-shadow: -24px 0 80px #0003;
+  overflow-wrap: anywhere;
+}
+#ops .drawer > header {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  background: var(--op-bg);
+  padding: 16px 0;
+}
+#ops .drawer h4 {
+  width: 100%;
+}
+#ops details {
+  margin: 16px 0;
+}
+#ops pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--op-panel);
+  padding: 12px;
+  font-size: 13px;
+}
+#ops .veil {
+  position: absolute;
+  inset: 0;
+  background: #04041180;
+}
+#ops output:not(:empty) {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: #433572;
+  color: white;
+  box-shadow: 0 6px 22px #0003;
+  pointer-events: none;
+  z-index: 4;
+}
+#ops[aria-busy="true"] {
+  cursor: progress;
+}
+@media (max-width: 1000px) {
+  #ops .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #ops .ops-grid {
+    grid-template-columns: 172px minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  #ops .ops-head {
+    padding: 0 12px;
+  }
+  #ops .ops-head span {
+    display: none;
+  }
+  #ops .ops-head b {
+    font-size: 14px;
+  }
+  #ops .ops-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  #ops nav {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 8px;
+    border: 0;
+  }
+  #ops nav label {
+    width: 100%;
+    margin: 0 4px;
+    flex-direction: row;
+    align-items: center;
+  }
+  #ops nav select {
+    flex: 1;
+  }
+  #ops nav button {
+    flex: 1;
+    width: auto;
+    padding: 6px;
+    font-size: 13px;
+    text-align: center;
+  }
+  #ops main {
+    padding: 12px 12px 80px;
+  }
+  #ops .tiles {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  #ops .tiles button {
+    margin: 0;
+    font-size: 12px;
+    padding: 12px 8px;
+  }
+  #ops section,
+  #ops .drawer {
+    padding: 14px;
+  }
+  #ops :is(button, input, select) {
+    min-height: 44px;
+  }
+  #ops .drawer > header {
+    top: -14px;
+  }
+  #ops output:not(:empty) {
+    width: 90%;
+  }
+  #stApp .tb-center {
+    display: none;
+  }
+}

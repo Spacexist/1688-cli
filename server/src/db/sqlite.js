@@ -512,6 +512,30 @@ CREATE TABLE IF NOT EXISTS review_items (
   FOREIGN KEY (tenant_id, batch_id) REFERENCES review_batches(tenant_id, id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS ali1688_order_summaries (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  snapshot_at TEXT NOT NULL,
+  PRIMARY KEY(tenant_id, shop_id, order_id)
+);
+
+CREATE TABLE IF NOT EXISTS shop_operations (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, record_key TEXT NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(tenant_id,shop_id,kind,record_key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_request_once ON shop_operations(tenant_id,record_key) WHERE kind='request';
+CREATE INDEX IF NOT EXISTS shop_schedule ON shop_operations(kind,json_extract(data,'$.next')) WHERE kind='schedule';
+CREATE TABLE IF NOT EXISTS shop_access (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  shops TEXT NOT NULL, actions TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE IF NOT EXISTS ali1688_seller_summary (
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,
@@ -553,9 +577,34 @@ CREATE TABLE IF NOT EXISTS ali1688_publish_tasks (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ali1688_matrix_tasks (
+  task_id TEXT PRIMARY KEY REFERENCES ali1688_publish_tasks(id) ON DELETE CASCADE,
+  tenant_id INTEGER NOT NULL,
+  actor_json TEXT NOT NULL,
+  source_task_id TEXT,
+  decision_key TEXT,
+  UNIQUE(tenant_id, source_task_id),
+  UNIQUE(tenant_id, decision_key)
+);
 CREATE INDEX IF NOT EXISTS idx_ali1688_pub_tenant ON ali1688_publish_tasks(tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ali1688_pub_batch ON ali1688_publish_tasks(tenant_id, batch_id);
 CREATE INDEX IF NOT EXISTS idx_ali1688_pub_shop ON ali1688_publish_tasks(tenant_id, shop_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ali1688_listing_events (
+  seq INTEGER PRIMARY KEY,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  target TEXT NOT NULL,
+  actor INTEGER NOT NULL,
+  actor_json TEXT,
+  request_key TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  data TEXT NOT NULL,
+  at TEXT NOT NULL,
+  UNIQUE(tenant_id,request_key,target)
+);
+CREATE INDEX IF NOT EXISTS idx_listing_event ON ali1688_listing_events(tenant_id,shop_id,kind,target,seq);
 
 CREATE TABLE IF NOT EXISTS production_runs (
   id TEXT PRIMARY KEY,
@@ -998,6 +1047,7 @@ function migrateSchemaColumns(db) {
   ensureColumn("credit_ledger", "original_ledger_id", "original_ledger_id INTEGER NULL");
   ensureColumn("credit_ledger", "settlement_outstanding", "settlement_outstanding INTEGER NOT NULL DEFAULT 0");
   ensureColumn("ali1688_shops", "publish_config_json", "publish_config_json TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn("ali1688_shops", "verified_at", "verified_at TEXT");
   ensureColumn("ali1688_shops", "cdp_json", "cdp_json TEXT");
   ensureColumn("production_runs", "existing_draft_id", "existing_draft_id TEXT");
   ensureColumn("ali1688_publish_tasks", "draft_check_json", "draft_check_json TEXT");

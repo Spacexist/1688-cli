@@ -34,6 +34,7 @@ type DraftDifference struct {
 }
 
 type DraftCheck struct {
+	originals   []draftOriginal
 	TaskID      string            `json:"task_id"`
 	ShopID      int64             `json:"shop_id"`
 	Found       bool              `json:"found"`
@@ -188,6 +189,7 @@ func CheckDraft(ctx context.Context, p *rod.Page, in OfferRequest) (*DraftCheck,
 			return nil, err
 		}
 	}
+	check.originals = check.Originals
 	check.TaskID, check.ShopID, check.Found = in.TaskID, in.ShopID, true
 	return &check.DraftCheck, nil
 }
