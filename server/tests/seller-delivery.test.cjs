@@ -80,7 +80,10 @@ async function setup(t) {
   });
   const wait = async () => {
     const svc = app.locals.ali1688;
-    for (let i = 0; i < 200 && (svc.hasActiveWork() || svc.shopPublishQueues.size); i++) {
+    // The isolated Chrome fixture runs a full browser form and receipt readback.
+    // Give it the same allowance as the production-run fixture on shared CI machines.
+    const attempts = process.env.STARSPACE_TEST_SHOP ? 1600 : 200;
+    for (let i = 0; i < attempts && (svc.hasActiveWork() || svc.shopPublishQueues.size); i++) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.equal(svc.runningJobs.size + svc.shopPublishQueues.size, 0);

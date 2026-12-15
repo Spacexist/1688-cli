@@ -142,6 +142,12 @@ jobs:
             go test -count=1 -mod=readonly -timeout=8m -json ./... >"$report" || status=$?
           jq -r 'select(.Action == "fail" or .Action == "skip" or (.Action == "pass" and .Test == null))
             | [.Action, .Package, .Test] | @tsv' "$report"
+          if [[ $status -ne 0 ]]; then
+            # Print test locations and assertion types only. Raw traces stay on the disposable runner.
+            jq -r 'select(.Action == "output" and .Test) | .Output' "$report" \
+              | grep -Eo '[a-zA-Z0-9_.-]+\.(go|cjs|js):[0-9]+(:[0-9]+)?|[A-Z][A-Z_]{5,}|[a-zA-Z]+Error|exit status [0-9]+|signal: [a-z]+|[0-9]+ != [0-9]+' \
+              | tail -50 || true
+          fi
           # A green package with skipped browser tests does not satisfy the release gate.
           jq -es '
             [.[] | select(.Action == "pass") | .Test] as $passed |

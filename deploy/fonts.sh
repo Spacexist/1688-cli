@@ -26,11 +26,12 @@ for style in ("Sans", "Serif"):
     target = "Noto " + style + " CJK SC"
     collection = TTCollection("/usr/share/fonts/opentype/noto/Noto" + style + "CJK-Regular.ttc", lazy=True)
     face = next(f for f in collection.fonts if f["name"].getDebugName(1) == target)
-    if not all(ord(c) in face.getBestCmap() for c in "商品规格尺寸"):
-        raise RuntimeError("Missing SC glyphs")
     face.recalcTimestamp = False
     face.save(Path(sys.argv[1]) / ("Noto" + style + "CJKsc-Regular.otf"))
     collection.close()
 PY
 chmod 0644 "$out"/Noto*CJKsc-Regular.otf
+for file in "$out"/Noto*CJKsc-Regular.otf; do
+    fc-query --format '%{lang}' "$file" | grep -w 'zh-cn' >/dev/null
+done
 fc-cache -f "$out"
