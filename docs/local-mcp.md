@@ -1,5 +1,7 @@
 # StarSpace MCP 本机测试版
 
+店铺浏览器默认无头运行，流量同步不会最小化、恢复或置顶浏览器。遇到登录或验证要求时返回提示。仅在需要人工操作时，才为启动服务的进程显式设置 `ALI1688_HEADLESS=false`。运行中的浏览器不会自动切换模式。
+
 Codex 只加载四个入口。`overview` 并行查总览，`read` 和 `write` 通过 action、args 直接调用。用 `lookup` 传 query 检索关键词或精确的操作名，按需查看单项参数。结果过长时用同一进程的 `lookup` 传 cursor 展开，最多暂存六条、五分钟。原始 HTTP 接口保留完整目录。
 
 适用于 Windows x64、Codex 桌面版和 Node.js 24.22.3 以上的 24.x 环境。安装器优先使用 Codex 自带的 Node。压缩包包含服务端依赖和 1688 辅助程序。

@@ -229,29 +229,11 @@ class Ali1688TrafficFetcher {
 
     const cdp = await connectCdp(wsUrl);
     let targetId = "";
-    let browserWindowId = null;
-
-    const setBrowserWindowState = async (windowState) => {
-      if (!targetId) return;
-      try {
-        if (browserWindowId === null) {
-          const w = await cdp.send("Browser.getWindowForTarget", { targetId }, undefined, 3000);
-          if (w && Number.isInteger(w.windowId)) browserWindowId = w.windowId;
-        }
-        if (browserWindowId !== null) {
-          await cdp.send("Browser.setWindowBounds", {
-            windowId: browserWindowId,
-            bounds: { windowState }
-          }, undefined, 3000);
-        }
-      } catch (_) {}
-    };
 
     try {
       // Create tab strictly in background so Windows does NOT pull Chromium above the user's window
       const created = await cdp.send("Target.createTarget", { url: "about:blank", background: true });
       targetId = created.targetId;
-      await setBrowserWindowState("minimized");
       const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
       await cdp.send("Page.enable", {}, sessionId);
       await cdp.send("Runtime.enable", {}, sessionId);
@@ -270,17 +252,13 @@ class Ali1688TrafficFetcher {
           const info = JSON.parse(st?.result?.value || "{}");
           const curHref = String(info.href || "");
           if (/login\.1688\.com|login\.taobao\.com/i.test(curHref)) {
-            await setBrowserWindowState("normal");
-            try { await cdp.send("Page.bringToFront", {}, sessionId, 3000); } catch (_) {}
             throw Object.assign(new Error("生意参谋登录态已失效，请重新扫码或导入 Cookie。"), {
               statusCode: 401,
               code: "LOGIN_REQUIRED"
             });
           }
           if (/punish|sec\.1688|verify|baxia/i.test(curHref)) {
-            await setBrowserWindowState("normal");
-            try { await cdp.send("Page.bringToFront", {}, sessionId, 3000); } catch (_) {}
-            throw Object.assign(new Error("生意参谋触发人机验证，已将店铺浏览器置顶，请完成滑块验证后重试。"), {
+            throw Object.assign(new Error("生意参谋需要人工验证，已暂停。请在店铺端完成验证后重试。"), {
               statusCode: 429,
               code: "VERIFICATION_REQUIRED"
             });

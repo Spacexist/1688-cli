@@ -81,7 +81,8 @@ class Ali1688ProcessManager {
       const existing = this.children.get(key);
       if (!existing || existing.exitCode !== null || existing.killed) {
         const portNum = Number(parsed.port || shop.port || 18071);
-        const headlessFlag = process.env.ALI1688_HEADLESS ?? (process.platform === "linux" && !process.env.DISPLAY ? "true" : "false");
+        // Only an explicit opt-in may open a visible browser on the user's desktop.
+        const headlessFlag = !/^(false|0)$/i.test(String(process.env.ALI1688_HEADLESS ?? "").trim());
         const args = [
           `-port=127.0.0.1:${portNum}`,
           `-headless=${headlessFlag}`

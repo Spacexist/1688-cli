@@ -60,7 +60,7 @@ async function launch(config) {
   if (await probe(config)) return;
   const env = {};
   for (const key of ["SystemRoot","SystemDrive","WINDIR","USERPROFILE","TEMP","TMP","PATH","PATHEXT",
-    "LOCALAPPDATA","APPDATA","ProgramFiles","ProgramFiles(x86)","ProgramData","COMSPEC","USERNAME"]) {
+    "LOCALAPPDATA","APPDATA","ProgramFiles","ProgramFiles(x86)","ProgramData","COMSPEC","USERNAME","ALI1688_HEADLESS"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
   const errors = fs.openSync(path.join(state,"startup.log"),"a",0o600);
