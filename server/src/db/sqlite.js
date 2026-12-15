@@ -780,6 +780,8 @@ function migrateSchemaColumns(db) {
   ensureColumn("credit_ledger", "original_ledger_id", "original_ledger_id INTEGER NULL");
   ensureColumn("credit_ledger", "settlement_outstanding", "settlement_outstanding INTEGER NOT NULL DEFAULT 0");
   ensureColumn("ali1688_shops", "publish_config_json", "publish_config_json TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn("ali1688_shops", "cdp_json", "cdp_json TEXT");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_cdp_endpoint ON ali1688_shops(json_extract(cdp_json,'$.ip'),json_extract(cdp_json,'$.port')) WHERE cdp_json IS NOT NULL");
   ensureColumn("ali1688_traffic_snapshots", "reveal_cnt", "reveal_cnt INTEGER NOT NULL DEFAULT 0");
   ensureColumn("ali1688_traffic_snapshots", "meta_json", "meta_json TEXT NOT NULL DEFAULT '{}'");
   ensureColumn("ali1688_scrape_jobs", "template_id", "template_id INTEGER NULL");

@@ -36,6 +36,7 @@ function round1(n) {
 }
 
 function resolveShopProfileDir(shop, runtimeDirectory) {
+  if (shop?.cdp) return path.join(runtimeDirectory, "ali1688", "tenant_" + shop.tenant_id, "cdp", String(shop.id), "profile");
   if (shop && shop.user_data_dir) {
     return path.join(String(shop.user_data_dir), "profile");
   }
@@ -51,12 +52,11 @@ function resolveShopProfileDir(shop, runtimeDirectory) {
 
 async function readActiveCdpUrl(profileDir) {
   const portFile = path.join(profileDir, "DevToolsActivePort");
-  if (!fs.existsSync(portFile)) return "";
-  const lines = fs.readFileSync(portFile, "utf8").trim().split(/\r?\n/);
-  const port = Number(lines[0]);
-  if (!Number.isInteger(port) || port <= 0) return "";
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2500) });
+    const lines = fs.readFileSync(portFile, "utf8").trim().split(/\r?\n/);
+    const port = Number(lines[0]);
+    if (!Number.isInteger(port) || port < 1024 || port>65535) return "";
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { redirect:"error", signal: AbortSignal.timeout(2500) });
     if (!res.ok) return "";
     const json = await res.json();
     const ws = new URL(json.webSocketDebuggerUrl);

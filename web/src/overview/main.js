@@ -332,7 +332,15 @@ function openNewProductModal() {
   `);
 }
 
+async function openBrowserLogin(shopId) {
+  const route = await api.post(`/1688/cdp/cdp-${shopId}/login`, {}, {skipHydrate:true});
+  await load1688Data();
+  renderActiveView();
+  toast(route.id + " 窗口已就绪，登录后请点验态。");
+}
+
 async function openShopQrModal(shopId) {
+  if (store.shops.some(s => s.id === Number(shopId) && s.cdp)) return openBrowserLogin(shopId);
   const shop = store.shops.find(s => s.id === Number(shopId));
   if (!shop) return;
   const request = ++qrRequest;
@@ -589,6 +597,21 @@ function bindEvents() {
       return;
     }
     // 1688 Shops & Publish
+    const browserSettings = e.target.closest("[data-shop-cdp]");
+    if (browserSettings) {
+      const shop = store.shops.find(s=>s.id === Number(browserSettings.dataset.shopCdp));
+      if (shop) openModalHtml(renderShopModal("cdp",shop));
+      return;
+    }
+    const loginBtn = e.target.closest("[data-shop-login]");
+    if (loginBtn) {
+      loginBtn.disabled = true;
+      try {
+        await openBrowserLogin(loginBtn.dataset.shopLogin);
+      } catch(err) { toast(err.message || "窗口打开失败","err"); }
+      finally { loginBtn.disabled = false; }
+      return;
+    }
     const qrBtn = e.target.closest("[data-shop-qr]");
     if (qrBtn) { await openShopQrModal(qrBtn.dataset.shopQr); return; }
     const ckBtn = e.target.closest("[data-shop-ck]");
@@ -861,6 +884,15 @@ function bindEvents() {
         await loadProducts();
         renderActiveView();
         toast("商品信息已保存");
+      } else if (form.id === "ovShopCdpForm") {
+        await api.post(`/1688/cdp/cdp-${form.dataset.shopId}/config`,{
+          ip:String(fd.get("ip")).trim(),port:Number(fd.get("port")),language:fd.get("language"),
+          width:Number(fd.get("width")),height:Number(fd.get("height"))
+        },{skipHydrate:true});
+        closeModal();
+        await load1688Data();
+        renderActiveView();
+        toast("已保存，点击浏览器登录即可打开。");
       } else if (form.id === "ovNewShopForm") {
         const submitterAction = String(e.submitter?.dataset?.connectAction || "");
         const rawCookies = String(fd.get("cookies") || "").trim();
@@ -878,7 +910,10 @@ function bindEvents() {
         const shopId = Number(created?.shop?.id || 0);
         await load1688Data();
         renderActiveView();
-        if (mode === "cookie" && shopId) {
+        if (mode === "browser" && shopId) {
+          closeModal();
+          await openBrowserLogin(shopId);
+        } else if (mode === "cookie" && shopId) {
           await api.post(`/1688/shops/${shopId}/cookies`, { cookies, verify: true }, { skipHydrate: true });
           closeModal();
           await load1688Data();

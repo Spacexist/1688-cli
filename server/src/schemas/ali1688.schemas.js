@@ -13,6 +13,14 @@ const publishConfigSchema = z.object({
   accent_color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional()
 });
 
+const cdpIdSchema = z.string().regex(/^cdp-[1-9]\d{0,8}$/);
+const cdpConfigSchema = z.strictObject({
+  ip: z.string().refine(ip => require("node:net").isIPv4(ip) && ip.startsWith("127."), "仅支持本机回环 IP"),
+  port: z.number().int().min(1024).max(65535),
+  language: z.enum(["zh-CN","zh-TW","en-US","ja-JP"]).default("zh-CN"),
+  width: z.number().int().min(800).max(3840).default(1366),
+  height: z.number().int().min(600).max(2160).default(900)
+});
 const upsertShopSchema = z.object({
   shop_key: z.string().trim().regex(/^[a-z0-9_-]{2,40}$/, "店铺标识仅支持 2-40 位小写字母、数字、下划线或短横线").optional(),
   name: z.string().trim().min(1, "请输入店铺名称").max(60),
@@ -128,6 +136,7 @@ const sellerQuerySchema = z.object({
 });
 
 module.exports = {
+  cdpIdSchema, cdpConfigSchema,
   sellerShopSchema, sellerQuerySchema, sellerOfferParams, offerIdSchema, batchIdSchema, deliveryParams,
   publishConfigSchema,
   upsertShopSchema,

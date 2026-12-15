@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 47 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 50 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -35,6 +35,9 @@
 | `ali1688_scrape_company` | Start 1688 Company Scrape Job | `ali1688:scrape` | write |
 | `ali1688_list_scrape_jobs` | List 1688 Scrape Jobs | `ali1688:read` | read |
 | `ali1688_list_publish_tasks` | List 1688 Multi-Shop Publish Tasks | `ali1688:read` | read |
+| `ali1688_list_cdp` | 列出店铺浏览器路由 | `ali1688:read` | read |
+| `ali1688_configure_cdp` | 配置浏览器 IP 和端口 | `ali1688:publish` | write |
+| `ali1688_login_cdp` | 打开店铺浏览器登录窗口 | `ali1688:publish` | write |
 | `ali1688_create_shop` | 新增本机店铺 | `ali1688:publish` | write |
 | `ali1688_update_shop_config` | 更新店铺发品设置 | `ali1688:publish` | write |
 | `ali1688_get_login_qr` | 获取店铺登录二维码 | `ali1688:publish` | write |

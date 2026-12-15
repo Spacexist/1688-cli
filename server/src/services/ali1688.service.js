@@ -5,6 +5,7 @@ const { fetchSeller } = require("./ali1688-seller.fetcher");
 const { publicationDate } = require("../repositories/competitor-watch.repository");
 const { getTenantContext, requireTenantId, runWithTenantContext } = require("../db/tenant-context");
 const { Ali1688TrafficFetcher } = require("./ali1688-traffic.fetcher");
+const { cdpConfigSchema, cdpIdSchema } = require("../schemas/ali1688.schemas");
 
 /** Validate and normalize a 1688 company/shop URL before dispatching to browser automation. */
 function normalize1688CompanyUrl(rawUrl) {
@@ -123,6 +124,35 @@ class Ali1688Service {
     return this.repository.listShops(explicitTenantId);
   }
 
+  browserRoutes(tenant) {
+    return { routes:this.listShops(tenant).map(s=>({ id:"cdp-"+s.id,shop_id:s.id,shop:s.name,
+      config:s.cdp,login_status:s.login_status })) };
+  }
+
+  async browserRoute(id, action, input, explicitTenantId) {
+    const tenant=requireTenantId(explicitTenantId);
+    const shopId=Number(cdpIdSchema.parse(id).slice(4));
+    let shop=this.repository.findShopById(shopId,tenant,true);
+    if (!shop) throw Object.assign(new Error("当前工作区没有该 CDP 实例。"),{statusCode:404,code:"CDP_NOT_FOUND"});
+    const router=this.processManager?.router;
+    if (!router) throw Object.assign(new Error("本机浏览器服务未启用。"),{statusCode:503});
+    if (!shop.auth_token || shop.has_proxy || shop.mcp_url !== "http://127.0.0.1:"+shop.port) {
+      throw Object.assign(new Error("仅可绑定本机直连店铺，请勿覆盖自定义代理或远端配置。"),{statusCode:409});
+    }
+    if (action==="config" || !shop.cdp) {
+      const config=cdpConfigSchema.parse(action==="config"?input:{ip:"127.0.0.1",port:9221+shopId%5000});
+      if (this.shopPublishQueues.has(String(shopId)) || this.sellerSyncs.has(tenant+":"+shopId) ||
+          this.runningJobs.size || router.pending.has(router.key(shop)) || await router.endpoint(shop)) {
+        throw Object.assign(new Error("请先等待任务结束并关闭该实例再修改配置。"),{statusCode:409,code:"CDP_BUSY"});
+      }
+      router.release(shop);
+      shop=this.repository.saveBrowserRoute(shopId,config,tenant);
+    }
+    const result={id,shop_id:shop.id,config:shop.cdp};
+    if (action==="login") return {...result,...await router.connect(shop,true),status:"window_ready"};
+    return result;
+  }
+
   upsertShop(input, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const existing = this.repository.listShops(tenantId);
@@ -158,6 +188,7 @@ class Ali1688Service {
       throw Object.assign(new Error("找不到指定的 1688 店铺配置。"), { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
     }
     if (this.processManager) {
+      this.processManager.router?.release(shop);
       this.processManager.stopShop(tenantId, shop.shop_key).catch(() => {});
     }
     return this.repository.deleteShop(shopId, tenantId);
@@ -226,6 +257,7 @@ class Ali1688Service {
   async getShopQrcode(shopId, explicitTenantId, requestId) {
     const tenantId = requireTenantId(explicitTenantId);
     const shop = await this._resolveShopOrDefault(shopId, tenantId);
+    if (shop.cdp) throw Object.assign(new Error("该实例请用“浏览器登录”，在对应窗口扫码。"),{statusCode:409,code:"CDP_LOGIN_WINDOW"});
     await this._ensureDaemonReady(shop);
     const data = await this.mcpClient.getLoginQrcode(shop);
     if (data && data.is_logged_in) {

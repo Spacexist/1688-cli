@@ -9,10 +9,11 @@ function tool(name,description,properties,required=[],read=true) {
 const tools = [
   tool("overview","并行查店铺、商品数和最近5条发品任务。无需先查工具。",{}),
   tool("lookup","按关键词找操作，精确操作名只返回该项参数。传 cursor 展开上次结果，勿重做写入。",{query:string,cursor:string}),
-  tool("read","直接查 shops、products(args.q)、tasks、competitors、sales 或其他只读操作。默认摘要，full 可取详情。",action,["action"]),
-  tool("write","执行指定操作。prepare(args.shop_ids) 导入本机商品并预检，save 保存商品。其他操作先按需 lookup。上架、删除须明确授权。",action,["action"],false)
+  tool("read","直接查 cdp、shops、products(args.q)、tasks、competitors、sales 或其他只读操作。默认摘要，full 可取详情。",action,["action"]),
+  tool("write","login(args.id) 按要求打开 cdp-1 等窗口，configure(args.id,ip,port) 配置。prepare(args.shop_ids) 导入预检，save 保存商品。上架、删除须明确授权。",action,["action"],false)
 ];
 const alias = new Map(Object.entries({
+  cdp:"ali1688_list_cdp",login:"ali1688_login_cdp",configure:"ali1688_configure_cdp",
   shops:"ali1688_list_shops",products:"products_list_summary",tasks:"ali1688_list_publish_tasks",
   competitors:"ali1688_list_competitors",sales:"ali1688_seller_overview",prepare:"local_prepare_product",save:"canvas_save_product_draft"
 }));
@@ -27,7 +28,7 @@ const labels = {
   local_prepare_product:"导入商品 预检",local_attach_image:"上传图片",local_list_publish_templates:"店铺模板"
 };
 const reads = new Set(["shops","products","tasks","competitors","sales"].map(k=>alias.get(k)).concat([
-  "products_get_detail","products_export_json","account_get_profile","account_get_billing_summary","account_estimate_credits",
+  "ali1688_list_cdp","products_get_detail","products_export_json","account_get_profile","account_get_billing_summary","account_estimate_credits",
   "ali1688_get_shop_status","ali1688_list_companies","ali1688_get_company_products","ali1688_list_scrape_jobs",
   "ali1688_get_scrape_job","ali1688_prepare_publish","ali1688_get_publish_delivery","ali1688_list_seller_offers",
   "ali1688_get_seller_offer","ali1688_traffic_overview","local_list_publish_templates"
@@ -40,7 +41,7 @@ function brief(value) {
 }
 function summary(data) {
   const out=brief(data);
-  for(const key of ["records","shops","tasks","competitors","products","product","results","items","pagination","targets","preflight"]) {
+  for(const key of ["routes","records","shops","tasks","competitors","products","product","results","items","pagination","targets","preflight"]) {
     if(data?.[key]) out[key]=brief(data[key]);
   }
   return out;

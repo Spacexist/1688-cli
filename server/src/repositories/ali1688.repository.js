@@ -94,6 +94,7 @@ function toShopRecord(row, includeSecrets = false, masterKey = "") {
     proxy_masked: maskProxy(rawProxy),
     fp_seed: Number(row.fp_seed || 0),
     user_data_dir: String(row.user_data_dir || ""),
+    cdp: safeJsonParse(row.cdp_json, null),
     login_status: String(row.login_status || "unknown"),
     login_username: String(row.login_username || ""),
     publish_config: normalizePublishConfig(row.publish_config_json, row),
@@ -324,6 +325,23 @@ class Ali1688Repository {
     return { shop_id: shopId, total, page, limit, items };
   }
 
+  saveBrowserRoute(shopId, config, explicitTenantId) {
+    const tenantId = requireTenantId(explicitTenantId);
+    try {
+      const old = this.findShopById(shopId,tenantId);
+      if (!old) throw Object.assign(new Error("店铺不存在"),{statusCode:404});
+      // Separate routed adapter from any legacy desktop process still serving the old profile.
+      const port = old.cdp ? old.port : this.allocateAvailablePort(28071);
+      if (config.ip==="127.0.0.1" && port===config.port) throw Object.assign(new Error("端口与店铺服务冲突"),{statusCode:409});
+      this.db.prepare("UPDATE ali1688_shops SET cdp_json=?,port=?,mcp_url=?,login_status='unknown',updated_at=? WHERE id=? AND tenant_id=?")
+        .run(JSON.stringify(config),port,"http://127.0.0.1:"+port,new Date().toISOString(),shopId,tenantId);
+    } catch (err) {
+      if (!String(err.message).includes("idx_shop_cdp_endpoint")) throw err;
+      throw Object.assign(new Error("该 CDP 地址和端口已分配给其他实例。"), {statusCode:409,code:"CDP_ENDPOINT_TAKEN"});
+    }
+    return this.findShopById(shopId,tenantId,true);
+  }
+
   allocateAvailablePort(basePort = 18071) {
     const used = new Set(
       this.db.prepare("SELECT port FROM ali1688_shops WHERE port IS NOT NULL").all().map((r) => Number(r.port))
@@ -364,6 +382,9 @@ class Ali1688Repository {
     const existing = this.db
       .prepare("SELECT * FROM ali1688_shops WHERE tenant_id = ? AND shop_key = ?")
       .get(tenantId, shopKey);
+    if (existing?.cdp_json && (input.mcp_url !== existing.mcp_url || input.port !== existing.port)) {
+      throw Object.assign(new Error("已绑定的浏览器请通过 CDP 配置修改。"),{statusCode:409,code:"CDP_BOUND"});
+    }
     const port = Number(input.port || (existing && existing.port) || this.allocateAvailablePort(18071));
     const mcpUrl = String(input.mcp_url || (existing && existing.mcp_url) || `http://127.0.0.1:${port}`).trim();
     const existingToken = unsealField(existing && existing.auth_token, this.encryptionMasterKey);

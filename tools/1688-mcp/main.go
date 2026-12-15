@@ -28,11 +28,13 @@ func main() {
 
 	logrus.Infof("1688-mcp version: %s", version)
 
-	binPath, err := browser.EnsureBrowser()
-	if err != nil {
-		logrus.Fatalf("%v", err)
+	if os.Getenv("STARSPACE_CDP_ID") == "" {
+		binPath, err := browser.EnsureBrowser()
+		if err != nil {
+			logrus.Fatalf("%v", err)
+		}
+		logrus.Infof("using browser binary: %s", binPath)
 	}
-	logrus.Infof("using browser binary: %s", binPath)
 
 	configs.InitHeadless(headless)
 	configs.SetFingerprintSeed(configs.ResolveFingerprintSeed(

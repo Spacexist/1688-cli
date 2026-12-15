@@ -1,0 +1,113 @@
+const net = require("node:net");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { setTimeout: delay } = require("node:timers/promises");
+const { resolveShopProfileDir, readActiveCdpUrl } = require("./ali1688-traffic.fetcher");
+
+function failure(code, message) {
+  return Object.assign(new Error(message), { code, statusCode:409 });
+}
+
+function chromeBinary() {
+  const exe = [process.env.STARSPACE_CHROME_BIN, ...["ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA"]
+    .filter(k=>process.env[k]).map(k=>path.join(process.env[k],"Google","Chrome","Application","chrome.exe"))]
+    .find(file=>file && fs.existsSync(file));
+  if (!exe) throw failure("CDP_CHROME_MISSING","请安装 Chrome 或设置 STARSPACE_CHROME_BIN。");
+  return exe;
+}
+
+// Chrome owns its random, profile-specific debug port. Expose a stable local alias only
+// while the DevToolsActivePort identity still belongs to this shop. Never accept remote destinations.
+class ShopBrowserRouter {
+  constructor(runtimeDirectory) {
+    this.runtimeDirectory=runtimeDirectory;
+    this.listeners=new Map();
+    this.pending=new Map();
+  }
+  key(shop) { return shop.tenant_id+":"+shop.id; }
+  profile(shop) { return resolveShopProfileDir(shop,this.runtimeDirectory); }
+  async endpoint(shop) {
+    return shop.cdp ? readActiveCdpUrl(this.profile(shop)) : "";
+  }
+  release(shop) {
+    const key=this.key(shop), item=this.listeners.get(key);
+    if (!item) return;
+    this.listeners.delete(key);
+    clearInterval(item.timer);
+    item.server.close();
+    for (const socket of item.sockets) socket.destroy();
+  }
+  close() {
+    for (const item of this.listeners.values()) this.release(item.shop);
+  }
+  connect(shop,interactive=false) {
+    const key=this.key(shop);
+    if (this.pending.has(key)) return this.pending.get(key);
+    const work=this.open(shop,interactive).finally(()=>this.pending.delete(key));
+    this.pending.set(key,work);
+    return work;
+  }
+  async open(shop,interactive) {
+    const {ip,port,width,height,language}=shop.cdp;
+    if (!net.isIPv4(ip) || !ip.startsWith("127.") || !Number.isInteger(port) || port<1024 || port>65535) {
+      throw failure("CDP_ADDRESS_INVALID","仅允许本机 CDP 地址。");
+    }
+    const key=this.key(shop);
+    const old=this.listeners.get(key);
+    let ws=await this.endpoint(shop);
+    if (old && ws && old.ws===ws && old.port===port && old.ip===ip) return {reused:true};
+    this.release(shop);
+    if (!ws && !interactive) throw failure("LOGIN_REQUIRED","请先手动打开 cdp-"+shop.id+" 登录窗口。");
+    const reused=Boolean(ws);
+    const sockets=new Set();
+    const server=net.createServer({pauseOnConnect:true},socket=>{
+      sockets.add(socket);
+      socket.on("close",()=>sockets.delete(socket));
+      socket.on("error",()=>socket.destroy());
+      if (!ws) return socket.destroy();
+      this.endpoint(shop).then(current=>{
+        if (!current || current!==ws || socket.destroyed) return socket.destroy();
+        const upstream=net.connect({host:"127.0.0.1",port:Number(new URL(current).port)});
+        upstream.on("error",()=>socket.destroy());
+        upstream.on("close",()=>socket.destroy());
+        socket.on("close",()=>upstream.destroy());
+        socket.pipe(upstream).pipe(socket);
+      }).catch(()=>socket.destroy());
+    });
+    server.maxConnections=32;
+    await new Promise((resolve,reject)=>{
+      server.once("error",()=>reject(failure("CDP_PORT_BUSY","该 CDP 地址不可用，请换一个本机端口。")));
+      server.listen({host:ip,port,exclusive:true},resolve);
+    });
+    try {
+      if (!ws) {
+        const dir=this.profile(shop);
+        fs.mkdirSync(dir,{recursive:true});
+        const child=spawn(chromeBinary(),["--user-data-dir="+dir,"--remote-debugging-port=0",
+          "--no-first-run","--no-default-browser-check","--lang="+language,"--window-size="+width+","+height,
+          "https://login.1688.com/member/signin.htm"],{stdio:"ignore",detached:true,windowsHide:false});
+        let failed=false;
+        child.once("error",()=>{failed=true;});
+        child.unref();
+        for (let i=0; i<80 && !failed && !ws; i++) {
+          await delay(125);
+          ws=await this.endpoint(shop);
+        }
+        if (!ws) throw failure("CDP_NOT_READY","未连接到该实例。请核对 Chrome 和独立用户目录。");
+      }
+      const timer=setInterval(async()=>{
+        const current=await this.endpoint(shop).catch(()=>"");
+        if (this.listeners.get(key)?.server===server && current!==ws) this.release(shop);
+      },10000);
+      timer.unref();
+      this.listeners.set(key,{server,shop,timer,ip,port,ws,sockets});
+      return {reused};
+    } catch (err) {
+      server.close();
+      for (const socket of sockets) socket.destroy();
+      throw err;
+    }
+  }
+}
+module.exports={ShopBrowserRouter};

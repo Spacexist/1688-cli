@@ -6,6 +6,18 @@ class Ali1688Controller {
     this.service = options.service;
   }
 
+  browserRoutes(req,res,next) {
+    try { res.json({ok:true,data:this.service.browserRoutes(requireTenantId()),error:null,meta:{request_id:req.requestId}}); }
+    catch(err){ next(err); }
+  }
+
+  async browserRoute(action,req,res,next) {
+    try {
+      const data=await this.service.browserRoute(req.params.cdpId,action,req.validatedBody,requireTenantId());
+      res.json({ok:true,data,error:null,meta:{request_id:req.requestId}});
+    } catch(err){ next(err); }
+  }
+
   listShops(request, response, next) {
     try {
       const tenantId = requireTenantId();

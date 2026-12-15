@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { ShopBrowserRouter } = require("./ali1688-cdp-router");
 
 function resolveDefaultMcpBinary() {
   if (process.env.ALI1688_MCP_BIN && fs.existsSync(process.env.ALI1688_MCP_BIN)) {
@@ -8,6 +9,8 @@ function resolveDefaultMcpBinary() {
   }
   const exeName = process.platform === "win32" ? "1688-mcp.exe" : "1688-mcp";
   const candidate = path.resolve(__dirname, "..", "..", "..", "tools", "1688-mcp", "bin", exeName);
+  const routed = path.join(path.dirname(candidate), "1688-mcp-router.exe");
+  if (process.platform === "win32" && fs.existsSync(routed)) return routed;
   return fs.existsSync(candidate) ? candidate : "";
 }
 
@@ -18,11 +21,12 @@ class Ali1688ProcessManager {
     this.runtimeDirectory = options.runtimeDirectory || path.resolve(__dirname, "..", "..", "..", "data", "runtime");
     this.mcpClient = options.mcpClient;
     this.children = new Map();
+    this.router = new ShopBrowserRouter(this.runtimeDirectory);
     this.starting = new Map();
   }
 
   hasActiveWork() {
-    return this.starting.size > 0;
+    return this.starting.size > 0 || this.router.pending.size > 0;
   }
 
   _shopKey(shop) {
@@ -36,12 +40,13 @@ class Ali1688ProcessManager {
       `tenant_${shop.tenant_id}`,
       String(shop.shop_key || `shop_${shop.id}`)
     );
-    const profileDir = path.join(profileBase, "profile");
-    const cookiesPath = path.join(profileBase, "cookies_1688.json");
+    const profileDir = this.router.profile(shop);
+    const cookiesPath = path.join(shop.cdp ? path.dirname(profileDir) : profileBase, "cookies_1688.json");
     fs.mkdirSync(profileDir, { recursive: true });
     return {
       ...process.env,
       ALI1688_USER_DATA_DIR: profileDir,
+      STARSPACE_CDP_ID: shop.cdp ? "cdp-"+shop.id : "",
       ALI1688_COOKIES_PATH: cookiesPath,
       COOKIES_PATH: cookiesPath,
       ALI1688_PROXY: shop.proxy_url || "",
@@ -52,9 +57,10 @@ class Ali1688ProcessManager {
 
   async ensureStarted(shop) {
     if (!shop || !shop.mcp_url) return false;
+    if (shop.cdp) await this.router.connect(shop);
+    const matches = data => (data?.cdp_id || "") === (shop.cdp ? "cdp-"+shop.id : "");
     try {
-      await this.mcpClient.health(shop);
-      return true;
+      return matches(await this.mcpClient.health(shop));
     } catch (_) {
       // Not listening yet; try spawning local binary when loopback + binary present.
     }
@@ -72,7 +78,7 @@ class Ali1688ProcessManager {
       return false;
     }
 
-    const key = this._shopKey(shop);
+    const key = this._shopKey(shop) + (shop.cdp ? ":cdp" : "");
     if (this.starting.has(key)) {
       return this.starting.get(key);
     }
@@ -104,8 +110,7 @@ class Ali1688ProcessManager {
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
         try {
-          await this.mcpClient.health(shop);
-          return true;
+          return matches(await this.mcpClient.health(shop));
         } catch (_) {
           await new Promise((r) => setTimeout(r, 250));
         }
@@ -121,14 +126,17 @@ class Ali1688ProcessManager {
 
   async stopShop(tenantId, shopKey) {
     const key = `${tenantId}:${shopKey}`;
-    const child = this.children.get(key);
-    if (child && child.exitCode === null && !child.killed) {
-      try { child.kill("SIGTERM"); } catch (_) {}
-      this.children.delete(key);
+    for (const id of [key,key+":cdp"]) {
+      const child = this.children.get(id);
+      if (child && child.exitCode === null && !child.killed) {
+        try { child.kill("SIGTERM"); } catch (_) {}
+        this.children.delete(id);
+      }
     }
   }
 
   async closeAll() {
+    this.router.close();
     for (const child of this.children.values()) {
       if (child && child.exitCode === null && !child.killed) {
         try { child.kill("SIGTERM"); } catch (_) {}

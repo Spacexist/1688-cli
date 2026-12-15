@@ -225,6 +225,9 @@ func (p *browserPool) scheduleIdleClose() {
 }
 
 func newPersistentBrowser() browser.Instance {
+	if os.Getenv("STARSPACE_CDP_ID") != "" {
+		return browser.AttachProfile(configs.UserDataDir())
+	}
 	return browser.NewBrowser(
 		configs.IsHeadless(),
 		browser.WithFingerprintSeed(configs.FingerprintSeed()),

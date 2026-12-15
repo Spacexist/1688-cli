@@ -2,6 +2,7 @@ const express = require("express");
 const { validate } = require("../middleware/validate");
 const {
   sellerShopSchema, sellerQuerySchema, sellerOfferParams, deliveryParams,
+  cdpConfigSchema, cdpIdSchema,
   publishConfigSchema,
   upsertShopSchema,
   scrapeCompanySchema,
@@ -29,6 +30,11 @@ function createAli1688Router(options = {}) {
   const publish1688 = [...feature1688, ...scope("ali1688:publish")];
   const traffic1688 = [...feature1688, ...scope("ali1688:traffic")];
 
+  router.param("cdpId", (req,res,next,id) => cdpIdSchema.safeParse(id).success ? next() :
+    next(Object.assign(new Error("无效的浏览器编号"),{statusCode:400})));
+  router.get("/1688/cdp", read1688, controller.browserRoutes.bind(controller));
+  router.post("/1688/cdp/:cdpId/config", publish1688, validate(cdpConfigSchema, "body"), controller.browserRoute.bind(controller,"config"));
+  router.post("/1688/cdp/:cdpId/login", publish1688, controller.browserRoute.bind(controller,"login"));
   router.get("/1688/shops", read1688, controller.listShops.bind(controller));
   router.post("/1688/shops", [...authed, ...scope("ali1688:publish")], validate(upsertShopSchema, "body"), controller.upsertShop.bind(controller));
   router.patch("/1688/shops/:shopId/config", [...authed, ...scope("ali1688:publish")], validate(publishConfigSchema, "body"), controller.updateShopConfig.bind(controller));

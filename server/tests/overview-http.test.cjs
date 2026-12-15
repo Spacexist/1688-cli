@@ -135,6 +135,26 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
     });
     assert.equal(shopRes.status, 200);
     const shopId = (await shopRes.json()).data.shop.id;
+    const cdpRoute = baseUrl+"/api/v1/1688/cdp/cdp-"+shopId;
+    const setRoute = (token,ip) => fetch(cdpRoute+"/config",{method:"POST",headers:authHeaders(token),
+      body:JSON.stringify({ip,port:9327})});
+    const { ShopBrowserRouter } = require("../src/services/ali1688-cdp-router");
+    const router = new ShopBrowserRouter(tmpDir);
+    app.locals.ali1688.processManager = {router,hasActiveWork:()=>false};
+    assert.equal((await setRoute(tok1,"0.0.0.0")).status,400);
+    assert.equal((await setRoute(tok2,"127.0.0.1")).status,404);
+    const configured = await setRoute(tok1,"127.0.0.2");
+    assert.equal(configured.status,200);
+    assert.equal((await configured.json()).data.config.port,9327);
+    const routes = await fetch(baseUrl+"/api/v1/1688/cdp",{headers:authHeaders(tok1)});
+    const route = (await routes.json()).data.routes[0];
+    assert.equal(route.id,"cdp-"+shopId);
+    assert.equal(route.config.ip,"127.0.0.2");
+    await assert.rejects(router.connect({tenant_id:1,id:shopId,cdp:route.config}),{code:"LOGIN_REQUIRED"});
+    router.connect = async (shop,interactive)=>{ assert.equal(interactive,true);return {reused:true}; };
+    const loginWindow=await fetch(cdpRoute+"/login",{method:"POST",headers:authHeaders(tok1),body:"{}"});
+    assert.equal((await loginWindow.json()).data.status,"window_ready");
+    app.locals.ali1688.processManager = null;
 
     const sellerUrl = baseUrl + "/api/v1/1688/shops/" + shopId;
     assert.equal((await fetch(sellerUrl + "/offers")).status, 401);

@@ -67,6 +67,15 @@ func TestNodeToShop(t *testing.T) {
 	svc.pool.cookiePathFn = func() string { return filepath.Join(dir, "fixture.json") }
 	defer svc.Close()
 	defer func() { _ = b.Close() }()
+	t.Run("routed_profile", func(t *testing.T) {
+		attached := browser.AttachProfile(filepath.Join(dir, "profile"))
+		active := b.MustPage("about:blank")
+		defer active.MustClose()
+		background := attached.NewPage()
+		background.MustClose()
+		attached.Close()
+		require.Equal(t, "about:blank", active.MustInfo().URL)
+	})
 	t.Run("reconnect_browser_images", func(t *testing.T) { testPublishAssets(t, b) })
 	s := httptest.NewServer(setupRoutes(NewAppServer(svc, "test-key")))
 	defer s.Close()

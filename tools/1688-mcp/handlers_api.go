@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -52,6 +53,7 @@ func healthHandler(c *gin.Context) {
 	respondSuccess(c, map[string]any{
 		"status":        "healthy",
 		"service":       "1688-mcp",
+		"cdp_id":        os.Getenv("STARSPACE_CDP_ID"),
 		"offer_publish": true,
 	}, "服务正常")
 }

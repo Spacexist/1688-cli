@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -65,6 +66,9 @@ func (s *Ali1688Service) CheckLoginStatus(ctx context.Context) (*LoginStatusResp
 }
 
 func (s *Ali1688Service) GetLoginQrcode(ctx context.Context) (*LoginQrcodeResponse, error) {
+	if os.Getenv("STARSPACE_CDP_ID") != "" {
+		return nil, errors.New("请在绑定的浏览器窗口登录")
+	}
 	b := newEphemeralBrowser()
 	handedOff := false
 	defer func() {

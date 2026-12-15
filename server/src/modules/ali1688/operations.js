@@ -1,4 +1,5 @@
 const z = require("zod");
+const { cdpIdSchema, cdpConfigSchema } = require("../../schemas/ali1688.schemas");
 const { publishConfigSchema, minOrderSchema, batchIdSchema } = require("../../schemas/ali1688.schemas");
 
 const shop_id = z.number().int().positive();
@@ -27,6 +28,17 @@ function items(input) {
 function registerOperations(registry, service) {
   const write = { module: "ali1688", feature: "allow_1688", scope: "ali1688:publish", risk: "write", idempotent: false };
   const read = { ...write, scope: "ali1688:read", risk: "read", idempotent: true };
+  registry.register({...read,name:"ali1688.list_cdp",title:"列出店铺浏览器路由",
+    description:"List tenant CDP routes and saved settings without opening windows.",inputSchema:z.strictObject({}),
+    handler:(_,ctx)=>service.browserRoutes(ctx.tenantId)});
+  registry.register({...write,name:"ali1688.configure_cdp",title:"配置浏览器 IP 和端口",
+    description:"Configure a dedicated, local Chrome profile for one shop. Close the route first.",
+    inputSchema:cdpConfigSchema.extend({id:cdpIdSchema}),
+    handler:({id,...config},ctx)=>service.browserRoute(id,"config",config,ctx.tenantId)});
+  registry.register({...write,name:"ali1688.login_cdp",title:"打开店铺浏览器登录窗口",
+    description:"Open or reuse the named visible browser only when interactive login is requested. Window ready does not mean logged in.",
+    inputSchema:z.strictObject({id:cdpIdSchema}),
+    handler:({id},ctx)=>service.browserRoute(id,"login",{},ctx.tenantId)});
   registry.register({
     ...write, name: "ali1688.create_shop", title: "新增本机店铺",
     description: "Create a new local shop with a server-assigned port. Use get_login_qr next. No credentials or remote endpoints accepted.",

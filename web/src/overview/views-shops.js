@@ -69,8 +69,10 @@ export function renderPublishMatrixView() {
                 <div class="ov-prog"><span style="width:${pct}%;${rem < 60 ? "background:var(--warn);" : ""}"></span></div>
 
                 <div class="ov-row wrap" style="justify-content:flex-end;gap:5px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-qr="${s.id}">扫码</button>
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">cdp-${s.id} 浏览器登录</button>
+                  ${s.cdp ? `<span>${esc(s.cdp.ip)}:${esc(s.cdp.port)}</span>` : `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-qr="${s.id}">扫码</button>`}
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cdp="${s.id}">浏览器设置</button>
+                  ${!s.cdp ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>` : ""}
                   <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cfg="${s.id}">模板</button>
                   <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">验态</button>
                   <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
@@ -451,6 +453,20 @@ export function renderTrafficView() {
 }
 
 export function renderShopModal(mode, shop = null) {
+  if (mode === "cdp" && shop) {
+    const c = shop.cdp || {ip:"127.0.0.1",port:9221+shop.id%5000,language:"zh-CN",width:1366,height:900};
+    return `
+      <div class="ov-row between"><h2 class="ov-card-title">cdp-${shop.id} · ${esc(shop.name)}</h2><button class="ov-btn-secondary" data-close-modal="1">关闭</button></div>
+      <p>${shop.cdp ? "修改前请关闭该实例。" : "首次保存会切换到独立的 Chrome 目录，需要重新登录。"}仅限本机使用，保存后不会弹出浏览器。</p>
+      <form id="ovShopCdpForm" data-shop-id="${shop.id}" class="ov-grid">
+        <label class="ov-field">本机回环 IP<input class="ov-input" name="ip" value="${esc(c.ip)}" required></label>
+        <label class="ov-field">CDP 端口<input class="ov-input" type="number" min="1024" max="65535" name="port" value="${esc(c.port)}" required></label>
+        <label class="ov-field">浏览器语言<select class="ov-select" name="language">${["zh-CN","zh-TW","en-US","ja-JP"].map(l=>`<option ${l===c.language?"selected":""}>${l}</option>`).join("")}</select></label>
+        <label class="ov-field">窗口宽度<input class="ov-input" name="width" type="number" min="800" max="3840" value="${esc(c.width)}" required></label>
+        <label class="ov-field">窗口高度<input class="ov-input" name="height" type="number" min="600" max="2160" value="${esc(c.height)}" required></label>
+        <button class="ov-btn-primary" type="submit">保存浏览器设置</button>
+      </form>`;
+  }
   if (mode === "new") {
     return `
       <div class="ov-row between"><h2 class="ov-card-title">连接 1688 店铺</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
@@ -460,7 +476,8 @@ export function renderShopModal(mode, shop = null) {
         <div class="ov-row" style="justify-content:flex-end;">
           <button class="ov-btn-secondary" type="button" data-close-modal="1">取消</button>
           <button class="ov-btn-secondary" type="submit" data-connect-action="cookie">Cookie 登录</button>
-          <button class="ov-btn-primary" type="submit" data-connect-action="qr">直接扫码登录</button>
+          <button class="ov-btn-secondary" type="submit" data-connect-action="qr">直接扫码登录</button>
+          <button class="ov-btn-primary" type="submit" data-connect-action="browser">浏览器登录</button>
         </div>
       </form>
     `;
