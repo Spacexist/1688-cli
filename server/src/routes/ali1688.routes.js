@@ -8,7 +8,7 @@ const {
   scrapeCompanySchema,
   importCookiesSchema,
   publishBatchSchema,
-  productionRunSchema, productionRunParams, productionRunQuery,
+  productionRunSchema, productionRunParams, productionRunQuery, reconcileSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
   competitorQuerySchema, scrapeTemplateSchema,
@@ -73,6 +73,8 @@ function createAli1688Router(options = {}) {
     validate(productionRunQuery, "query"), controller.getProductionRun.bind(controller));
   router.get("/1688/publish-batches/:batchId/delivery", sellerRead, validate(deliveryParams, "params"),
     controller.publishDelivery.bind(controller));
+  router.post("/1688/publish-batches/:batchId/reconcile", [...traffic1688, ...scope("ali1688:read")],
+    validate(deliveryParams, "params"), validate(reconcileSchema.default({})), controller.reconcilePublishBatch.bind(controller));
   router.get("/1688/shops/:shopId/offers/:offerId", sellerRead, validate(sellerOfferParams, "params"),
     controller.sellerOffer.bind(controller));
   router.get("/1688/seller/overview", sellerRead, controller.sellerOverview.bind(controller));

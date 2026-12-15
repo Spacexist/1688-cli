@@ -42,6 +42,7 @@ const reads = new Set(["shops","products","tasks","competitors","sales","get_run
 ]));
 const fields = ("id name shop_id shop_name login_status platform platform_id product_id product_name cargo_number min_order unit version " +
   "sku_id sku_price sku_stock status stage task_id batch_id offer_id draft_id draft_url url verified saved error_code error_message blockers unverified total " +
+  "draft_check source received_at checked_at reopened missing differences field expected actual existing_draft_id " +
   "run goal replayed stock code message live_only_blockers can_queue_draft can_queue_live cdp_id image_storage mode label").split(" ");
 function brief(value) {
   if (!value || typeof value!=="object") return typeof value==="string"?value.slice(0,120):value;
@@ -62,7 +63,7 @@ function summary(data) {
 function recentRuns(runs) {
   return runs?.slice(0,5).map(r => ({
     id:r.id, shop_id:r.shop_id, cargo_number:r.cargo_number, goal:r.goal, status:r.status, stage:r.stage,
-    draft_id:r.draft_id, unverified:r.unverified, error_code:r.error_code,
+    draft_id:r.draft_id, draft_verified:r.stage==="draft_verified", unverified:r.unverified, error_code:r.error_code,
     blockers:r.blockers?.map(({ code }) => ({ code })), live_only_blockers:r.live_only_blockers?.map(({ code }) => ({ code }))
   }));
 }

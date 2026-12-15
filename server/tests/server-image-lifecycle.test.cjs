@@ -23,7 +23,7 @@ async function fixture(t, serverStorage = true) {
   const config = makeTestConfig(root);
   if (serverStorage) config.storage.privateImagesDirectory = path.join(root, "private");
   const calls = [];
-  const client = { async publishOffer(shop, payload, assets) {
+  const client = { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, payload, assets) {
     calls.push({ shop: shop.id, payload, assets });
     return { task_id: payload.task_id, draft_id: "789" };
   } };
@@ -71,6 +71,7 @@ test("server originals survive ACK, release and restart, re-sign on read and rea
   const images = f.app.locals.images;
   const url = await a.run(() => images.cacheGeneratedImage("data:image/png;base64," + result.toString("base64")));
   const shop = f.app.locals.ali1688.upsertShop({ name: "模拟店铺" }, a.tenantId);
+  await a.invoke("ali1688_get_shop_status", { shop_id: shop.id });
   const cargo = "F-00221-镂空四叶草十字架";
   const { product } = await a.invoke("canvas_save_product_draft", {
     platform: "1688", product_name: "耳钉", cargo_number: cargo, min_order: 2,
@@ -191,6 +192,7 @@ test("生产任务重启后按摘要恢复原图，损坏拦截草稿，补传�
   const f = await fixture(t);
   const a = await f.account("disk_production");
   const shop = f.app.locals.ali1688.upsertShop({ name: "模拟生产店铺" }, a.tenantId);
+  await a.invoke("ali1688_get_shop_status", { shop_id: shop.id });
   const upload = async bytes => {
     const response = await a.upload(bytes);
     assert.equal(response.status, 200);

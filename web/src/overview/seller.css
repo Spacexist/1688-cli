@@ -115,10 +115,19 @@ button.sl-row:hover,.sl-reminder:hover { background:var(--bg-subtle); }
 .ov-run summary .ov-shelf-info { max-width:100%; }
 .ov-run[open] summary svg { transform:rotate(180deg); }
 .ov-run small { display:block; color:var(--text-2); font-size:12px; }
-.ov-run-detail { display:grid; gap:8px; justify-items:start; background:var(--bg-subtle); padding:14px; border-radius:10px; margin-bottom:10px; }
+.ov-run-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; justify-items:start; background:var(--bg-subtle); padding:14px; border-radius:10px; margin-bottom:10px; }
 .ov-run-detail ul { margin:4px 0 0; padding-left:18px; }
 .ov-run-detail li::marker { color:var(--warn); }
+.ov-run .ov-run-times { display:flex; flex-wrap:wrap; gap:3px 14px; }
+.ov-run-diff { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; text-align:left; }
+.ov-run-diff th,.ov-run-diff td { padding:7px 6px; vertical-align:top; border-bottom:1px solid var(--border); }
+.ov-run-diff thead th { background:var(--bg-subtle); color:var(--text-2); }
+.ov-run-diff thead th:first-child { width:24%; }
+.ov-run-diff td { white-space:pre-wrap; }
+.ov-run-diff td:last-child { color:var(--warn); }
 [data-theme="alabaster"] .ov-run .ov-badge.warn { color:#965000; }
+[data-theme="alabaster"] .ov-run-diff td:last-child { color:#965000; }
+[data-theme="alabaster"] .ov-run .ov-badge.ok { color:#047451; }
 .ov-run-more>summary { min-height:32px; line-height:32px; color:var(--text-2); font-size:12px; }
 @media (max-width:720px) {
   .ov-run summary { grid-template-columns:minmax(0,1fr) auto 16px; gap:6px; }

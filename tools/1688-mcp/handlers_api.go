@@ -55,6 +55,7 @@ func healthHandler(c *gin.Context) {
 		"service":       "1688-mcp",
 		"cdp_id":        os.Getenv("STARSPACE_CDP_ID"),
 		"offer_publish": true,
+		"draft_check":   true,
 	}, "服务正常")
 }
 

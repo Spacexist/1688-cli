@@ -43,7 +43,16 @@ class ShopBrowserRouter {
   }
   connect(shop,interactive=false) {
     const key=this.key(shop);
-    if (this.pending.has(key)) return this.pending.get(key);
+    const running=this.pending.get(key);
+    if (running) {
+      // A status probe can finish with LOGIN_REQUIRED as the operator requests login.
+      // Only that explicit request may initiate another, interactive connection.
+      if (interactive !== true) return running;
+      return running.catch(error=>{
+        if (error.code !== "LOGIN_REQUIRED") throw error;
+        return this.connect(shop,true);
+      });
+    }
     const work=this.open(shop,interactive).finally(()=>this.pending.delete(key));
     this.pending.set(key,work);
     return work;
@@ -58,7 +67,7 @@ class ShopBrowserRouter {
     let ws=await this.endpoint(shop);
     if (old && ws && old.ws===ws && old.port===port && old.ip===ip) return {reused:true};
     this.release(shop);
-    if (!ws && !interactive) throw failure("LOGIN_REQUIRED","请先手动打开 cdp-"+shop.id+" 登录窗口。");
+    if (!ws && interactive !== true) throw failure("LOGIN_REQUIRED","请先手动打开 cdp-"+shop.id+" 登录窗口。");
     const reused=Boolean(ws);
     const sockets=new Set();
     const server=net.createServer({pauseOnConnect:true},socket=>{

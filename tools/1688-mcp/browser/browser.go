@@ -61,7 +61,10 @@ type managedBrowser struct {
 }
 
 func (b *managedBrowser) NewPage() *rod.Page {
-	page := b.browser.MustPage()
+	page, err := b.browser.Page(proto.TargetCreateTarget{Background: true})
+	if err != nil {
+		panic(err)
+	}
 	if b.uaOverride != nil {
 		if err := b.uaOverride.Call(page); err != nil {
 			logrus.Warnf("apply UA override failed: %v", err)

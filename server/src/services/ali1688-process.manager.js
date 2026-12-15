@@ -87,11 +87,10 @@ class Ali1688ProcessManager {
       const existing = this.children.get(key);
       if (!existing || existing.exitCode !== null || existing.killed) {
         const portNum = Number(parsed.port || shop.port || 18071);
-        // Only an explicit opt-in may open a visible browser on the user's desktop.
-        const headlessFlag = !/^(false|0)$/i.test(String(process.env.ALI1688_HEADLESS ?? "").trim());
+        // Background jobs never start visible Chrome. Interactive login owns the CDP window.
         const args = [
           `-port=127.0.0.1:${portNum}`,
-          `-headless=${headlessFlag}`
+          "-headless=true"
         ];
         const child = spawn(this.binaryPath, args, {
           env: this._buildEnv(shop),

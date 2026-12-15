@@ -9,6 +9,7 @@ const { createHash } = require("node:crypto");
 const { createApp } = require("../src/app");
 const { attachGracefulShutdown } = require("../src/server-lifecycle");
 const { makeTestConfig } = require("./temporary-config.cjs");
+const { mockDraftShop } = require("./mock-draft-shop.cjs");
 const { inspectImage } = require("../src/services/image-content");
 
 const original = fs.readFileSync(path.join(__dirname, "../../web/assets/cover-templates/hengguang-copper-titanium-external-thread-sku-product.jpg"));
@@ -29,9 +30,17 @@ async function setup(t, { restartable = false } = {}) {
   if (restartable) config.storage.privateImagesDirectory = path.join(dir, "private");
   let app, base, lifecycle;
   const calls = [];
+  const drafts = [];
+  const client = {
+    ...mockDraftShop(),
+    async publishOffer(shop, payload, assets) {
+      drafts.push({ shop: shop.id, payload, assets });
+      return { task_id: payload.task_id, draft_id: "789" };
+    }
+  };
   async function start() {
     await lifecycle?.shutdown();
-    app = createApp({ config, autoBanLoopback: false, ali1688ProcessManager: null });
+    app = createApp({ config, autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
     const server = http.createServer(app);
     lifecycle = attachGracefulShutdown(server, app, { signals: new EventEmitter(), timeoutMs: 2000 });
     await new Promise(done => server.listen(0, "127.0.0.1", done));
@@ -51,7 +60,7 @@ async function setup(t, { restartable = false } = {}) {
     await lifecycle.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  async function actor(username) {
+  async function actor(username, skuCount = 2) {
     const { authService } = app.locals;
     const password = "Temporary1!";
     await authService.createUserWithTenantAsync({ username, password, planCode: "pro", tenantName: username });
@@ -86,14 +95,14 @@ async function setup(t, { restartable = false } = {}) {
       cargo_number: product.platform_id, min_order: 2, unit: "只",
       attributes_json: [{ name: "穿戴尺寸", value: "0.8 × 6 mm" }, { name: "销售单位", value: "只" }],
       sku: [{ sku_id: sku.sku_id, sku_price: "4.24", sku_stock: 1, SubSku1: "颜色:F0022101#变色坦桑", sku_image_url: url },
-        { sku_id: "s2", sku_price: "5.20", sku_stock: 8, sku_image_url: url }] }, 201);
+        { sku_id: "s2", sku_price: "5.20", sku_stock: 8, sku_image_url: url }].slice(0, skuCount) }, 201);
     assert.equal(saved.product.version, 1);
     const route = "products/1688/" + encodeURIComponent(product.platform_id);
     const images = (suffix, body, status) => api("production/images" + suffix, body, status);
     return { api, images, mcp, url, route, attach, read: async () => (await api(route)).product,
       fetchImage: async url => Buffer.from(await (await fetch(base + url)).arrayBuffer()) };
   }
-  return { actor, calls, start, get db() { return app.locals.db; } };
+  return { actor, calls, drafts, start, get db() { return app.locals.db; } };
 }
 
 test("F-00221 without a board: cover/SKU composition, guarded selection and tenant isolation", async t => {
@@ -209,9 +218,21 @@ test("image-only production: authorize count and budget, retry composition, edit
   assert.doesNotMatch(JSON.stringify(log), /sig=|data:image|base64/);
 });
 
-for (const mode of ["local", "server"]) test("restart preserves selected artwork and never resubmits generation: " + mode, async t => {
+async function runSelectedProduct(a, shop, goal) {
+  const { run } = await a.api("production/runs", { ...product, version: 2, shop_id: shop.id,
+    goal, request_key: "selected-image-" + goal }, 202);
+  for (let i = 0; i < 100; i++) {
+    const { run: current } = await a.api("production/runs/" + run.id + "?detail=1");
+    if (!["queued", "running"].includes(current.status) && current.stage !== "draft_received") return current;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail("Selected product run did not settle: " + run.id);
+}
+
+for (const [mode, skuCount] of [["local", 2], ["server", 1], ["server", 2]])
+test(`restart preserves selected artwork and never resubmits generation: ${mode}, SKU count ${skuCount}`, async t => {
   const f = await setup(t, { restartable: mode === "server" });
-  const a = await f.actor("image_recovery");
+  const a = await f.actor("image_recovery", skuCount);
   f.db.exec("UPDATE tenants SET credits_balance=1000");
   const args = { ...product, version: 1, request_key: "test-restart", target: gallery, source: { slot: gallery },
     prompt: "白色背景", count: 1, max_credits: 100 };
@@ -238,17 +259,31 @@ for (const mode of ["local", "server"]) test("restart preserves selected artwork
       AND usage='gallery' AND sha256=?`).get(product.platform_id, digest(bytes));
     assert.equal(main.source, "generated");
     const { shop } = await a.api("1688/shops", { name: "模拟制图测试店" });
-    let { run } = await a.api("production/runs", { ...product, version: 2, shop_id: shop.id,
-      goal: "preflight", request_key: "selected-image-preflight" }, 202);
-    for (let i = 0; i < 100; i++) {
-      run = (await a.api("production/runs/" + run.id + "?detail=1")).run;
-      if (!["queued", "running"].includes(run.status)) break;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.equal(run.status, "completed", JSON.stringify(run.blockers));
+    await a.api("1688/shops/" + shop.id + "/status");
+    const run = await runSelectedProduct(a, shop, "preflight");
     assert.equal(run.preflight.image_storage.mode, "server");
-    assert.equal(run.can_queue_draft, true);
     assert.equal(run.batch_id, null);
+    assert.equal(f.drafts.length, 0);
+    const draft = await runSelectedProduct(a, shop, "draft");
+    if (skuCount === 1) {
+      assert.equal(run.status, "completed", JSON.stringify(run.blockers));
+      assert.equal(run.can_queue_draft, true);
+      assert.equal(draft.stage, "draft_verified", draft.error_message);
+      assert.equal(f.drafts.length, 1);
+      const sent = f.drafts[0];
+      assert.equal(sent.shop, shop.id);
+      assert.equal(sent.payload.mode, "draft");
+      assert.equal(sent.payload.product.product_version, 2);
+      assert.deepEqual(sent.assets.get(digest(bytes)).buffer, bytes);
+    } else {
+      for (const result of [run, draft]) {
+        assert.equal(result.status, "blocked");
+        assert.equal(result.can_queue_draft, false);
+        assert.deepEqual(result.blockers.map(b => b.code), ["MULTIPLE_SKU"]);
+        assert.equal(result.batch_id, null);
+      }
+      assert.equal(f.drafts.length, 0);
+    }
   }
   const restored = await a.mcp("get", { job_id: job.job_id });
   assert.deepEqual(await a.fetchImage(restored.source_url), original);

@@ -2,6 +2,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const net = require("node:net");
 const { inputRefs, publishAssets } = require("./ali1688-publish-assets");
 const { ProductionRunService, draftUrl } = require("./production-run.service");
+const { DraftService, shopBinding, draftReceipt, pauseRequired } = require("./ali1688-draft.service");
 const { fetchSeller } = require("./ali1688-seller.fetcher");
 const { publicationDate } = require("../repositories/competitor-watch.repository");
 const { withoutImageSignature } = require("../storage/image-metadata");
@@ -97,6 +98,7 @@ class Ali1688Service {
   constructor(options = {}) {
     this.repository = options.repository;
     this.production = new ProductionRunService(this.repository?.production, this, options.authService);
+    this.drafts = new DraftService(this);
     this.mcpClient = options.mcpClient;
     this.processManager = options.processManager || null;
     this.collection = options.collection || null;
@@ -239,10 +241,14 @@ class Ali1688Service {
     await this._ensureDaemonReady(shop);
     try {
       const data = await this.mcpClient.checkLoginStatus(shop);
-      const nextStatus = data && data.is_logged_in ? "online" : "login_required";
+      const username = String(data?.username || "").trim();
+      if (data?.is_logged_in && (!username || (shop.login_username && shop.login_username !== username))) {
+        throw Object.assign(new Error("浏览器账号与已绑定店铺不符，请切回原账号。"), { code: "LOGIN_REQUIRED" });
+      }
+      const nextStatus = data?.is_logged_in ? "online" : "login_required";
       const updated = this.repository.updateShopStatus(shop.id, {
         login_status: nextStatus,
-        login_username: String((data && data.username) || "")
+        login_username: data?.is_logged_in ? username : shop.login_username
       }, tenantId);
       this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: nextStatus }, requestId, tenantId);
       return { shop: updated, status: data };
@@ -375,6 +381,8 @@ class Ali1688Service {
       cat_id: item.cat_id || record?.category_id,
       unverified: record?.unverified,
       unit: record?.unit,
+      process: record?.process,
+      packed_weight_g: record?.packed_weight_g,
       product_version: record?.version,
       listing_json: record?.listing_json || {},
       product_category: record?.product_category || "",
@@ -447,6 +455,8 @@ class Ali1688Service {
       await check(live, () => this._checkMinimumOrder(p, "live"));
       if (!p.gallery_image_urls.length) live.push({ code: "NO_MAIN_IMAGE", message: "缺少主图" });
       if (!p.sku.length) blockers.push({ code: "NO_SKU", message: "缺少规格、单价和库存" });
+      if (production && !p.cargo_number) blockers.push({ code: "NO_CARGO_NUMBER", message: "请补充完整货号以查找已有草稿" });
+      if (production && p.sku.length > 1) blockers.push({ code: "MULTIPLE_SKU", message: "草稿核验仅支持单规格、单档报价" });
       if (!p.sku.some(s => Number(s.sku_stock) > 0)) live.push({ code: "NO_STOCK", message: "缺少可售库存" });
       if (p.sku.some(s => !/^\d+(\.\d{1,2})?$/.test(String(s.sku_price)) || !(Number(s.sku_price) > 0)
         || !/^\d+$/.test(String(s.sku_stock)) || Number(s.sku_stock) > 2147483647)) {
@@ -455,14 +465,19 @@ class Ali1688Service {
       for (const shop_id of item.shop_ids) {
         const shop = shops.get(shop_id);
         const errors = [...blockers];
+        const target = { ...item, cargo_number: p.cargo_number };
+        let existing_draft_id;
         if (!shop || archived.has(shop_id)) errors.push({ code: shop ? "SELLER_ARCHIVE_ONLY" : "ALI1688_SHOP_NOT_FOUND",
           message: shop ? "归档店铺只能查看" : "当前工作区找不到目标店铺" });
-        else await check(errors, () => this._availablePublishSlot(tenantId, item, shop_id));
+        else await check(errors, () => {
+          this._availablePublishSlot(tenantId, target, shop_id);
+          existing_draft_id = this.repository.production.knownDraft(target, shop_id, tenantId);
+        });
         const cat_id = p.cat_id || (production ? this.repository.production.shopCategory(shop_id, tenantId)
           : shop?.publish_config?.default_cat_id || "1037271");
         if (shop && !/^[1-9]\d{0,19}$/.test(cat_id)) errors.push({ code: "INVALID_CATEGORY", message: "请核对商品类目或店铺默认类目" });
         rows.push({ shop_id, shop_name: shop?.name, cdp_id: shop && shopRouteId(shop), login_status: shop?.login_status, cat_id,
-          platform: item.product_platform, platform_id: item.product_platform_id, version: p.product_version,
+          platform: item.product_platform, platform_id: item.product_platform_id, version: p.product_version, existing_draft_id,
           title: p.title, cargo_number: p.cargo_number, min_order: p.min_order, unit: p.unit, unverified: p.unverified,
           main_images: p.gallery_image_urls.length, detail_images: p.detail_image_urls.length,
           sku_count: p.sku.length, stock: p.sku.length && p.sku.every(s => /^\d+$/.test(String(s.sku_stock)))
@@ -473,14 +488,14 @@ class Ali1688Service {
       }
     }
     return { local_only: true, image_storage: this.images?.storageStatus?.() || { mode: "local", label: "仅本机可用" },
-      items: rows, can_queue_draft: rows.every(r => !r.blockers.length),
-      can_queue_live: rows.every(r => !r.blockers.length && !r.live_only_blockers.length) };
+      items: rows, can_queue_draft: rows.every(r => !r.blockers.length && !r.existing_draft_id),
+      can_queue_live: rows.every(r => !r.blockers.length && !r.live_only_blockers.length && !r.existing_draft_id) };
   }
 
   async _publishResult(batchId, tasks, tenantId, seconds, replayed = false) {
     const result = { batch_id: batchId, tasks, ...(replayed ? { replayed: true } : {}) };
     if (!seconds) return result;
-    const lanes = new Set(tasks.filter(t => ["queued", "running", "submitted"].includes(t.status))
+    const lanes = new Set(tasks.filter(t => ["queued", "running", "submitted"].includes(t.status) || t.stage === "draft_received")
       .map(t => this.shopPublishQueues.get(String(t.shop_id))).filter(Boolean));
     if (lanes.size) {
       let timer;
@@ -497,6 +512,9 @@ class Ali1688Service {
   async startMultiShopPublish(input, explicitTenantId, requestId, { productionRun } = {}) {
     const tenantId = requireTenantId(explicitTenantId);
     const mode = input.mode === "live" ? "live" : "draft";
+    if (input.items.some(item => item.existing_draft_id && (mode !== "draft" || item.shop_ids.length !== 1))) {
+      throw Object.assign(new Error("已有草稿号只允许按一家店铺回查草稿。"), { statusCode: 400, code: "DRAFT_TARGET_INVALID" });
+    }
     if (mode === "live" && input.confirm !== true) {
       throw Object.assign(new Error("正式上架需要明确确认。"), { statusCode: 403, code: "EXTERNAL_ACTION_CONFIRMATION_REQUIRED" });
     }
@@ -523,6 +541,9 @@ class Ali1688Service {
   }
 
   async _queuePublishBatch(input, mode, batchId, signature, tenantId, requestId, productionRun) {
+    // Capture the selected identity before asynchronous image reads, or use the original run's binding.
+    const bindings = new Map(this.repository.listShops(tenantId).map(shop => [shop.id, shopBinding(shop)]));
+    if (productionRun) bindings.set(productionRun.shop_id, JSON.parse(productionRun.actor_json).shop_binding);
     // Read a product's assets once for all target shops. No transaction spans disk I/O.
     const checked = [];
     for (const item of input.items) {
@@ -530,8 +551,15 @@ class Ali1688Service {
       const platformId = String(item.product_platform_id || "").trim();
       const product = this._publishProduct(platform, platformId, item);
       this._checkMinimumOrder(product, mode);
-      await publishAssets(product, this.images);
-      checked.push({ item, platform, platformId, product });
+      const known = new Map();
+      if (mode === "draft") {
+        for (const shopId of item.shop_ids) {
+          const id = this.repository.production.knownDraft({ ...item, cargo_number: product.cargo_number }, shopId, tenantId);
+          if (id) known.set(shopId, id);
+        }
+      }
+      if (known.size !== item.shop_ids.length) await publishAssets(product, this.images);
+      checked.push({ item, platform, platformId, product, known });
     }
     // Recheck versions and shop bindings synchronously before committing the batch.
     const shopsById = new Map();
@@ -544,7 +572,7 @@ class Ali1688Service {
     const pending = [];
     const groupedByShop = new Map();
 
-    for (const { item, platform, platformId, product } of checked) {
+    for (const { item, platform, platformId, product, known } of checked) {
       this._assertPublishVersion(platform, platformId, product.product_version);
       for (const sid of item.shop_ids) {
         if (archived.has(Number(sid))) {
@@ -572,6 +600,7 @@ class Ali1688Service {
           stage: "queued",
           payload: {
             ...product, cat_id: catId, cargo_number: cargoNumber, shop_config: cfg,
+            ...(mode === "draft" ? { existing_draft_id: known.get(shop.id), shop_binding: bindings.get(shop.id) } : {}),
             request_signature: signature, confirmed: mode === "live" && input.confirm === true
           }
         });
@@ -657,7 +686,7 @@ class Ali1688Service {
     });
     const payload = { ...task.payload, ...product, confirmed: task.mode === "live" };
     this._checkMinimumOrder(payload, task.mode);
-    await publishAssets(payload, this.images);
+    if (!payload.existing_draft_id) await publishAssets(payload, this.images);
     this._assertPublishVersion(task.product_platform, task.product_platform_id, product.product_version);
     const latest = this.repository.findPublishTask(task.id, tenantId);
     if (!latest || latest.updated_at !== task.updated_at || latest.status !== task.status) {
@@ -668,7 +697,8 @@ class Ali1688Service {
       throw Object.assign(new Error("归档店铺不能重试铺货。"), { statusCode: 409, code: "SELLER_ARCHIVE_ONLY" });
     }
     payload.shop_config = shop.publish_config;
-    const reset = this.repository.requeuePublishTask(task.id, tenantId, payload, productionRun);
+    if (task.mode === "draft") payload.shop_binding ||= shopBinding(shop);
+    const reset = this.repository.requeuePublishTask(task.id, tenantId, payload);
     this.images?.retainAssets([...inputRefs(payload).values()], task.id);
     const authSnapshot = getTenantContext() || { tenantId, userId: null };
     this._enqueueShopPublishLane(shop.id, () => runWithTenantContext(authSnapshot, () =>
@@ -687,10 +717,28 @@ class Ali1688Service {
       if (!current) return null;
       held = [...inputRefs(current.payload).values()];
       if (productionRun) this.production.authorize(productionRun);
-      const assets = await publishAssets(current.payload, this.images);
+      const draft = current.mode === "draft";
+      const existing = draft && this.repository.production.knownDraft({
+        ...current, existing_draft_id: current.payload.existing_draft_id
+      }, shop.id, tenantId);
+      const assets = existing ? null : await publishAssets(current.payload, this.images);
       this.repository.updatePublishTask(taskId, { status: "running", stage: "connecting" }, tenantId);
-      await this._ensureDaemonReady(shop);
-      if (this.mcpClient.checkLoginStatus) {
+      if (draft) {
+        await this.drafts.login(current, shop);
+        this._assertPublishVersion(current.product_platform, current.product_platform_id, current.payload.product_version);
+        if (productionRun) this.production.authorize(productionRun);
+        this.repository.updatePublishTask(taskId, { status: "running", stage: "checking_drafts" }, tenantId);
+        const match = await this.drafts.inspect(current, shop, existing);
+        if (match) {
+          const task = this.drafts.record(current, match, "existing");
+          this._publish({ resource: "ali1688", action: "publish_updated", ids: [taskId], task_id: taskId,
+            shop_id: shop.id, status: task.status }, requestId, tenantId);
+          return { paused: false, task };
+        }
+      } else {
+        await this._ensureDaemonReady(shop);
+      }
+      if (!draft && this.mcpClient.checkLoginStatus) {
         const login = await this.mcpClient.checkLoginStatus(shop);
         const bound = this.sellerShop(shop.id, tenantId);
         if (!login?.is_logged_in || (shop.login_username && shop.login_username !== login.username)
@@ -704,6 +752,7 @@ class Ali1688Service {
       sent = true;
       const res = await this.mcpClient.publishOffer(shop, {
         mode: current.mode,
+        ...(draft ? { shop_id: shop.id, expected_username: shop.login_username } : {}),
         task_id: taskId,
         confirm: current.payload.confirmed === true,
         cat_id: current.cat_id,
@@ -719,15 +768,18 @@ class Ali1688Service {
       const draftId = String(res?.draft_id || res?.draftId || "").trim();
       const nextStatus = current.mode === "live" && !draftId && /^[1-9]\d{0,23}$/.test(offerId)
         ? "submitted" : !offerId && /^[1-9]\d{0,23}$/.test(draftId) ? "draft" : "unconfirmed";
-      const updated = this.repository.completePublishTask(taskId, {
+      const needsCheck = draft && nextStatus === "draft";
+      let updated = this.repository.completePublishTask(taskId, {
         status: nextStatus,
         stage: nextStatus === "submitted" ? "awaiting_seller" : nextStatus === "unconfirmed" ? "unconfirmed" : "completed",
+        ...(needsCheck ? { stage: "draft_received", draft_check: draftReceipt("created") } : {}),
         offer_id: offerId,
-        draft_id: draftId,
+        draft_id: nextStatus === "draft" ? draftId : "",
         error_code: nextStatus === "unconfirmed" ? "ALI1688_RECEIPT_MISSING" : "",
         error_message: nextStatus === "unconfirmed" ? "未收到可确认的回执，请在店铺后台核对。" : ""
       }, Number(res?.uploaded_images ?? 0), tenantId);
       if (!updated) return null;
+      if (needsCheck) updated = await this.drafts.recheck(updated, shop, { connected: true });
       this._publish({
         resource: "ali1688",
         action: "publish_updated",
@@ -736,13 +788,15 @@ class Ali1688Service {
         shop_id: shop.id,
         status: updated.status
       }, requestId, tenantId);
-      return { paused: false, task: updated };
+      return { paused: pauseRequired(updated.error_code), task: updated,
+        code: updated.error_code, message: updated.error_message };
     } catch (err) {
       const code = String((err && err.code) || "ALI1688_PUBLISH_FAILED");
       const message = String((err && err.message) || "1688 发品失败");
-      const isHumanPause = code === "VERIFICATION_REQUIRED" || code === "LOGIN_REQUIRED";
-      const uncertain = sent && (returned || err.uncertain || ["ALI1688_MCP_UNREACHABLE", "PUBLISH_UNCONFIRMED"].includes(code));
-      const nextStatus = isHumanPause ? "paused_human" : uncertain ? "unconfirmed" : "failed";
+      const isHumanPause = pauseRequired(code);
+      const definitelyRejected = isHumanPause || ["PUBLISH_FORM_INVALID", "PUBLISH_INVALID", "ALI1688_MCP_NOT_IMPLEMENTED"].includes(code);
+      const uncertain = sent && (returned || err.uncertain || !definitelyRejected);
+      const nextStatus = uncertain ? "unconfirmed" : isHumanPause ? "paused_human" : "failed";
       if (isHumanPause) {
         this.repository.updateShopStatus(shop.id, {
           login_status: code === "VERIFICATION_REQUIRED" ? "verification_required" : "login_required"
@@ -799,12 +853,15 @@ class Ali1688Service {
   publishDelivery(batchId, tenantId) {
     const rows = this.repository.deliveryRows(batchId, tenantId);
     if (!rows.length) throw Object.assign(new Error("找不到铺货批次。"), { statusCode: 404, code: "PUBLISH_BATCH_MISSING" });
-    const counts = { total: rows.length, verified: 0, drafts: 0, failed: 0, pending: 0 };
+    const counts = { total: rows.length, verified: 0, drafts: 0, verified_drafts: 0, failed: 0, pending: 0 };
     const items = rows.map(row => {
       const verified = row.mode === "live" && row.status === "live" && row.stage === "seller_verified"
         && /^[1-9]\d{0,23}$/.test(row.offer_id);
       if (verified) counts.verified++;
-      else if (row.status === "draft" && row.draft_id) counts.drafts++;
+      else if (row.status === "draft" && row.draft_id) {
+        counts.drafts++;
+        if (row.stage === "draft_verified" && row.draft_check?.verified) counts.verified_drafts++;
+      }
       else if (row.status === "failed") counts.failed++;
       else counts.pending++;
       const draft_url = row.status === "draft" ? draftUrl(row.draft_id) : null;
@@ -813,10 +870,15 @@ class Ali1688Service {
     return { batch_id: batchId, counts, items };
   }
 
-  async reconcilePublishBatch(batchId, tenantId, requestId) {
+  async reconcilePublishBatch(batchId, tenantId, requestId, existingDraftId) {
     const receipt = this.publishDelivery(batchId, tenantId);
     const shops = new Set(receipt.items.filter(t => t.status === "submitted" && t.offer_id).map(t => t.shop_id));
-    const checks = [];
+    const drafts = receipt.items.filter(t => t.mode === "draft" && ["draft", "unconfirmed"].includes(t.status));
+    if (existingDraftId && (receipt.items.length !== 1 || drafts.length !== 1 ||
+        (drafts[0].draft_id && drafts[0].draft_id !== existingDraftId))) {
+      throw Object.assign(new Error("请核对单店单款草稿批次及原草稿号。"), { statusCode: 409, code: "ALI1688_DRAFT_CONFLICT" });
+    }
+    const checks = await Promise.all(drafts.map(item => this.drafts.reconcile(item, tenantId, requestId, existingDraftId)));
     for (const shopId of shops) {
       try {
         await this.syncSeller(shopId, tenantId, requestId);

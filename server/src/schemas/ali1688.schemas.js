@@ -51,12 +51,15 @@ const importCookiesSchema = z.object({
 });
 
 const minOrderSchema = z.number().int().positive().max(2147483647).optional();
+const existingDraftId = z.string().regex(/^[1-9]\d{0,23}$/).optional()
+  .describe("Known draft in this shop. Check this ID only, never create a replacement.");
 const productionRunSchema = z.strictObject({
   platform: z.enum(["temu", "tiktok", "shein", "1688"]),
   platform_id: z.string().trim().min(1).max(120),
   version: z.number().int().positive(),
   shop_id: z.number().int().positive(),
   goal: z.enum(["preflight", "draft"]),
+  existing_draft_id: existingDraftId,
   request_key: z.string().trim().min(1).max(120)
 });
 const productionRunParams = z.strictObject({ id: z.string().regex(/^run_[a-f0-9]{32}$/) });
@@ -66,6 +69,9 @@ const productionRunQuery = z.strictObject({
 const publishBatchSchema = z.object({
   mode: z.enum(["draft", "live"]).default("draft"),
   confirm: z.boolean().optional(),
+  request_key: z.string().trim().min(1).max(120).optional(),
+  existing_draft_id: z.never().optional(),
+  draft_id: z.never().optional(),
   items: z.array(z.object({
     product_platform: z.enum(["temu", "tiktok", "shein", "1688"]).default("temu"),
     version: z.number().int().positive().optional(),
@@ -73,6 +79,8 @@ const publishBatchSchema = z.object({
     product_name: z.string().trim().max(200).optional(),
     cat_id: z.string().trim().max(40).optional(),
     cargo_number: z.string().trim().max(80).optional(),
+    existing_draft_id: existingDraftId,
+    draft_id: z.never().optional(),
     min_order: minOrderSchema,
     shop_ids: z.array(z.number().int().positive()).min(1, "至少选择 1 个目标店铺").max(20)
   })).min(1, "至少选择 1 款商品").max(50)
@@ -140,6 +148,7 @@ const offerIdSchema = z.string().regex(/^[1-9]\d{0,23}$/);
 const batchIdSchema = z.string().regex(/^pub1688_[a-f0-9]{16}$/);
 const sellerOfferParams = z.object({ shopId: z.coerce.number().int().positive(), offerId: offerIdSchema });
 const deliveryParams = z.object({ batchId: batchIdSchema });
+const reconcileSchema = z.strictObject({ existing_draft_id: existingDraftId });
 const sellerShopSchema = z.object({ shopId: z.coerce.number().int().positive() });
 const sellerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -155,7 +164,7 @@ module.exports = {
   scrapeCompanySchema,
   importCookiesSchema,
   publishBatchSchema,
-  productionRunSchema, productionRunParams, productionRunQuery,
+  productionRunSchema, productionRunParams, productionRunQuery, reconcileSchema,
   minOrderSchema,
   ingestTrafficSchema,
   syncTrafficSchema,

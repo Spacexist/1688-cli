@@ -161,6 +161,12 @@ class Ali1688Controller {
     response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
   }
 
+  async reconcilePublishBatch(request, response) {
+    const data = await this.service.reconcilePublishBatch(request.validatedParams.batchId, requireTenantId(),
+      request.requestId, request.validatedBody.existing_draft_id);
+    response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
+  }
+
   sellerOverview(request, response) {
     const scopes = request.auth.scopes ?? (request.auth.apiTokenId ? [] : ["*"]);
     const data = this.service.sellerOverview(requireTenantId(), hasScope(scopes, "products:read"));

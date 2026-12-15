@@ -1,6 +1,6 @@
 const z = require("zod");
 const { cdpIdSchema, cdpConfigSchema, publishConfigSchema, minOrderSchema, batchIdSchema,
-  productionRunSchema, productionRunParams } = require("../../schemas/ali1688.schemas");
+  productionRunSchema, productionRunParams, reconcileSchema } = require("../../schemas/ali1688.schemas");
 
 const shop_id = z.number().int().positive();
 const preflightOnly = productionRunSchema.extend({ goal: z.enum(["preflight"]) });
@@ -12,6 +12,7 @@ const product = z.strictObject({
   version: z.number().int().positive().optional(),
   cat_id: z.string().trim().max(40).optional(),
   cargo_number: z.string().trim().max(80).optional(),
+  existing_draft_id: productionRunSchema.shape.existing_draft_id,
   min_order: minOrderSchema.describe("Minimum order quantity in selling units.")
 });
 const targets = z.strictObject({
@@ -83,7 +84,7 @@ function registerOperations(registry, service) {
   });
   registry.register({
     ...read, name: "ali1688.create_production_run", title: "创建单店生产任务", risk: "external_action",
-    description: "Requires products:read. Preflight checks one saved version without opening a browser. Only an authorized draft goal writes to the shop and requires ali1688:publish. Reuse request_key only for identical requests.",
+    description: "Requires products:read. Preflight checks one saved version offline. Draft requires ali1688:publish, checks for duplicates, then reopens the draft. Supply existing_draft_id to check only that ID. Reuse request_key only for identical requests.",
     inputSchema: productionRunSchema,
     discoverySchema: ctx => canReadRuns(ctx) && (ctx.hasScope("ali1688:publish") ? productionRunSchema : preflightOnly),
     handler: (input, ctx) => {
@@ -136,12 +137,12 @@ function registerOperations(registry, service) {
       { version: input.version, expectedMode: input.mode === "publish" ? "live" : "draft", confirm: input.confirm }) })
   });
   registry.register({
-    ...write, scope: "ali1688:traffic", name: "ali1688.reconcile_publish_batch", title: "按批次回查在售并交付",
-    description: "Sync only shops with submitted offer IDs and return current delivery. Never resubmit, even on sync failure.",
-    inputSchema: z.strictObject({ batch_id: batchIdSchema }),
-    handler: ({ batch_id }, ctx) => {
+    ...write, scope: "ali1688:traffic", name: "ali1688.reconcile_publish_batch", title: "按批次回查草稿与在售结果",
+    description: "Requires ali1688:read. Reopen drafts by ID, look up uncertain drafts by exact cargo number, and sync submitted offer IDs. Never resubmit.",
+    inputSchema: reconcileSchema.extend({ batch_id: batchIdSchema }),
+    handler: ({ batch_id, existing_draft_id }, ctx) => {
       ctx.assertScope("ali1688:read");
-      return service.reconcilePublishBatch(batch_id, ctx.tenantId, ctx.requestId);
+      return service.reconcilePublishBatch(batch_id, ctx.tenantId, ctx.requestId, existing_draft_id);
     }
   });
 }
