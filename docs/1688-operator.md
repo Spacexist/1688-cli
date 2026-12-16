@@ -17,7 +17,7 @@ node tools/starspace.cjs shop --action status --file shop.json
 
 `shop.json` 只需包含数字 `shop_id`。浏览器运行在后端所在主机。首次登录由工作区管理员或独立主账号绑定本机 Chrome。每家店的资料目录和 WebSocket 连接相互隔离。手动完成平台验证后再检查账号。
 
-也可以在「多店管理 → Cookie」中导入，或用 `shop --action cookies --file <私有请求文件> --apply`。文件包含 `shop_id` 和 `cookies`，支持 1688 的 Cookie 请求头或 JSON 数组。请限制文件权限，切勿提交至 Git。导入默认立即核验，`verify: false` 时保持待登录。首次导入会打开专用 Chrome 窗口。账号不匹配时停止操作。清除时使用 `shop --action clear-cookies --file shop.json --apply`，会清除该店独立浏览器内的所有 Cookie，保留账号绑定，不会清除其他店的资料。
+也可以在「多店管理 → Cookie」中导入，或用 `shop --action cookies --file <私有请求文件> --apply`。文件包含 `shop_id` 和 `cookies`，支持 1688 的 Cookie 请求头或 JSON 数组。请限制文件权限，切勿提交至 Git。首次导入会打开专用 Chrome 窗口。默认先在独立环境核验，核验失败时保留原会话。通过后替换该店 1688 域及子域的 Cookie，再次核对账号。`verify: false` 会直接替换并保持待登录。清除时使用 `shop --action clear-cookies --file shop.json --apply`，会清除该店独立浏览器内的所有 Cookie，保留账号绑定，不会清除其他店的资料。
 
 旧画布作为 Legacy 保留，公开页面入口跳转到经营总览。商品保存、套版及制图仍使用共享服务。旧 3D 数据不参与新流程，不清理历史数据库。
 

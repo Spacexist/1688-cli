@@ -41,8 +41,8 @@ function createAli1688Router(options = {}) {
   router.patch("/1688/shops/:shopId/config", [...authed, ...scope("ali1688:publish")], validate(publishConfigSchema, "body"), controller.updateShopConfig.bind(controller));
   router.delete("/1688/shops/:shopId", [...authed, ...scope("ali1688:publish")], controller.deleteShop.bind(controller));
   router.get("/1688/shops/:shopId/status", read1688, controller.getShopStatus.bind(controller));
-  router.post("/1688/shops/:shopId/cookies", [...authed, ...scope("ali1688:publish")], validate(importCookiesSchema, "body"), controller.importShopCookies.bind(controller));
-  router.delete("/1688/shops/:shopId/cookies", [...authed, ...scope("ali1688:publish")], controller.resetShopCookies.bind(controller));
+  router.post("/1688/shops/:shopId/cookies", publish1688, validate(importCookiesSchema, "body"), controller.importShopCookies.bind(controller));
+  router.delete("/1688/shops/:shopId/cookies", publish1688, controller.resetShopCookies.bind(controller));
 
   router.get("/1688/companies", read1688, controller.listCompanies.bind(controller));
   router.get("/1688/companies/:companyId/products", [...feature1688, ...scope("ali1688:read")],

@@ -237,6 +237,28 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   });
   await client.updateCookies(shop,parseShopCookies("test_login=fixture"));
   assert.equal(await present(),true);
+  const candidate=parseShopCookies("test_candidate=new");
+  const contexts=()=>client.page(shop,async p=>(await p.client.send("Target.getBrowserContexts")).browserContextIds);
+  const before=await contexts();
+  assert.equal(await client.verifyCookies(shop,candidate),"seller-a");
+  await assert.rejects(client.verifyCookies({...shop,login_username:"other"},candidate),{code:"LOGIN_REQUIRED"});
+  assert.deepEqual(await contexts(),before);
+  assert.equal(await present(),true);
+  await client.page(shop,async page=>{
+    const rows=(await page.send("Network.getCookies",{urls:["https://work.1688.com/"]})).cookies;
+    assert.ok(!rows.some(c=>c.name==="test_candidate"));
+    await page.send("Network.setCookies",{cookies:[
+      {name:"nested",value:"old",url:"https://work.1688.com/",path:"/private"},
+      {name:"unrelated",value:"keep",url:"https://example.org/"}
+    ]});
+  });
+  await client.updateCookies(shop,candidate);
+  assert.equal(await present(),false);
+  await client.page(shop,async page=>{
+    const rows=(await page.send("Network.getCookies",{urls:["https://work.1688.com/private","https://example.org/"]})).cookies;
+    assert.deepEqual(rows.map(c=>c.name).sort(),["test_candidate","unrelated"]);
+  });
+  await client.updateCookies(shop,parseShopCookies("test_login=fixture"));
   await client.updateCookies(shop,null);
   assert.equal(await present(),false);
   const logins=await Promise.all([client.checkLoginStatus(shop),client.checkLoginStatus(shop)]);

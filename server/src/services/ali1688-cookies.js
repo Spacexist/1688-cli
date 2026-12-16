@@ -46,10 +46,26 @@ function parseShopCookies(input) {
   });
 }
 
-async function setShopCookies(page,cookies) {
+async function clearShopDomain(page) {
+  // A single origin misses host-only cookies on seller subdomains and non-root paths.
+  const {cookies}=await page.send("Network.getAllCookies");
+  for (const {name,domain,path,partitionKey} of cookies) {
+    if (/(^|\.)1688\.com$/i.test(domain))
+      await page.send("Network.deleteCookies",{name,domain,path,partitionKey});
+  }
+}
+
+async function setShopCookies(page,cookies,{fresh=false}={}) {
   try {
-    if (cookies) await page.send("Network.setCookies",{cookies});
-    else await page.send("Network.clearBrowserCookies");
+    if (!cookies) return await page.send("Network.clearBrowserCookies");
+    if (!fresh) await clearShopDomain(page);
+    if (cookies.length===0) return; // Discard a rejected import without clearing other domains.
+    try {
+      await page.send("Network.setCookies",{cookies});
+    } catch (err) {
+      if (!fresh) await clearShopDomain(page);
+      throw err;
+    }
   } catch {
     throw appError("店铺浏览器未能更新登录态，请重新核对。",409,"COOKIE_UPDATE_FAILED");
   }

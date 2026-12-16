@@ -7,6 +7,12 @@ const { authError, toPublicModelView, toPublicModelList } = require("./auth-supp
 const { accountScopes } = require("../../repositories/shop-operations.repository");
 const { normalizeScopes, hasScope } = require("../../kernel/scopes");
 
+function requestedTokenScopes(raw) {
+  const scopes = normalizeScopes(raw, [], true);
+  if (!scopes.length) throw authError("请指定有效的 API Key 权限范围。", 400, "API_TOKEN_SCOPES_INVALID");
+  return scopes;
+}
+
 /** Own session rules; cross-domain collaborators are injected by AuthService. */
 class SessionService {
   constructor(context, services) {
@@ -737,7 +743,7 @@ class SessionService {
     const allowedIps = Array.isArray(data.allowed_ips)
       ? data.allowed_ips.map((s) => String(s).trim()).filter(Boolean)
       : [];
-    const scopes = normalizeScopes(data.scopes, ["*"]);
+    const scopes = data.scopes === undefined ? ["*"] : requestedTokenScopes(data.scopes);
 
     const rawSecret = "sk-ss-" + cryptoService.generateOpaqueToken(24);
     const keyPrefix = rawSecret.slice(0, 12) + "..." + rawSecret.slice(-4);
@@ -855,8 +861,8 @@ class SessionService {
           { used_credits: Number(token.used_credits || 0), pending_credits: pending, minimum_budget: minimum });
       }
       const nextScopesJson = Object.prototype.hasOwnProperty.call(body, "scopes")
-        ? JSON.stringify(normalizeScopes(body.scopes, ["*"]))
-        : (token.scopes_json || '["*"]');
+        ? JSON.stringify(requestedTokenScopes(body.scopes))
+        : (token.scopes_json ?? '["*"]');
       this.db.prepare("UPDATE api_tokens SET max_credits = ?, is_active = ?, expires_at = ?, scopes_json = ? WHERE id = ? AND tenant_id = ?")
         .run(maxCredits, body.is_active === undefined ? token.is_active : (body.is_active ? 1 : 0), clearsExpiry ? null : token.expires_at, nextScopesJson, Number(tokenId), Number(tenantId));
       if (body.is_active === false) {

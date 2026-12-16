@@ -160,6 +160,34 @@ test("Canvas board deletion (.remove), 1688 encryption/redaction/port allocation
     assert.equal(subCreate2.status, 201, JSON.stringify(sub2Json));
 
     // 4. Scoped API Token creation & REST scope enforcement
+    const tokenUrl=baseUrl+"/api/v1/auth/api-tokens";
+    const headers={"Content-Type":"application/json",Authorization:"Bearer "+userA.token};
+    const legacy=await fetch(tokenUrl,{method:"POST",headers,body:JSON.stringify({name:"Legacy reader",scopes:"readonly_mcp"})});
+    assert.equal(legacy.status,201);
+    const reader=(await legacy.json()).data;
+    assert.deepEqual(reader.token.scopes,["cli:invoke","account:read","products:read","canvas:read","ali1688:read"]);
+    for (const scopes of [[],null,"",["dev3d:read"],["products:read","invalid"],[["*"]],"constructor"]) {
+      for (const method of ["POST","PATCH"]) {
+        const url=method==="POST"?tokenUrl:tokenUrl+"/"+reader.token.id;
+        const res=await fetch(url,{method,headers,body:JSON.stringify(method==="POST"?{name:"Invalid",scopes}:{scopes})});
+        assert.equal(res.status,400);
+        assert.equal((await res.json()).error.code,"API_TOKEN_SCOPES_INVALID");
+      }
+    }
+    const oldKey={Authorization:"Bearer "+reader.plaintext_key};
+    const boards=baseUrl+"/api/v1/canvas/boards";
+    assert.equal((await fetch(boards,{headers:oldKey})).status,200);
+    assert.equal((await fetch(boards,{method:"POST",headers:oldKey})).status,403);
+    app.locals.db.prepare("UPDATE api_tokens SET scopes_json='[]' WHERE id=?").run(reader.token.id);
+    assert.equal((await fetch(boards,{headers:oldKey})).status,403);
+    const trial=await createAndLoginUser(app,baseUrl,"trial_cookies","trial");
+    for(const method of ["POST","DELETE"]) {
+      const res=await fetch(baseUrl+"/api/v1/1688/shops/1/cookies",{
+        method,headers:{Authorization:"Bearer "+trial.token}
+      });
+      assert.equal(res.status,403);
+      assert.equal((await res.json()).error.code,"PLAN_UPGRADE_REQUIRED");
+    }
     const tokReadRes = await fetch(baseUrl + "/api/v1/auth/api-tokens", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + userA.token },

@@ -186,15 +186,22 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
       return origPublish(evt, reqId, tid);
     };
 
+    let discarded=false;
     const shopClient={
-      async updateCookies(shop,rows){assert.equal(rows.length,2);assert.equal(rows[0].value,"secret-v");},
+      async verifyCookies(){return "恒光饰品旗舰";},
+      async updateCookies(shop,rows){
+        if (!rows.length) {discarded=true;return;}
+        assert.equal(rows.length,2);
+        assert.equal(rows[0].value,"secret-v");
+      },
       async checkLoginStatus(){return {is_logged_in:true,username:"恒光饰品旗舰"};}
     };
     const processManager={nativeClient:shopClient,router:{connect:async()=>{}},ensureStarted:async()=>true};
     const service=new Ali1688Service({repository:repo,processManager,events});
     const shop = service.upsertShop({ shop_key: "hg", name: "恒光", port: 18071 }, 1);
     repo.saveBrowserRoute(shop.id,{ip:"127.0.0.1",port:9222},1);
-    const out = await runWithTenantContext({ tenantId: 1, userId: 10 }, () =>
+    const ctx={tenantId:1,userId:10,features:{allow_1688:true}};
+    const out = await runWithTenantContext(ctx, () =>
       service.importShopCookies(shop.id, { cookies: "cookie2=secret-v; lid=恒光饰品旗舰", verify: true }, 1, "req-ck")
     );
 
@@ -205,12 +212,20 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
 
     const rowJson = JSON.stringify(db.prepare("SELECT * FROM ali1688_shops WHERE id = ?").get(shop.id));
     assert.equal(rowJson.includes("secret-v"), false);
-    const ctx={tenantId:1,userId:10};
     const login=()=>runWithTenantContext(ctx,()=>service.importShopCookies(shop.id,{cookies:"cookie2=secret-v; lid=test"},1));
+    const verified=out.shop.verified_at;
+    assert.ok(verified);
+    const verify=shopClient.verifyCookies;
+    shopClient.verifyCookies=async()=>{throw Object.assign(Error("invalid"),{code:"LOGIN_REQUIRED"});};
+    await assert.rejects(login(),{code:"LOGIN_REQUIRED"});
+    assert.equal(repo.findShopById(shop.id,1).verified_at,verified);
+    shopClient.verifyCookies=verify;
     shopClient.checkLoginStatus=async()=>({is_logged_in:true,username:"other"});
     await assert.rejects(login(),{code:"LOGIN_REQUIRED"});
+    assert.equal(discarded,true);
     assert.equal(repo.findShopById(shop.id,1).login_username,"恒光饰品旗舰");
     assert.equal(repo.findShopById(shop.id,1).login_status,"login_required");
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
     shopClient.updateCookies=async (s,cookies)=>{assert.equal(s.id,shop.id);assert.equal(cookies,null);};
     await runWithTenantContext(ctx,()=>service.resetShopCookies(shop.id,1));
     assert.equal(repo.findShopById(shop.id,1).login_username,"恒光饰品旗舰");
@@ -218,6 +233,52 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
   } finally {
     cleanup();
   }
+});
+
+test("Cookie changes invalidate both delayed status results and errors without releasing publish holds",async()=>{
+  const {db,cleanup}=makeTempDb();
+  try {
+    const repo=new Ali1688Repository({db});
+    const shop=repo.upsertShop({shop_key:"a",name:"a"},1);
+    repo.saveBrowserRoute(shop.id,{ip:"127.0.0.1",port:9222},1);
+    let updates=0, releases=0;
+    const client={updateCookies:async()=>{updates++;},verifyCookies:async()=>"demo"};
+    const service=new Ali1688Service({repository:repo,processManager:{
+      nativeClient:client,router:{connect:async()=>{}},ensureStarted:async()=>true
+    }});
+    const denied={tenantId:1,userId:2,features:{allow_1688:false}};
+    const allowed=fn=>runWithTenantContext({...denied,features:{allow_1688:true}},fn);
+    await assert.rejects(runWithTenantContext(denied,()=>service.resetShopCookies(shop.id,1)),{code:"PLAN_UPGRADE_REQUIRED"});
+    assert.equal(updates,0);
+    const online={is_logged_in:true,username:"demo"};
+    repo.updateShopStatus(shop.id,{login_username:"demo",login_status:"online",verified_at:"old"},1);
+    repo.matrix.publishHold=()=>({revision:4});
+    repo.matrix.releasePublish=()=>{releases++;};
+    const startCheck=async()=>{
+      const started=Promise.withResolvers(), pending=Promise.withResolvers();
+      client.checkLoginStatus=()=>{started.resolve();return pending.promise;};
+      const checked=service.checkShopStatus(shop.id,1);
+      await started.promise;
+      return {pending,checked};
+    };
+    const first=await startCheck();
+    await allowed(()=>service.resetShopCookies(shop.id,1));
+    first.pending.resolve({...online});
+    await assert.rejects(first.checked,{code:"CDP_SESSION_CHANGED"});
+    assert.equal(repo.findShopById(shop.id,1).login_status,"login_required");
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
+    assert.equal(releases,0);
+    const second=await startCheck();
+    client.checkLoginStatus=async()=>({...online});
+    await allowed(()=>service.importShopCookies(shop.id,{cookies:"sid=fixture"},1));
+    second.pending.reject(Error("stale"));
+    await assert.rejects(second.checked,{code:"CDP_SESSION_CHANGED"});
+    assert.equal(repo.findShopById(shop.id,1).login_status,"online");
+    assert.equal(releases,1);
+    await allowed(()=>service.importShopCookies(shop.id,{cookies:"sid=new",verify:false},1));
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
+    assert.equal(service.statusChecks.size,0);
+  } finally {cleanup();}
 });
 
 test("Ali1688Service runs multi-shop publish independently: one shop pause does not block another shop", async () => {

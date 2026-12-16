@@ -1,4 +1,5 @@
 const { hasScope } = require("../kernel/scopes");
+const { appError } = require("../kernel/errors");
 const { randomUUID, createHash } = require("node:crypto");
 const net = require("node:net");
 const { inputRefs, publishAssets } = require("./ali1688-publish-assets");
@@ -111,6 +112,7 @@ class Ali1688Service {
     this.matrix = new MatrixService(this, options.authService);
     this.shopClient = options.processManager?.nativeClient || options.shopClient;
     this.sessionChanges = new Set();
+    this.statusChecks = new Set();
     this.processManager = options.processManager || null;
     if (this.processManager?.router) this.processManager.router.onDisconnect = shop => {
       this.repository.updateShopStatus(shop.id, { login_status: "offline" }, shop.tenant_id);
@@ -262,15 +264,23 @@ class Ali1688Service {
       throw Object.assign(new Error("请检查店铺浏览器连接。"),{code:"CDP_NOT_READY",statusCode:409});
   }
 
-  async checkShopStatus(shopId, explicitTenantId, requestId, changing=false) {
+  async checkShopStatus(shopId, explicitTenantId, requestId, expectedImportUser=null) {
     const tenantId = requireTenantId(explicitTenantId);
     const shop = await this._resolveShopOrDefault(shopId, tenantId);
+    const changing = expectedImportUser !== null;
     if (!changing && this.sessionChanges.has(shop.id))
       throw Object.assign(new Error("店铺正在验态，请稍后再试。"),{statusCode:409,code:"CDP_BUSY"});
     const hold = this.repository.matrix?.publishHold(tenantId, shop.id);
+    const check = {shopId:shop.id};
+    this.statusChecks.add(check);
+    const assertCurrent = () => {
+      if (!this.statusChecks.has(check)) throw appError("店铺登录态已更新，请重新检查。",409,"CDP_SESSION_CHANGED");
+    };
     try {
       await this._ensureBrowserReady(shop,changing);
+      assertCurrent();
       const data = await this.clientFor(shop).checkLoginStatus(shop);
+      assertCurrent();
       const current = this.sellerShop(shop.id, tenantId);
       const currentHold = this.repository.matrix?.publishHold(tenantId, shop.id);
       if (hold?.revision !== currentHold?.revision || current.login_username !== shop.login_username ||
@@ -278,7 +288,8 @@ class Ali1688Service {
         throw Object.assign(new Error("检查期间店铺状态已变化，请重新核验。"), { code: currentHold?.code || "LOGIN_REQUIRED" });
       }
       const username = String(data?.username || "").trim();
-      if (data?.is_logged_in && (!username || (shop.login_username && shop.login_username !== username))) {
+      if (data?.is_logged_in && (!username || (shop.login_username && shop.login_username !== username) ||
+          (changing && expectedImportUser !== username))) {
         throw Object.assign(new Error("浏览器账号与已绑定店铺不符，请切回原账号。"), { code: "LOGIN_REQUIRED" });
       }
       const nextStatus = data?.is_logged_in === true ? "online" : "login_required";
@@ -292,9 +303,11 @@ class Ali1688Service {
         if (hold) this.repository.matrix.releasePublish(tenantId, shop.id, hold.revision);
         data.logistics_status = await this.listing.modules.afterLogin(this.sellerShop(shop.id,tenantId));
       }
+      assertCurrent();
       this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: nextStatus }, requestId, tenantId);
       return { shop: this.publicShop(updated), status: data };
     } catch (err) {
+      assertCurrent();
       const nextStatus = err.code === "VERIFICATION_REQUIRED"
         ? "verification_required"
         : err.code === "LOGIN_REQUIRED"
@@ -306,29 +319,40 @@ class Ali1688Service {
         return { shop: this.publicShop(updated), status: { is_logged_in: false, code: err.code, message: err.message } };
       }
       throw err;
+    } finally {
+      this.statusChecks.delete(check);
     }
   }
 
   async _changeSession(shopId, cookies, verify, explicitTenantId, requestId) {
     const tenant=requireTenantId(explicitTenantId);
+    const ctx=getTenantContext();
+    if (ctx?.role !== "admin" && ctx?.features?.allow_1688 !== true)
+      throw appError("当前套餐暂未开放 1688 店铺功能。",403,"PLAN_UPGRADE_REQUIRED");
     let shop=this.sellerShop(shopId,tenant);
     if (this.sessionChanges.has(shop.id) || this.shopPublishQueues.has(String(shop.id)) ||
         this.sellerSyncs.has(tenant+":"+shop.id) || this.repository.shopScraping(shop.id,tenant))
       throw Object.assign(new Error("该店有任务进行中，请稍后更新登录态。"),{statusCode:409,code:"CDP_BUSY"});
     if (!this.processManager?.router) throw Object.assign(new Error("未启用本机浏览器。"),{statusCode:503,code:"CDP_NOT_READY"});
     this.sessionChanges.add(shop.id);
+    // Revoke outstanding reads even if they finish after this operation releases its lock.
+    for (const check of this.statusChecks) if (check.shopId===shop.id) this.statusChecks.delete(check);
     try {
       if (!shop.cdp && !cookies) throw Object.assign(new Error("此店尚未绑定浏览器。"),{statusCode:409,code:"CDP_UNBOUND"});
       if (!shop.cdp) await this.browserRoute("cdp-"+shop.id,"config",
         {ip:"127.0.0.1",port:9221+shop.id%5000},tenant);
       shop=this.sellerShop(shop.id,tenant);
       await this.processManager.router.connect(shop,Boolean(cookies));
+      const client=this.clientFor(shop);
+      const expected = cookies && verify ? await client.verifyCookies(shop,cookies) : null;
       this.repository.updateShopStatus(shop.id,{login_status:"login_required",verified_at:null},tenant);
-      await this.clientFor(shop).updateCookies(shop,cookies);
+      await client.updateCookies(shop,cookies);
       if (cookies && verify) {
-        const checked=await this.checkShopStatus(shop.id,tenant,requestId,true);
-        if (!checked.status?.is_logged_in)
+        const checked=await this.checkShopStatus(shop.id,tenant,requestId,expected);
+        if (!checked.status?.is_logged_in) {
+          if (checked.status?.code==="LOGIN_REQUIRED") await client.updateCookies(shop,[]);
           throw Object.assign(new Error(checked.status?.message || "未核验本店账号。"),{statusCode:409,code:checked.status?.code || "LOGIN_REQUIRED"});
+        }
         return {shop:checked.shop,import_result:{...checked.status,verified:true,imported_count:cookies.length}};
       }
       this._publish({resource:"ali1688",action:"shop_status",ids:[String(shop.id)],shop_id:shop.id,login_status:"login_required"},requestId,tenant);

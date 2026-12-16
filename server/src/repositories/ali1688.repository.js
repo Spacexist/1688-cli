@@ -425,9 +425,11 @@ class Ali1688Repository {
     const status = String(patch.login_status !== undefined ? patch.login_status : current.login_status);
     const username = String(patch.login_username !== undefined ? patch.login_username : current.login_username);
     const checkedAt = patch.last_checked_at !== undefined ? patch.last_checked_at : now;
+    const verifiedAt = patch.verified_at !== undefined ? patch.verified_at
+      : status === "online" ? current.verified_at : null;
     this.db.prepare(
-      `UPDATE ali1688_shops SET login_status = ?, login_username = ?, last_checked_at = ?, verified_at = COALESCE(?, verified_at), updated_at = ? WHERE id = ? AND tenant_id = ?`
-    ).run(status, username, checkedAt, patch.verified_at || null, now, Number(shopId), tenantId);
+      `UPDATE ali1688_shops SET login_status = ?, login_username = ?, last_checked_at = ?, verified_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`
+    ).run(status, username, checkedAt, verifiedAt, now, Number(shopId), tenantId);
     return this.findShopById(shopId, tenantId, false);
   }
 
