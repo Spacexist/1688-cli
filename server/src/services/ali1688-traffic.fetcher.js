@@ -35,6 +35,19 @@ function round1(n) {
   return Number.isFinite(v) ? Math.round(v * 10) / 10 : 0;
 }
 
+function parseRankings(rankings) {
+  const itemMap = new Map();
+  const rankingErrors = {};
+  for (const [i,key] of ["uv","revealCnt","payAmt"].entries()) {
+    const rank = rankings?.[i];
+    if (!Array.isArray(rank?.rows) || (rank.code != null && String(rank.code)!=="0")) {
+      rankingErrors[key] = /^\d{1,10}$/.test(rank?.code) && Number(rank.code) ? String(rank.code) : "NO_DATA";
+    } else parseSycmItems(rank.rows, itemMap);
+  }
+  const items = [...itemMap.values()].sort((a, b) => (b.pay_amt - a.pay_amt) || (b.uv - a.uv)).slice(0, 50);
+  return { items, rankingErrors };
+}
+
 function parseSycmItems(rawList, mapById) {
   if (!Array.isArray(rawList)) return;
   for (const row of rawList) {
@@ -262,9 +275,9 @@ class Ali1688TrafficFetcher {
               payByrCnt: Array.isArray(trByr?.data?.my?.payByrCnt) ? trByr.data.my.payByrCnt : [],
               revealCnt: Array.isArray(trRev?.data?.my?.revealCnt) ? trRev.data.my.revealCnt : []
             },
-            itemsByUv: Array.isArray(topByUv?.data?.data) ? topByUv.data.data : [],
-            itemsByReveal: Array.isArray(topByReveal?.data?.data) ? topByReveal.data.data : [],
-            itemsByAmt: Array.isArray(topByAmt?.data?.data) ? topByAmt.data.data : []
+            rankings: [topByUv,topByReveal,topByAmt].map(r => ({
+              code:r?.code, rows:r?.data?.data
+            }))
           });
         })()`;
       let evalRes = null;
@@ -301,11 +314,7 @@ class Ali1688TrafficFetcher {
         });
       }
 
-      const itemMap = new Map();
-      parseSycmItems(raw.itemsByUv, itemMap);
-      parseSycmItems(raw.itemsByReveal, itemMap);
-      parseSycmItems(raw.itemsByAmt, itemMap);
-      const items = [...itemMap.values()].sort((a, b) => (b.pay_amt - a.pay_amt) || (b.uv - a.uv)).slice(0, 50);
+      const { items, rankingErrors } = parseRankings(raw.rankings);
 
       // Parse rich store-level telemetry (live today, peer benchmark, flow sources, search keywords, anomalies, rank)
       const normPeer = (src) => {
@@ -378,6 +387,7 @@ class Ali1688TrafficFetcher {
         : null;
 
       const latestMeta = {
+        ...(Object.keys(rankingErrors).length ? { ranking_errors: rankingErrors } : {}),
         settled_date: String(raw.day || ""),
         synced_at: new Date().toISOString(),
         live_today: raw.liveToday ? {
@@ -491,4 +501,4 @@ class Ali1688TrafficFetcher {
   }
 }
 
-module.exports = { Ali1688TrafficFetcher, toBeijingDateStr, normalizeAlibabaImageUrl, resolveShopProfileDir, readActiveCdpUrl, connectCdp };
+module.exports = { parseRankings, Ali1688TrafficFetcher, toBeijingDateStr, normalizeAlibabaImageUrl, resolveShopProfileDir, readActiveCdpUrl, connectCdp };

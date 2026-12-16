@@ -4,7 +4,9 @@ const { checkedUrl } = require("./ali1688-page");
 const { appError } = require("../kernel/errors");
 const { setTimeout: wait } = require("node:timers/promises");
 
-// Observe rendered shop cards only. Missing dates, sales, prices and stock stay unknown.
+const { capture, jsonList, parseSku, publicImage } = require("./ali1688-company-data");
+
+// Compatibility for older pages that never request the JSON modules.
 function cards(limit) {
   const selector = 'a[href*="detail.1688.com/offer/"]';
   const text = (root,sel) => root.querySelector(sel)?.innerText?.trim().slice(0,300) || "";
@@ -113,23 +115,19 @@ async function readList(page, limit, firstPage) {
   return {company:before.company, products:[...original.values()], next:after.next || before.next};
 }
 
-function publicImage(src) {
-  try {
-    const url = new URL(src.startsWith("//") ? "https:"+src : src);
-    if (url.protocol === "https:" && !url.port && !url.username && !url.password &&
-        /\.(?:alicdn|aliimg)\.com$/.test(url.hostname)) return url.href;
-  } catch {}
-  return "";
-}
-
 async function collectCompany(page, input) {
   const target = checkedUrl(input.company_url);
-  const direct = /^\/page\/offerlist|^\/winport\//i.test(target.pathname);
-  const list = direct ? new URL(target.href) : new URL("/page/offerlist.htm",target);
+  const direct = /^\/page\/(?:new)?offerlist|^\/winport\//i.test(target.pathname);
+  const list = direct ? new URL(target.href) : new URL("/page/newofferlist.htm",target);
+  if (list.pathname==="/page/offerlist.htm" && (!list.searchParams.has("sortType") || list.searchParams.get("sortType")==="timeup") &&
+      [...list.searchParams.keys()].every(k=>["sortType","memberId"].includes(k))) {
+    list.pathname="/page/newofferlist.htm";
+    list.searchParams.delete("sortType");
+  }
   list.hash = "";
   const member = target.searchParams.get("memberId");
   if (member) list.searchParams.set("memberId",member);
-  if (!list.searchParams.has("sortType") && !list.pathname.startsWith("/winport/")) list.searchParams.set("sortType","timeup");
+  let source="visible_cards",jsonPages=0;
   const seen = new Set(), products = new Map();
   const max = Math.min(input.max_products || 40,100);
   let company, next = list.href;
@@ -137,9 +135,19 @@ async function collectCompany(page, input) {
     const url = checkedUrl(next);
     if (url.origin !== list.origin || url.pathname !== list.pathname || url.searchParams.get("memberId") !== member) break;
     seen.add(next);
-    const loaded = await page.navigate(next);
+    const loaded = await capture(page,next);
     if (loaded.url.pathname !== list.pathname || loaded.url.searchParams.get("memberId") !== member) {
       throw appError("店铺列表跳转到其他页面，已停止采集。",409,"COLLECTION_INCOMPLETE");
+    }
+    if(loaded.entries.length) {
+      const result=await jsonList(page,loaded.entries,member,Math.min(input.max_pages || 2,5),max,input.recent_since);
+      const label=input.recent_since ? await page.run(()=>document.body?.innerText.split("\n").slice(0,6)
+        .map(s=>s.trim()).find(s=>/^.{2,55}(?:公司|厂|商行)$/.test(s)) || "") : "";
+      company={company_name:label||target.hostname,shop_url:target.href,offer_list_url:list.href,member_id:result.member};
+      for(const p of result.products)products.set(p.offer_id,p);
+      source="shop_json";
+      jsonPages=result.pages;
+      break;
     }
     const result = await readList(page,max,seen.size === 1);
     company ??= {...result.company,company_name:result.company.company_name || target.hostname,
@@ -154,15 +162,26 @@ async function collectCompany(page, input) {
   const rows = [...products.values()];
   if (input.include_details) {
     for (const row of rows.slice(0,Math.min(input.detail_limit || 5,10))) {
-      const {url} = await page.navigate(row.url);
+      const {url,entries} = await capture(page,row.url,row.offer_id);
       if (url.pathname !== new URL(row.url).pathname) continue;
+      if(entries.length) {
+        const data=parseSku(entries.at(-1).body,row.offer_id);
+        if(data.gallery.length)row.gallery_image_urls=[...new Set(data.gallery)];
+        row.sku_rows=data.sku;
+        row.sku_source="shop_json";
+        continue;
+      }
+      if(source==="shop_json") {
+        row.sku_source="unavailable";
+        continue;
+      }
       const data = await settled(() => page.run(detail), s => s.gallery.some(Boolean) && s.sku.length > 0, 2600);
       await page.check();
       row.gallery_image_urls = [...new Set(data.gallery.map(publicImage).filter(Boolean))];
       row.sku_rows = data.sku;
     }
   }
-  return {company,products:rows,fetched_at:new Date().toISOString(),stats:{pages_visited:seen.size,source:"visible_cards"}};
+  return {company,products:rows,fetched_at:new Date().toISOString(),stats:{pages_visited:jsonPages || seen.size,source}};
 }
 
 module.exports = { collectCompany };

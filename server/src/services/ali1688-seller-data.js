@@ -1,4 +1,5 @@
 /** Seller metrics only. Never retain raw request parameters, full responses or buyer records. */
+const { appError } = require("../kernel/errors");
 const ENDPOINTS = new Map([
   ["mtop.alibaba.cbu.workdiordatareaderservice.getvaluesfromgateway", "work"],
   ["mtop.1688.trading.dataline.service", "orders"],
@@ -31,6 +32,13 @@ function sellerRequest(url, postData) {
   if (kind === "orders") return q?.serviceId === "OrderListDataLineService.sellerOrderStat" ? { kind } : null;
   if (!["valid", "all", "auditing", "expired"].includes(q?.showType) || q.lifePeriod !== "all" || q.isFromSearch !== false) return null;
   return { kind, filter: q.isSellOut === true ? "sold_out" : q.showType };
+}
+
+function checkMtopStatus(body) {
+  const ret = body?.ret?.[0];
+  if (/USER_VALIDATE|USER_CHECK|RGV587/.test(ret)) throw appError("请在店铺窗口完成验证。",409,"VERIFICATION_REQUIRED");
+  if (/SESSION_EXPIRED|LOGIN_REQUIRED/.test(ret)) throw appError("请重新登录店铺。",409,"LOGIN_REQUIRED");
+  if (/RATE_LIMIT|FLOW_LIMIT|TRAFFIC_LIMIT/.test(ret)) throw appError("平台限流，请稍后再试。",429,"RATE_LIMIT");
 }
 
 function parseSellerBody(raw) {
@@ -149,10 +157,13 @@ class SellerSnapshot {
       if (count !== null) groups[filter] = count;
       for (const it of data.items) {
         if (!it || typeof it.subject !== "string") continue;
-        // Keep explicit seller cargo numbers only. Never infer an identity from a similar title.
+        // itemNumber is useful in operations, but must not authenticate a manual publish receipt.
+        const itemNumber = typeof it.itemNumber === "string" || Number.isSafeInteger(it.itemNumber)
+          ? String(it.itemNumber).trim() : "";
         const cargo = it.cargoNumber ?? it.cargo_number ?? it.cargoNo;
         const numberText = typeof cargo === "string" || Number.isSafeInteger(cargo) ? String(cargo).trim() : "";
         this.part(it.offerId, "product", {
+          ...(itemNumber && itemNumber.length <= 80 ? { item_number: itemNumber } : {}),
           ...(numberText && numberText.length <= 80 ? { cargo_number: numberText } : {}),
           title: it.subject.slice(0, 240), image: imageUrl(it.size100x100URL || it.imgUrl),
           list_filter: filter, status: String(it.statusName || "").slice(0, 30), stock: number(it.availableStock),
@@ -188,4 +199,4 @@ class SellerSnapshot {
   }
 }
 
-module.exports = { sellerRequest, parseSellerBody, SellerSnapshot };
+module.exports = { sellerRequest, parseSellerBody, checkMtopStatus, SellerSnapshot };

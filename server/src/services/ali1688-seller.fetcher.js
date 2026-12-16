@@ -1,5 +1,5 @@
 const { resolveShopProfileDir, readActiveCdpUrl, connectCdp } = require("./ali1688-cdp");
-const { sellerRequest, parseSellerBody, SellerSnapshot } = require("./ali1688-seller-data");
+const { sellerRequest, parseSellerBody, checkMtopStatus, SellerSnapshot } = require("./ali1688-seller-data");
 const { setTimeout: delay } = require("node:timers/promises");
 const { checkFrames } = require("./ali1688-page");
 const { appError } = require("../kernel/errors");
@@ -11,14 +11,63 @@ const PAGES = [
   "https://p4p.1688.com/main.html"
 ];
 
-// Observe only the shop's own page loads. No request replay, form submission or interaction with existing tabs.
+// Never retain the gateway payload or reuse its URL. Only the current page's
+// account type is needed to read dashboard dimensions it didn't load on its own.
+function workAccountType(request) {
+  try {
+    const params = new URLSearchParams(request.postData || new URL(request.url).search);
+    const q = JSON.parse(params.get("data"));
+    if (q?.terminalType === "work" && q.routingDataType === "POSTMAN" &&
+        typeof q.accountType === "string" && /^\w{4}$/.test(q.accountType)) return q.accountType;
+  } catch {}
+}
+
+async function readDimensions(send, accountType, snapshot, check) {
+  const missing = [["day","queryDayDimension"], ["hour","queryHourDimension"]]
+    .filter(([key]) => !snapshot.groups[key]);
+  if (!missing.length) return;
+  const { result } = await send("Runtime.evaluate", { expression: "window" });
+  if (!result?.objectId) return;
+  const read = async function(accountType, key) {
+    if (location.origin !== "https://work.1688.com" || location.pathname !== "/home/seller.htm" ||
+        typeof window.lib?.mtop?.request !== "function") return null;
+    try {
+      const response = await window.lib.mtop.request({
+        api:"mtop.alibaba.cbu.workdiordatareaderservice.getvaluesfromgateway",
+        v:"1.0", type:"POST", dataType:"json", timeout:7500,
+        data:{terminalType:"work",accountType,ref:"{}",bizParams:"{}",routingDataType:"POSTMAN",
+          dataPlans:JSON.stringify({CDT_3cjGp3:{items:[key],params:{[key]:{}}}})}
+      });
+      return {ret:response.ret, data:{CDT_3cjGp3:{values:{[key]:response.data?.CDT_3cjGp3?.values?.[key]}}}};
+    } catch (error) { return {ret:error?.ret}; }
+  };
+  try {
+    for (const [group,key] of missing) {
+      check();
+      if (snapshot.groups[group]) continue;
+      const response = await send("Runtime.callFunctionOn", {
+        objectId:result.objectId, functionDeclaration:read.toString(), awaitPromise:true, returnByValue:true,
+        arguments:[{value:accountType},{value:key}]
+      }, 10000);
+      check();
+      const body = response.result?.value;
+      checkMtopStatus(body);
+      snapshot.accept({kind:"work"},body);
+    }
+  } finally {
+    await send("Runtime.releaseObject", {objectId:result.objectId}).catch(()=>{});
+  }
+}
+
+// Use an isolated background tab and read only the shop's own data.
 async function readSellerPage(cdp, url, snapshot) {
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", background: true });
   const pending = new Map();
   const reads = [];
   try {
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    const send = (method, params) => cdp.send(method, params, sessionId, 5500);
+    const send = (method, params, timeout = 5500) => cdp.send(method, params, sessionId, timeout);
+    let accountType;
     let loaded = false;
     let stopped;
     let lastActivity = Date.now();
@@ -36,6 +85,7 @@ async function readSellerPage(cdp, url, snapshot) {
       if (method === "Page.loadEventFired") loaded = true;
       if (method === "Network.requestWillBeSent") {
         const request = sellerRequest(p.request.url, p.request.postData);
+        if (url === PAGES[0] && request?.kind === "work") accountType ??= workAccountType(p.request);
         pending.delete(p.requestId);
         if (request) pending.set(p.requestId, request);
       }
@@ -49,7 +99,9 @@ async function readSellerPage(cdp, url, snapshot) {
       if (p.encodedDataLength > 3000000 || reads.length >= 100) return;
       reads.push(send("Network.getResponseBody", { requestId: p.requestId }).then(({ body, base64Encoded }) => {
         const raw = base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body;
-        snapshot.accept(req, parseSellerBody(raw));
+        const response = parseSellerBody(raw);
+        try { checkMtopStatus(response); } catch (error) { stopped = error; return; }
+        snapshot.accept(req, response);
       }).catch(() => {}));
     };
     await send("Page.enable");
@@ -60,8 +112,14 @@ async function readSellerPage(cdp, url, snapshot) {
       if (stopped) throw stopped;
       if (loaded && reads.length && !pending.size && Date.now() - lastActivity > 1800) break;
     }
+    if (accountType) {
+      await Promise.all(reads);
+      if (stopped) throw stopped;
+      await readDimensions(send, accountType, snapshot, () => { if (stopped) throw stopped; });
+    }
     cdp.onEvent = null;
     await Promise.all(reads);
+    if (stopped) throw stopped;
   } finally {
     cdp.onEvent = null;
     await cdp.send("Target.closeTarget", { targetId }, undefined, 3000).catch(() => {});
@@ -96,4 +154,4 @@ async function fetchSeller({ shop, runtimeDirectory, shopClient }) {
   }
 }
 
-module.exports = { fetchSeller, readSellerPage };
+module.exports = { fetchSeller, readSellerPage, readDimensions };

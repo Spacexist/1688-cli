@@ -5,7 +5,7 @@ const { policy, hits } = require("./shop-policy");
 
 function offersFor(store, uploads) {
   const offers = new Map(store.list("offers").map((o) => [o.offer_id, o]));
-  for (const { offer_id, title, image, status, price, stock, source, updated_at } of store.seller()) {
+  for (const { offer_id, title, image, status, price, stock, source, updated_at, cargo_number, item_number } of store.seller()) {
     const prior = offers.get(offer_id);
     const state = /^(上架中|已上架|出售中|销售中|在售)$/.test(status)
       ? "live"
@@ -16,6 +16,7 @@ function offersFor(store, uploads) {
           : "exception";
     const snapshot = {
       offer_id,
+      ...(cargo_number || item_number ? { cargo: cargo_number || item_number } : {}),
       title,
       image,
       status: state,
@@ -28,6 +29,7 @@ function offersFor(store, uploads) {
     if (source === "live") snapshot.verified_at = updated_at;
     if (prior) {
       prior.seller = snapshot;
+      if (!prior.cargo && snapshot.cargo && source === "live") prior.cargo = snapshot.cargo;
       if (updated_at > prior.at && source === "live") {
         prior.status = state;
         prior.title = title;
