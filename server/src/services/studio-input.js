@@ -53,7 +53,7 @@ function cleanSku(skus) {
 // Restrict stage writes to their own fields. Validate before the storage layer can coerce or truncate data.
 const facts = ["cargo_number", "category_id", "process", "unit", "min_order", "packed_weight_g","sale_terms"];
 const stageKeys = {
-  images: ["main_image_url", "gallery_image_urls"],
+  images: ["main_image_url", "gallery_image_urls", "white_image_url"],
   detail: ["detail_image_urls"],
   sku: ["sku", ...facts],
   listing: ["product_name", "product_category", "attributes_json", "listing_json", ...facts]
@@ -79,6 +79,7 @@ function productFields(input, step) {
     invalid("商品字段无效 " + field, "STUDIO_VALIDATION_ERROR", parsed.error.issues);
   }
   const draft = parsed.data;
+  if(draft.white_image_url)draft.white_image_url=imageRef(draft.white_image_url);
   if (draft.sku) cleanSku(draft.sku);
   for (const key of ["gallery_image_urls", "detail_image_urls"]) {
     if (draft[key]) draft[key] = draft[key].map(url => imageRef(url));
@@ -156,7 +157,7 @@ function applyImageChanges(draft, input, existing, pipeline, step, now) {
       if (rep.group === "gallery" && rep.index === 0) draft.main_image_url = list[0];
     }
   }
-  if (!draft.gallery_image_urls?.length && !draft.detail_image_urls?.length && !draft.main_image_url) {
+  if (!draft.gallery_image_urls?.length && !draft.detail_image_urls?.length && !draft.main_image_url && draft.white_image_url===undefined) {
     invalid("没有提交可用图片。", "STUDIO_EMPTY_STAGE");
   }
 }

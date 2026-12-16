@@ -61,7 +61,26 @@ async function readSaved(req,modules,attributes,pictures){
     if(actual.length!==wanted.length||wanted.some(w=>!actual.some(a=>a?.text===w.text&&(w.value==null||String(a.value)===String(w.value)))))
       missing.push("attributes_json."+name);
   }
-  const main=(get("primaryPicture")?.imageList||[]).filter(e=>e.url);
+  const slots=get("primaryPicture")?.imageList||[];
+  if(p.white_image_url){
+    // Saved drafts compact empty positions. Verify the editor actually rendered this
+    // original in its dedicated white-background slot, even with fewer than four mains.
+    const selector=".picture-wbp-wrapper .picture-sort-item img";
+    let shown;
+    for(let i=0;i<25;i++){
+      const visible=[...document.querySelectorAll(selector)].filter(el=>el.getClientRects().length && el.naturalWidth>0);
+      if(visible.length===1){shown=visible[0].src;break;}
+      if(visible.length>1)break;
+      await new Promise(resolve=>setTimeout(resolve,160));
+    }
+    image("white_image_url",p.white_image_url,shown);
+  }
+  for(const a of r.data.catProp?.fields?.dataSource||[]){
+    if(!a.required || !a.name?.startsWith("p-"))continue;
+    const raw=get("catProp")?.[a.name];
+    if(raw==null || raw==="" || (Array.isArray(raw) && !raw.length))missing.push("attributes_json."+a.name);
+  }
+  const main=slots.filter(e=>e.url);
   compare("gallery_count",p.gallery_image_urls.length,main.length);
   p.gallery_image_urls.forEach((src,i)=>image("gallery["+i+"]",src,main[i]?.url));
   const rows=(get("skuTable")||[]).filter(s=>Number(s.sku_status)===1);

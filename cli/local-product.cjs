@@ -49,6 +49,7 @@ async function prepareProduct(dir, input, attach, invoke) {
     cargo_number: cargo, category_id: String(d.category_id), min_order: d.min_order ?? undefined, unit: d.unit,
     process: d.process, packed_weight_g: d.packed_weight_g, sale_terms:d.sale_terms,
     product_category: d.product_category, gallery_image_urls: gallery, main_image_url: gallery[0], sku,
+    ...(d.white_image ? {white_image_url:await image(d.white_image)} : {}),
     ...(d.details !== undefined ? { detail_image_urls: details } : {}),
     attributes_json: d.attributes_json, listing_json: d.listing_json, price_currency: "CNY"
   });

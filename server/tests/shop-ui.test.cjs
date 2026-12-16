@@ -39,7 +39,7 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
               {name:"佩戴方式",uiType:"input",maxLength:50,values:[],custom:true},
               {name:"货号",uiType:"input",maxLength:50,values:[],custom:true},
               {name:"珍珠类型",uiType:"input",maxLength:50,values:[],custom:true}],limit:3}},
-            attribute_options:p.category_id==="333"?[{name:"风格分类",values:["简约","复古风","甜美风"]}]:[{name:"造型",values:["圆形","方形"]}]},
+            attribute_options:p.category_id==="333"?[{name:"风格分类",styleGroups:[{parents:["简约"],values:["百搭风"]}],values:["简约","复古风","甜美风"]}]:[{name:"造型",values:["圆形","方形"]}]},
           "1688/shops":{shops:[{id:1,name:"模拟店",login_username:"fixture"}]},
           "1688/listing_modules":modules,
           "1688/listing_templates":{modules,shop_id:1,cat_id:"333",versions:[],settings:{}},
@@ -102,6 +102,7 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
      const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return true;await new Promise(r=>setTimeout(r,20))}};
      if(!await wait(()=>!el("#stConsole").hidden)) return el("#stBootText").innerText;
      if(width===1366){
+       if(!el('[data-target="white"]') || el('[data-act="pick-sku-to-gallery"]'))return "white image slot";
        if(!await wait(()=>el('#sec-listing + #sec-logistics [data-shipping="rate"]')))return "missing shipping panel";
        if(!el("#sec-logistics").innerText.includes("义乌市") || el('[data-shipping="rate"]').value!=="")return "shipping address or implicit selection";
        if(!el('select[data-field="unit"]') || !el('#sec-logistics [data-trade="code"]') ||
@@ -154,9 +155,14 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
        if(document.querySelectorAll(".pick-options button").length!==3)return "local options";
        click('.pick-options button');
        if(el('[data-property="风格分类"]').innerText!=="简约")return "suggestion not applied";
+       if(!el('[data-property="风格"]'))return "missing linked style";
+       click('[data-property="风格"]');
+       click('.pick-options button');
+       if(!el('[data-property="风格"]').innerText.includes("百搭风"))return "linked option";
        click('[data-property="风格分类"]');
        click('.pick-options button:nth-child(2)');
        if(el('[data-property="风格分类"]').innerText!=="复古风" || document.querySelectorAll('[data-property="风格分类"]').length!==1)return "duplicate key";
+       if(el('[data-property="风格"]'))return "stale style";
        changeCat("444");
        await new Promise(r=>setTimeout(r,100));
        if(el('#stProductCategory').value!=="333")return "dirty edit overwritten";

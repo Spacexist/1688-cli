@@ -168,6 +168,7 @@ export function buildSavePayload(state) {
     ...(state.workspace.product.process ? {process:cleanAttrs.find(a=>["处理工艺","工艺"].includes(a.name) && a.value)?.value || null}:{}),
     main_image_url: d.gallery_image_urls[0] || d.main_image_url || "",
     gallery_image_urls: d.gallery_image_urls,
+    ...(d.white_image_url || state.workspace.product.white_image_url?{white_image_url:d.white_image_url || null}:{}),
     detail_image_urls: d.detail_image_urls,
     sku: d.sku.map(row => ({
       ...row,

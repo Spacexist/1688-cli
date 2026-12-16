@@ -118,10 +118,14 @@ export function renderMainStage(container, state) {
         <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         <span>上传主图</span>
       </button>
-      <button class="film-upload film-sku-pick" type="button" data-act="pick-sku-to-gallery" title="从 SKU 预览图中选图加入主图">
+      ${state.draft.white_image_url ? `<div class="film-item film-white">
+        <button type="button" class="white-preview" data-act="white-preview" title="查看白底图"><img src="${esc(state.draft.white_image_url)}" alt="白底图"></button>
+        <button class="film-del" type="button" data-act="white-remove" aria-label="移除白底图">${CLOSE_X_SVG}</button>
+        <button class="white-replace" type="button" data-act="upload-images" data-target="white">更换白底图</button>
+      </div>` : `<button class="film-upload film-white-add" type="button" data-act="upload-images" data-target="white" title="上传白底图 · 1:1 正方形，至少 800 像素，小于 5 MB">
         <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-        <span>选 SKU 图</span>
-      </button>
+        <span>白底图</span>
+      </button>`}
     </div>`}
   `;
 

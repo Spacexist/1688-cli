@@ -20,7 +20,9 @@ function* productImageRefs(product) {
     if (first && !urls.some(url => withoutImageSignature(url) === withoutImageSignature(first))) urls.unshift(first);
     for (const [index, url] of urls.entries()) yield { url, usage, position: index + 1, sku_id, sku_index };
   }
-  yield* slots("gallery", product.gallery_image_urls, product.main_image_url);
+  const gallery=readImageUrls(product.gallery_image_urls).slice();
+  if(product.white_image_url && !gallery.includes(product.white_image_url))gallery.push(product.white_image_url);
+  yield* slots("gallery", gallery, product.main_image_url);
   yield* slots("detail", product.detail_image_urls);
   for (const [index, sku] of asArray(product.sku).entries()) {
     if (sku) yield* slots("sku", sku.sku_image_urls, sku.sku_image_url, String(sku.sku_id || ""), index + 1);

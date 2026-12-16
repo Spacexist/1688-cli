@@ -73,13 +73,15 @@ async function upload(page, file, album, sha) {
   }finally{page.onNetwork=null;}
 }
 
-async function uploadImages(page,images,album,binding,verify,log){
+async function uploadImages(page,images,album,binding,verify,log,white){
   if(!album||!binding)throw fail();
   const mapped={};
   let count=0;
   for(const [key,file] of Object.entries(images)){
     const {width,height,sha256,bytes}=inspectImage(Buffer.from(file.Data,"base64"));
     if(bytes>5*1024*1024 || !["image/png","image/jpeg"].includes(file.Mime))throw fail();
+    if(key===white && (bytes>=5*1024*1024 || width!==height || width<800))
+      throw appError("白底图需为正方形，边长至少 800 像素且小于 5 MB。",409,"PUBLISH_FORM_INVALID");
     const filePath=cacheFile(binding,album,sha256);
     let url;
     if(filePath && fs.existsSync(filePath)){

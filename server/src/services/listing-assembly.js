@@ -1,6 +1,7 @@
 "use strict";
 
 const {preview,digest} = require("./listing-preview");
+const {styleGroups,withStyle}=require("./listing-style");
 const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 
 function assemble(product, shop, cat, selected, modules, choice={}) {
@@ -13,13 +14,18 @@ function assemble(product, shop, cat, selected, modules, choice={}) {
 function assembleFields(product, shop, cat, selected, modules, choice) {
   const {category,content,content_id,logistics,parent,linked}=modules;
   const rules=linked || modules.rules || modules.preset;
+  const groups=styleGroups(modules.preset || rules);
+  const attributesFor=p=>{
+    const style=p.attributes_json.find(a=>(a.name??a.Name)==="风格分类");
+    return withStyle(rules,groups,style?.value??style?.Value);
+  };
   if (!category && !content && !modules.rules && !logistics && !Object.keys(choice).length) {
     const local=preview(product,shop,cat,selected);
     // Use the reference schema for Studio preflight without claiming an online
     // match or changing payloads for historical draft lookups.
     if (rules) {
       local.attributeIssues=[];
-      resolveAttributes(rules,local.payload,[],(code,message)=>local.attributeIssues.push({code,message}));
+      resolveAttributes(attributesFor(local.payload),local.payload,[],(code,message)=>local.attributeIssues.push({code,message}));
     }
     return local;
   }
@@ -46,11 +52,20 @@ function assembleFields(product, shop, cat, selected, modules, choice) {
   if (content?.title_prefix && !p.title.startsWith(content.title_prefix)) p.title=content.title_prefix+p.title;
   if (content?.unit && p.unit!==content.unit) fail("UNIT_CONFLICT","本款销售单位与内容模板不一致，请核实。");
   if (content?.require_detail && !p.detail_image_urls.length) fail("NO_DETAIL_IMAGE","内容模板要求详情图。");
-  if (choice.white_index!=null) {
+  if(p.white_image_url){
+    if(choice.white_index!=null)fail("WHITE_IMAGE_INVALID","已上传独立白底图，请取消主图中的白底图标记。");
+    p.gallery_image_urls=p.gallery_image_urls.filter(url=>url!==p.white_image_url);
+    if(!p.gallery_image_urls.length)fail("NO_MAIN_IMAGE","请另上传一张商品主图。");
+    p.gallery_image_urls.push(p.white_image_url);
+  } else if (choice.white_index!=null) {
     const white=p.gallery_image_urls.splice(choice.white_index,1);
     if (!white[0]) fail("WHITE_IMAGE_INVALID","白底图序号已失效，请重新选择。");
-    else p.gallery_image_urls.push(...white);
-  } else if (content?.require_white) fail("NO_WHITE_IMAGE","请标记本款白底图。");
+    else {
+      p.gallery_image_urls.push(...white);
+      if(cat==="1037271")p.white_image_url=white[0];
+    }
+  } else if (content?.require_white || (cat==="1037271" && modules.rules?.image_limit===5))
+    fail("NO_WHITE_IMAGE","请上传白底图。");
   if (p.gallery_image_urls.length>rules?.image_limit) fail("IMAGE_LIMIT","主图含白底图最多 "+rules.image_limit+" 张。");
   if (p.title.length>rules?.title_limit) fail("TITLE_LIMIT","组合标题超过当前类目上限 "+rules.title_limit+"。");
 
@@ -108,7 +123,10 @@ function assembleFields(product, shop, cat, selected, modules, choice) {
   if (parent && !linked) fail("LINKED_ATTRIBUTES_REQUIRED","请刷新流行元素分类对应的子属性。");
   if (payload.attributes_json.some(a=>(a.name ?? a.Name)==="流行元素" && (a.value ?? a.Value)) && !linked?.attributes.some(a=>a.label==="流行元素"))
     fail("LINKED_ATTRIBUTES_INVALID","请核对当前父类目下的流行元素。");
-  const mapped=resolveAttributes(rules,payload,category?.required,fail);
+  const active=attributesFor(payload);
+  if(groups && payload.attributes_json.some(a=>a.name==="风格" && a.value) && !active.attributes.some(a=>a.label==="风格"))
+    fail("LINKED_ATTRIBUTES_INVALID","当前风格分类不含风格，请清除旧值。");
+  const mapped=resolveAttributes(active,payload,category?.required,fail);
   payload.listing_modules=binding;
   payload.listing_choice=choice;
   payload.category_values=mapped;

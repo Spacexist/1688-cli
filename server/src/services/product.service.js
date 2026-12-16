@@ -798,6 +798,7 @@ class ProductService {
     prepared.main_id = prepared.main_id || platformId;
     prepared.product_id = prepared.product_id || platformId;
     Object.assign(prepared, productFactsSchema.parse(input));
+    if(prepared.white_image_url)prepared.white_image_url=prepared.white_image_url.split("?")[0];
     prepared.product_name = productName;
     if (platform === "1688") prepared.workspace_edited = true;
     prepared.product_category = String(input.product_category ?? existing?.product_category ?? "").trim().slice(0, 400);
@@ -1050,7 +1051,7 @@ class ProductService {
     const fields = {
       basic: ["product_name", "product_category", "category_ids", "attributes_json", "score", "prior_score"],
       listing: ["product_name", "listing_json"],
-      images: ["main_image_url", "gallery_image_urls", "detail_image_urls"],
+      images: ["main_image_url", "gallery_image_urls", "detail_image_urls", "white_image_url"],
       skus: ["sku"],
       binding: ["bound_1688_platform_id", "linked_temu_platform_id"]
     };

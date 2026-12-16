@@ -51,7 +51,10 @@ function formFields(req,modules,attributes,images) {
       ...(s.sku_width?{width:+s.sku_width}:{}),...(s.sku_height?{height:+s.sku_height}:{})});
   }
   const imageList=p.gallery_image_urls.map(key=>({...images[key],key:randomUUID().slice(0,11)}));
-  while(imageList.length<5)imageList.push({key:randomUUID().slice(0,11)});
+  if(p.white_image_url && (imageList.length<2 || p.gallery_image_urls.at(-1)!==p.white_image_url))throw invalid();
+  const white=p.white_image_url && imageList.pop();
+  while(imageList.length<(white?4:5))imageList.push({key:randomUUID().slice(0,11)});
+  if(white)imageList.push(white);
   const listing=p.listing_json;
   const content=[...(listing?.bullet_points||[]),...(listing?.highlights||[]),listing?.description,listing?.keywords]
     .filter(Boolean).map(s=>"<p>"+escape(s)+"</p>").join("")+
@@ -109,7 +112,7 @@ async function saveDraft(page,req,input,images,verify,log){
   };
   await enter();
   await verify();
-  const {mapped,count}=await uploadImages(page,images,album,input.product.shop_binding,verify,log);
+  const {mapped,count}=await uploadImages(page,images,album,input.product.shop_binding,verify,log,req.product.white_image_url);
   if(count)await enter();
   log("assemble_form",{images:count});
   const fields=formFields(req,modules,categoryValues,mapped);

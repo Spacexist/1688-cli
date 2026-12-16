@@ -561,6 +561,8 @@ function openPasteAttrsModal() {
         if (field?.custom===false && !(field.multiple?value.split(/[、，,]/):[value]).every(v=>field.values.includes(v.trim()))) {
           showToast("请从当前类目的选项中选择"+name,"warn");continue;
         }
+        if(field?.styleGroups && prior?.value!==value)
+          state.draft.attributes_json=state.draft.attributes_json.filter(a=>a.name!=="风格");
         if (name==="货号") state.draft.cargo_number=value;
         else if (prior) prior.value=value;
         else state.draft.attributes_json.push({name,value});
@@ -807,6 +809,17 @@ function bindEvents() {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     if (!files.length || !state.draft) return;
+    const target=uploadTarget, draft=state.draft;
+    if(target==="white"){
+      const file=files[0];
+      if(files.length!==1 || !["image/png","image/jpeg"].includes(file.type) || file.size>=5*1024*1024)
+        return showToast("请选择一张小于 5 MB 的 PNG 或 JPG 白底图","warn");
+      const bitmap=await createImageBitmap(file).catch(()=>null);
+      if(!bitmap)return showToast("图片无法打开","err");
+      const square=bitmap.width===bitmap.height && bitmap.width>=800;
+      bitmap.close();
+      if(!square)return showToast("白底图需为正方形，边长至少 800 像素","warn");
+    }
     showToast(`正在上传 ${files.length} 张原图到服务器…`, "warn");
     try {
       const uploaded = [];
@@ -814,7 +827,11 @@ function bindEvents() {
         const res = await api.uploadAsset(file);
         if (res?.image_url) uploaded.push(res.image_url);
       }
-      if (uploadTarget === "detail") {
+      if(draft!==state.draft || !uploaded.length)return;
+      if(target==="white"){
+        draft.white_image_url=uploaded[0];
+        renderMainStage($("sec-images"),state);
+      } else if (target === "detail") {
         state.draft.detail_image_urls.push(...uploaded);
         renderDetailSection($("sec-detail"), state);
       } else {
@@ -941,21 +958,15 @@ function bindEvents() {
       showToast("已移除主图", "ok");
     } else if (act === "upload-images") {
       uploadTarget = btn.dataset.target || "gallery";
+      $("stFileUpload").multiple=uploadTarget!=="white";
+      $("stFileUpload").accept=uploadTarget==="white"?"image/png,image/jpeg":"image/png,image/jpeg,image/webp";
       $("stFileUpload").click();
-    } else if (act === "pick-sku-to-gallery") {
-      e.stopPropagation();
-      const pool = Array.from(new Set([
-        ...(state.draft.sku || []).map(s => s.sku_image_url || s.sku_image_urls?.[0]).filter(Boolean),
-        ...(state.draft.detail_image_urls || [])
-      ]));
-      if (!pool.length) { showToast("当前商品暂无可选的 SKU 或详情图片", "warn"); return; }
-      showImagePickerPopover(btn, "选图加入主图", pool, (url) => {
-        state.draft.gallery_image_urls.push(url);
-        state.stageIndex = state.draft.gallery_image_urls.length - 1;
-        markDirty();
-        renderMainStage($("sec-images"), state);
-        showToast("已加入主图", "ok");
-      });
+    } else if (act==="white-preview") {
+      openLightbox([{url:state.draft.white_image_url,title:"白底图",kind:"white",canDelete:false}]);
+    } else if (act==="white-remove") {
+      state.draft.white_image_url=null;
+      markDirty();
+      renderMainStage($("sec-images"),state);
     } else if (act === "detail-copy-gallery") {
       state.draft.detail_image_urls = state.draft.gallery_image_urls.slice();
       markDirty();

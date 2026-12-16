@@ -155,6 +155,16 @@ function validateMedia(images, product) {
     check(main, "images", "main_image_url", "商品首图");
   }
   gallery.forEach((url, i) => check(url, "images", "gallery_image_urls[" + i + "]", "主图 #" + (i + 1)));
+  if(product.white_image_url){
+    const url=stripLocalQuery(product.white_image_url);
+    check(url,"images","white_image_url","白底图");
+    if(!checked.get(url)){
+      const info=inspectImage(readStudioImage(images,url));
+      if(info.width!==info.height || info.width<800 || info.bytes>=5*1024*1024 || !["image/png","image/jpeg"].includes(info.mime))
+        issues.push({scope:"images",severity:"error",field:"white_image_url",code:"WHITE_IMAGE_INVALID",
+          message:"白底图需为正方形 PNG 或 JPG，边长至少 800 像素且小于 5 MB。"});
+    }
+  }
   (product.detail_image_urls || []).forEach((url, i) => check(url, "detail", "detail_image_urls[" + i + "]", "详情图 #" + (i + 1)));
   (product.sku || []).forEach((row, i) => {
     const field = "sku[" + i + "]";

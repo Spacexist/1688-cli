@@ -1328,6 +1328,11 @@ function seedCategoryTemplates(db) {
   const now=new Date().toISOString();
   for (const [id,row] of Object.entries(templates)) {
     insert.run(id,row.version,row.name,row.source,row.maxCustomItems,JSON.stringify(row.attributes),now);
+    if(id==="1037271"){
+      const attributes=row.attributes.map(a=>a.id==="p-18066441"
+        ? {...a,styleGroups:require("./ali1688-stud-styles.json")} : a);
+      insert.run(id,4,row.name,row.source,row.maxCustomItems,JSON.stringify(attributes),now);
+    }
   }
 }
 

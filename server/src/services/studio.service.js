@@ -251,7 +251,7 @@ function stageContent(product, step) {
   const content = {};
   for (const key of keys) {
     const value = product[key];
-    if (key === "main_image_url") content[key] = mediaKey(value);
+    if (key === "main_image_url" || key==="white_image_url") content[key] = mediaKey(value);
     else if (key === "gallery_image_urls" || key === "detail_image_urls") {
       content[key] = (value || []).map(url => mediaKey(url));
     } else if (key === "sku") {
@@ -304,6 +304,12 @@ class StudioService {
 
   _validation(product, open, pipeline, previous) {
     const issues = validateMedia(this.images, product);
+    if(product.platform==="1688" && product.category_id==="1037271" && this.categoryTemplates){
+      const {styleGroups,styleIssue}=require("./listing-style");
+      const groups=styleGroups(this.categoryTemplates.store.categoryTemplate(product.category_id));
+      const issue=styleIssue(groups,product.attributes_json);
+      if(issue)issues.push({severity:"error",scope:"listing",code:"STYLE_INVALID",field:"风格",message:issue});
+    }
     const stale = refreshComposition(product, pipeline, previous);
     if (stale) issues.push(stale);
     if (open.length) issues.push({

@@ -36,6 +36,7 @@ const productListingSchema = z.strictObject({
 });
 
 const productFactsSchema = z.object({
+  white_image_url:z.string().max(4096).regex(/^\/api\/v1\/cache\/image\/\d+\/ephemeral\/(?:input|result)-[a-f0-9]{64}(?:\?[^\s]*)?$/).nullable().optional(),
   sale_terms:z.strictObject({
     mode:z.literal("sku"),custom:z.literal(false),
     dispatch:z.array(z.strictObject({

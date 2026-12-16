@@ -272,7 +272,7 @@ async function resolveMedia(client, input, step) {
     target[key] = urls;
   }
   if (["init", "update", "images"].includes(step)) {
-    await fields(body, ["main_image_url"]);
+    await fields(body, ["main_image_url","white_image_url"]);
     await group(body, "gallery_image_urls");
   }
   if (["init", "update", "detail"].includes(step)) await group(body, "detail_image_urls");

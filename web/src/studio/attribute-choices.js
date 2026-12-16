@@ -10,7 +10,15 @@ export function fieldsFor(state) {
   const parent=saved.find(a=>a.name==="流行元素分类")?.value;
   const cached=id===String(workspace.product.category_id) ? workspace.attribute_options || [] : [];
   const template=state.attributeCatalog?.[id];
-  const source=cached.length ? cached : template?.fields || [];
+  let source=cached.length ? cached : template?.fields || [];
+  const groups=source.find(r=>r.name==="风格分类")?.styleGroups;
+  if(groups){
+    const style=saved.find(a=>a.name==="风格分类")?.value;
+    const child=groups.find(g=>g.parents.includes(style));
+    source=source.filter(r=>r.name!=="风格");
+    if(child)source.splice(source.findIndex(r=>r.name==="风格分类")+1,0,
+      {name:"风格",required:true,custom:false,multiple:false,values:child.values});
+  }
   const used=new Set();
   const fields=source.filter(r=>!r.parent || r.parent===parent).map(row=>{
     const aliases=row.name==="处理工艺"?["处理工艺","工艺"]:[row.name];
@@ -105,6 +113,7 @@ export function renderAttributeFields(root,state,conflictGrades) {
           if (Number(el.dataset[key])>index) el.dataset[key]=Number(el.dataset[key])-1;
         }
       }
+      if(row.styleGroups && value!==row.value)state.draft.attributes_json=attrs.filter(a=>a.name!=="风格");
       row.value=value;
       if (row.uiType==="input") suffix.textContent=value.length+"/"+row.maxLength;
       else {
@@ -113,7 +122,7 @@ export function renderAttributeFields(root,state,conflictGrades) {
       }
       control.closest(".prop-row").classList.toggle("is-conflict",conflict(row));
       root.dispatchEvent(new CustomEvent("studio-attribute",{bubbles:true}));
-      if (row.name==="流行元素分类" || (!expanded && !value)) renderAttributeFields(root,state,conflictGrades);
+      if (row.styleGroups || row.name==="流行元素分类" || (!expanded && !value)) renderAttributeFields(root,state,conflictGrades);
     }
     if (row.uiType==="input") {
       control.oninput=()=>change(control.value);

@@ -44,14 +44,18 @@ class ListingModules {
     // Existing synced rules don't carry presentation hints. Keep their option lists and signatures intact.
     const preset=rules?.signature && this.store.categoryTemplate(product.category_id);
     const options=new Map();
-    for (const field of rules?.attributes || []) {
+    const style=product.attributes_json?.find(a=>a.name==="风格分类")?.value;
+    const {styleGroups,withStyle}=require("./listing-style");
+    const groups=styleGroups(preset || rules);
+    for (const field of withStyle(rules,groups,style)?.attributes || []) {
       if (field.label==="包装重量") continue;
       const values=[...new Set(field.options.map(([,text])=>text).filter(Boolean))];
       const display=preset?.attributes.find(a=>a.id===field.id && a.label===field.label) || field;
       options.set(field.label,{name:field.label,values,required:!!field.required,custom:!!field.custom,
+        ...(field.id==="p-18066441" && groups ? {styleGroups:groups.map(g=>({parents:g.parents,values:g.options.map(o=>o[1])}))}:{}),
         ...(display.recommended?{recommended:true}:{}),
         ...(display.uiType==="input" && !values.length?{uiType:"input",maxLength:display.maxLength}:{}),
-        multiple:field.multiple===true,...(field.id.split("-").length>2?{parent}:{})});
+        multiple:field.multiple===true,...(field.id.startsWith("p-275934765-")?{parent}:{})});
     }
     for (const [name,value] of Object.entries(category?.attributes || {})) {
       if (!value || name==="货号" || name==="包装重量") continue;
@@ -75,7 +79,7 @@ class ListingModules {
     const category=read("category",cat);
     const id=contentId || category?.content_id || "default";
     const rules=read("rules",cat);
-    const preset=!rules && cat ? this.store.categoryTemplate(cat) : undefined;
+    const preset=cat ? this.store.categoryTemplate(cat) : undefined;
     return {category,content:read("content",id),content_id:id,rules,preset,logistics:this.logistics(shop)};
   }
 

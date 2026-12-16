@@ -472,6 +472,7 @@ class Ali1688Service {
       listing_json: record?.listing_json || {},
       product_category: record?.product_category || "",
       gallery_image_urls: gallery.map(withoutImageSignature),
+      ...(record?.white_image_url?{white_image_url:withoutImageSignature(record.white_image_url)}:{}),
       detail_image_urls: detailImgs.map(withoutImageSignature),
       sku: skus.map(row => ({
         ...row,
@@ -593,7 +594,7 @@ class Ali1688Service {
           listing_modules:assembled.listing_modules,listing_choice:assembled.listing_choice,sale_terms:assembled.sale_terms,
           freight_options:shipping.get(shop_id),
           title: assembled.title, cargo_number: p.cargo_number, min_order: p.min_order, unit: p.unit, unverified: p.unverified,
-          main_images: p.gallery_image_urls.length, detail_images: p.detail_image_urls.length,
+          main_images: p.gallery_image_urls.length, has_white_image:!!p.white_image_url, detail_images: p.detail_image_urls.length,
           sku_count: p.sku.length, stock: p.sku.length && p.sku.every(s => /^\d+$/.test(String(s.sku_stock)))
             ? p.sku.reduce((sum, s) => sum + Number(s.sku_stock), 0) : null,
           sku_image_count: p.sku.filter(s => s.sku_image_url || s.sku_image_urls?.length).length,

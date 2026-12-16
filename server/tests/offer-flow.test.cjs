@@ -127,3 +127,35 @@ test("draft index checks all pages, tolerates legacy IDs and rejects incomplete 
   missing=true;
   await assert.rejects(draftIndex(page,"1"),{code:"DRAFT_CHECK_INCOMPLETE"});
 });
+
+test("stud draft reserves the fifth slot, keeps SKU images and maps the conditional style",()=>{
+  const {assemble}=require("../src/services/listing-assembly");
+  const {withStyle,styleIssue}=require("../src/services/listing-style");
+  const styleGroups=require("../src/db/ali1688-stud-styles.json");
+  const rule={id:"p-18066441",label:"风格分类",required:true,options:[["1","时尚通勤"],["2","甜美风"]],styleGroups};
+  const rules={attributes:[rule],image_limit:5,title_limit:60};
+  const attrs=[{name:"风格分类",value:"时尚通勤"}];
+  assert.ok(styleIssue(styleGroups,attrs));
+  assert.equal(withStyle(rules,styleGroups,"甜美风").attributes.length,1);
+  assert.equal(withStyle(rules,styleGroups,"时尚通勤").attributes[1].options.length,86);
+  const shop={id:1,tenant_id:1,publish_config:{}};
+  const modules={rules,content_id:"default",logistics:{address:"1",freight:[{id:"3",enabled:true,weight:false,mode:"T"}]}};
+  const p={title:"样品",unit:"只",min_order:2,attributes_json:attrs,listing_json:{},sale_terms:{mode:"sku",custom:false,
+    dispatch:[{end:"",code:"ssbxsfh"}]},gallery_image_urls:["main"],detail_image_urls:[],
+    sku:[{sku_id:"S",SubSku1:"颜色:银",sku_image_url:"sku",sku_price:"9.90",sku_stock:0}]};
+  const build=()=>assemble(p,shop,"1037271",null,modules,{freight_id:"3"});
+  const blockers=build().blockers.map(b=>b.code);
+  assert.ok(blockers.includes("NO_WHITE_IMAGE")&&blockers.includes("ATTRIBUTE_REQUIRED"));
+  attrs.push({name:"风格",value:"百搭风"});
+  p.white_image_url="white";
+  const {payload,blockers:errors}=build();
+  assert.deepEqual(errors,[]);
+  assert.equal(payload.category_values["p-18066441-401"].text,"百搭风");
+  const f=formFields({product:payload,cargo_number:"T",mode:"draft"},payload.listing_modules,payload.category_values,
+    {main:{url:"main"},white:{url:"white"},sku:{url:"sku"}});
+  assert.deepEqual(f.primaryPicture.imageList.map(x=>x.url),["main",undefined,undefined,undefined,"white"]);
+  assert.equal(f.saleProp["p-3216"][0].imgUrl,"sku");
+  assert.deepEqual(p.gallery_image_urls,["main"]);
+  attrs[0].value="甜美风";
+  assert.ok(build().blockers.some(b=>b.code==="LINKED_ATTRIBUTES_INVALID"));
+});

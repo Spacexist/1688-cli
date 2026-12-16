@@ -30,9 +30,9 @@ export function installListing(shared) {
       ${modules?.logistics?`<select aria-label="本款运费" data-choice="freight_id">${freightOptions(modules,choice.freight_id,sellerPays)}</select>`:""}
       ${modules?.content_ids?.length?`<select aria-label="本款内容" data-choice="content_id"><option value="">跟随类目</option>
         ${modules.content_ids.map(id=>`<option ${id===choice.content_id?"selected":""} value="${esc(id)}">${esc(id)}</option>`).join("")}</select>`:""}
-      <select data-choice="white_index" aria-label="本款白底图"><option value="">未标白底图</option>
-        ${Array.from({length:galleryCount},(_,i)=>`<option value="${i}" ${choice.white_index===i?"selected":""}>第 ${i+1} 张排最后</option>`).join("")}
-      </select></div>`;
+      ${r.has_white_image || r.white_image_url?`<span>已选白底图</span>`:`<select data-choice="white_index" aria-label="本款白底图"><option value="">未标白底图</option>
+        ${Array.from({length:galleryCount},(_,i)=>`<option value="${i}" ${choice.white_index===i?"selected":""}>第 ${i+1} 张用作白底图</option>`).join("")}
+      </select>`}</div>`;
   }
   let tab = "upload", filters = emptyFilters(), busy = false, previews = new Map(), timer;
   const post = (path,body) => api.post("/1688/"+path,body);

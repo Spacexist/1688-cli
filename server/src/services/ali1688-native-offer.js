@@ -47,7 +47,7 @@ function pageRequest(shop, input) {
       (live ? input.confirm !== true || !validId(input.draft_id) : input.mode !== "draft" || input.confirm === true)) {
     throw invalid("请核对目标店、类目、草稿号、标题及提交授权。");
   }
-  const product = pick(p,["unit","process","min_order","title","gallery_image_urls","detail_image_urls"]);
+  const product = pick(p,["unit","process","min_order","title","gallery_image_urls","detail_image_urls","white_image_url"]);
   const code=dispatchCode(p.sale_terms);
   if (!code) throw invalid("请为整款商品选择一个发货时间。");
   product.sale_terms={mode:"sku",custom:false,dispatch:[{end:"",code}]};
