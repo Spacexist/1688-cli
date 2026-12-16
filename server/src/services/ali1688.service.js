@@ -981,14 +981,15 @@ class Ali1688Service {
       this.repository.updatePublishTask(taskId, { status: "running", stage: "connecting" }, tenantId);
       this._assertShopResumed(this.sellerShop(shop.id, tenantId));
       log("login_check");
-      await this.drafts.login(current, shop);
+      const session=this.clientFor(shop).createPublishSession?.(shop);
+      await this.drafts.login(current, shop, session);
       if (draft) {
         this._assertPublishVersion(current.product_platform, current.product_platform_id, current.payload.product_version);
         authorize();
         if (matrix) this.matrix.validate(current, shop);
         if (existing) {
           this.repository.updatePublishTask(taskId,{status:"running",stage:"reading_draft"},tenantId);
-          const match=await this.drafts.inspect(current,shop,existing);
+          const match=await this.drafts.inspect(current,shop,existing,session);
           log("existing_draft",{draft_id:existing});
           const task = this.drafts.record(current, match, "existing");
           this._publish({ resource: "ali1688", action: "publish_updated", ids: [taskId], task_id: taskId,
@@ -996,7 +997,7 @@ class Ali1688Service {
           return { paused: false, task };
         }
       } else if (matrix) {
-        const check = await this.drafts.inspect(current, shop, matrix.approval.draft_id);
+        const check = await this.drafts.inspect(current, shop, matrix.approval.draft_id, session);
         if (!check || check.differences.length || check.missing.length) throw approvalRequired();
       }
       const reauthorize = () => {
@@ -1033,7 +1034,7 @@ class Ali1688Service {
         cat_id: current.cat_id,
         cargo_number: current.cargo_number,
         product: current.payload || {}
-      }, assets, reauthorize, log);
+      }, assets, reauthorize, log, session);
       returned = true;
 
       if (res?.task_id !== taskId || (res.shop_id != null && res.shop_id !== shop.id)) {
@@ -1056,7 +1057,7 @@ class Ali1688Service {
       }, Number(res?.uploaded_images ?? 0), tenantId);
       if (!updated) return null;
       if (needsCheck) {
-        updated = await this.drafts.recheck(updated, shop, { connected: true });
+        updated = await this.drafts.recheck(updated, shop, { connected: true, session });
         log("check_finished",{missing:updated.draft_check?.missing?.length,differences:updated.draft_check?.differences?.length});
         this.repository.matrix?.holdPublish(tenantId, shop.id, updated.error_code);
       }

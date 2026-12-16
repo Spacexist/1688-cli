@@ -121,18 +121,14 @@ async function saveDraft(page,req,input,images,verify,log){
   const modules=input.product.listing_modules,categoryValues=input.product.category_values;
   const album=input.product.shop_config?.album_name;
   const target=root+"?catId="+req.cat_id+"&operator=new";
-  const enter=async()=>{
-    const {url}=await page.navigate(target);
-    if(!newDraftPage(url,req.cat_id))throw invalid();
-  };
-  await enter();
-  await verify();
+  const {url}=await page.navigate(target);
+  if(!newDraftPage(url,req.cat_id))throw invalid();
+  const documentId=page.loaderId;
   const {mapped,count}=await uploadImages(page,images,album,input.product.shop_binding,verify,log,req.product.white_image_url);
-  if(count)await enter();
   log("assemble_form",{images:count});
   const fields=formFields(req,modules,categoryValues,mapped);
   await verify();
-  if((await page.check()).url.href!==target)throw invalid();
+  if((await page.check()).url.href!==target || page.loaderId!==documentId)throw invalid();
   const watch=watchReceipt(page,{...req,modules,categoryValues});
   if(!watch)throw invalid();
   try{

@@ -5,6 +5,7 @@ const { inspectDraft, publish } = require("./ali1688-native-offer");
 const { collectCompany } = require("./ali1688-native-company");
 
 const {setShopCookies}=require("./ali1688-cookies");
+const {publishSession}=require("./ali1688-publish-session");
 
 class NativeShopClient {
   constructor(router) {
@@ -25,14 +26,18 @@ class NativeShopClient {
     }
   }
 
-  async verify(shop, expected) {
+  createPublishSession(shop) {
+    return publishSession(this,shop);
+  }
+
+  async verify(shop, expected, session, page) {
     if (!shop.cdp || !expected || expected !== shop.login_username) throw loginRequired();
-    const current = await this.page(shop, account);
+    const current = session ? await session(shop,page) : await this.page(shop, account);
     if (current !== expected) throw loginRequired();
   }
 
-  async checkLoginStatus(shop) {
-    return { is_logged_in:true, username:await this.page(shop, account) };
+  async checkLoginStatus(shop, session) {
+    return { is_logged_in:true, username:session ? await session(shop) : await this.page(shop, account) };
   }
 
   // Check the candidate without sharing cookies, local storage or SSO with the active profile.
@@ -53,21 +58,28 @@ class NativeShopClient {
     return this.page(shop, page => collectCompany(page, input));
   }
 
-  async checkDraft(shop, input) {
-    const verify = () => this.verify(shop, input.expected_username);
-    await verify();
-    const check = await this.page(shop, page => inspectDraft(page, shop, input));
-    await verify();
-    return check.receipt;
+  async checkDraft(shop, input, session) {
+    return this.page(shop, async page=>{
+      const verify = () => this.verify(shop, input.expected_username, session, page);
+      await verify();
+      const check = await inspectDraft(page, shop, input);
+      await verify();
+      return check.receipt;
+    });
   }
 
-  async publishOffer(shop, input, assets, reauthorize, log) {
-    const verify = async () => {
-      await this.verify(shop, input.expected_username);
-      reauthorize();
-    };
-    await verify();
-    return this.page(shop, page => publish(page, shop, input, assets, verify, log));
+  async publishOffer(shop, input, assets, reauthorize, log, session) {
+    return this.page(shop, async page=>{
+      // Each uploader owns a target, a lease and a network listener. Keep the
+      // product editor on its original document for the entire operation.
+      page.withUploadPage = action=>this.page(shop,action);
+      const verify = async reusePage=>{
+        await this.verify(shop, input.expected_username, session, reusePage);
+        await reauthorize();
+      };
+      await verify(page);
+      return publish(page, shop, input, assets, verify, log);
+    });
   }
 }
 

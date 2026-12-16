@@ -109,8 +109,33 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   const client = manager.nativeClient, lease = client.openCdp.bind(client);
   let status = 200, identity="seller-a", draftFound=false, loseReceipt=false, clicks=0, limitedHost="";
   let popular = false, conflicting = false, posts = 0;
+  let sellerLoads=0,editorLoads=0,pickerLoads=0;
+  const uploads=[];
   const checkButton = (label,attr,text) => `<button onclick="console.log('fixture-submit');document.querySelector('output').innerText='${text}'">${label}</button><output role="status" ${attr}></output>`;
   function documentFor(url) {
+    if(url.hostname==="work.1688.com" && url.pathname==="/home/seller.htm")sellerLoads++;
+    if(url.hostname==="picman.1688.com" && url.pathname==="/album/picman/picker.htm"){
+      pickerLoads++;
+      return '<button>我的电脑</button><select><optgroup label="不公开"><option title="album" value="1">album</option></optgroup></select>'+
+        '<div class="uploader"><input type="file"></div><script>document.querySelector("input").onchange=e=>'+
+        'fetch("/album/ajax/image_upload_ajax.json?name="+e.target.files[0].name,{method:"POST",body:e.target.files[0]})</script>';
+    }
+    if(url.hostname==="picman.1688.com" && url.pathname==="/album/ajax/image_upload_ajax.json"){
+      const name=url.searchParams.get("name");
+      uploads.push(name);
+      return JSON.stringify({result:"success",imgUrls:["https://cbu01.alicdn.com/img/ibank/"+name]});
+    }
+    if(url.hostname==="offer-new.1688.com" && url.searchParams.get("catId")==="1037271"){
+      if(url.pathname==="/popular/draftSubmit.htm")return JSON.stringify({success:true,data:{draftId:"678"}});
+      editorLoads++;
+      const result={global:{systemParam:{catId:1037271,edit:false,isItemEdit:false,contextPath:"/popular"},
+        renderData:{operator:"new"}},data:{cbuSendAddress:{fields:{dataSource:[{value:55}]}},
+          quotationType:{fields:{dataSource:[{value:1}]}},description:{fields:{value:{detailList:[{}]}}},
+          freight:{fields:{value:{}}}}};
+      return '<div class="picture-sort-item"><button class="picture-hover-wrap"><span class="picture-cover-content">图片</span></button></div>'+
+        '<iframe class="picker-frame" srcdoc="picker" src="https://picman.1688.com/album/picman/picker.htm"></iframe>'+
+        '<script>window.csrfToken={tokenValue:"fixture"};window.context = (function(c){return c})({},'+JSON.stringify({result})+');</script>';
+    }
     if (url.hostname==="sycm.1688.com") {
       if (url.pathname.endsWith("/home")) return "<script>history.replaceState(null,'','?dateRange=2026-12-01')</script>";
       if (url.pathname.endsWith("/commDate.json")) return JSON.stringify({data:{updateDay:"2026-12-01"}});
@@ -286,6 +311,30 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   assert.equal(await present(),false);
   const logins=await Promise.all([client.checkLoginStatus(shop),client.checkLoginStatus(shop)]);
   assert.deepEqual(logins.map(x=>x.username),["seller-a","seller-a"]);
+  // Seven distinct originals with separate CDP listeners. Browser requests above
+  // are all fulfilled locally and never reach a platform.
+  await client.updateCookies(shop,parseShopCookies("cookie2=fixture; unb=local"));
+  const files=new Map(),refs=[];
+  for(let i=0;i<7;i++){
+    const buffer=createCanvas(60+i,60).toBuffer("image/png");
+    const sha=createHash("sha256").update(buffer).digest("hex");
+    files.set(sha,{buffer});refs.push("/api/v1/cache/image/1/ephemeral/input-"+sha);
+  }
+  const input={...draft,cat_id:"1037271",product:{...product,shop_binding:"test-"+path.basename(dir),
+    shop_config:{album_name:"album"},listing_modules:{address:"55",freight_type:"T",freight_id:"44",weight:false},
+    category_values:{},gallery_image_urls:refs.slice(0,4),detail_image_urls:refs.slice(4)}};
+  const session=client.createPublishSession(shop);
+  const beforeSellerLoads=sellerLoads;
+  await client.checkLoginStatus(shop,session);
+  const received=await client.publishOffer(shop,input,files,()=>{},()=>{},session);
+  assert.equal(received.draft_id,"678");
+  assert.equal(received.uploaded_images,7);
+  assert.deepEqual(uploads.sort(),[...files.keys()].map(k=>k.slice(0,20)+".png").sort());
+  assert.equal(editorLoads,1);
+  assert.equal(pickerLoads,4);
+  assert.equal(sellerLoads-beforeSellerLoads,2);
+  assert.equal(client.active,0);
+  await client.updateCookies(shop,null);
   const {readListingPage}=require("../src/services/ali1688-listing-reader");
   const listing=await client.page(shop,page=>readListingPage(page,"333"));
   assert.equal(listing.address,"8");

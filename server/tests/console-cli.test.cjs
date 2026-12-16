@@ -89,6 +89,73 @@ test("single-shop CLI accepts batch input, waits past receipt, reports progress 
   assert.equal(timeout.batch_id,batch_id);
 });
 
+test("single-shop publish accepts approved product targets, waits via delivery and only sends one POST",async t=>{
+  const f=await fixture(t);
+  const body={shop_ids:[3],products:[{platform:"1688",platform_id:"A",version:2,final_digest:hash}],
+    request_key:"confirmed",confirm:true,mode:"publish"};
+  const row={task_id,status:"submitted",stage:"awaiting_seller",offer_id:"111"};
+  f.reply=res=>res.end(JSON.stringify({ok:true,data:f.calls.at(-1).method==="POST"?
+    {batch_id,tasks:[{id:task_id}]}:{batch_id,items:[row]}}));
+  await assert.rejects(f.run("listing publish",body),invalid);
+  await assert.rejects(f.run("listing publish",{...body,confirm:false},"--apply"),invalid);
+  await assert.rejects(f.run("listing publish",{...body,mode:"draft"},"--apply"),invalid);
+  const result=await f.run("listing publish",body,"--apply","--wait");
+  assert.equal(result.tasks[0].offer_id,"111");
+  assert.deepEqual(f.calls.filter(c=>c.method==="POST").map(c=>c.body),[{...body,wait_seconds:1}]);
+});
+
+test("release binds a single verified draft and approval to the authorized version and digest",async t=>{
+  const f=await fixture(t);
+  f.caps.push(capability("ali1688.prepare_publish"),capability("ali1688.review_listing","write"),
+    capability("ali1688.get_publish_delivery"));
+  const product={platform:"1688",platform_id:"A",version:2,final_digest:hash};
+  const input={shop_ids:[3],products:[product],approve_verified_draft:true,confirm:true,request_key:"one"};
+  const item={task_id,shop_id:3,product_platform:"1688",product_platform_id:"A",product_version:2,
+    mode:"draft",status:"draft",stage:"draft_verified",draft_id:"345",
+    draft_check:{verified:true,reopened:true,checked_at:"now",missing:[],differences:[]}};
+  const preview={...product,shop_id:3,blockers:[],live_only_blockers:[]};
+  const event={task_id,batch_id,decision:"approved",final_digest:hash,version:2,draft_id:"345",event_id:5};
+  const liveId="pub1688_abcdef0123456789";
+  let replayed=false;
+  f.reply=res=>{
+    const {path,body}=f.calls.at(-1);
+    const data=path.endsWith("prepare_publish")?{can_queue_draft:true,items:[preview]}:
+      path.endsWith("review_listing")?{events:[event]}:
+      body.mode==="draft"?{batch_id,replayed,delivery:{batch_id,items:[item]}}:
+      {batch_id:liveId,delivery:{batch_id:liveId,items:[{task_id,status:"submitted",offer_id:"321"}]}};
+    res.end(JSON.stringify({ok:true,data}));
+  };
+  for(const patch of [{approve_verified_draft:false},{confirm:false},{products:[product,product]},{shop_ids:[3,4]}])
+    await assert.rejects(f.run("listing release",{...input,...patch},"--apply"),invalid);
+  await assert.rejects(f.run("listing release",input),invalid);
+  preview.live_only_blockers=["missing"];
+  await assert.rejects(f.run("listing release",input,"--apply"),invalid);
+  preview.live_only_blockers=[];
+  const run=()=>f.run("listing release",input,"--apply");
+  item.draft_check.differences=["price"];
+  assert.equal((await run()).stopped_at,"draft");
+  item.draft_check.differences=[];
+  replayed=true;
+  assert.equal((await run()).stopped_at,"draft");
+  replayed=false;
+  item.product_version=4;
+  assert.equal((await run()).stopped_at,"draft");
+  item.product_version=2;
+  assert.equal(f.calls.filter(c=>c.path.endsWith("review_listing")).length,0);
+  event.draft_id="999";
+  assert.equal((await run()).stopped_at,"review");
+  event.draft_id="345";
+  const ok=await run();
+  assert.equal(ok.draft_batch_id,batch_id);
+  assert.equal(ok.batch_id,liveId);
+  assert.equal(ok.approval_id,5);
+  const live=f.calls.filter(c=>c.body?.mode==="publish");
+  assert.equal(live.length,1);
+  assert.equal(live[0].body.request_key,"one-publish");
+  assert.equal(live[0].body.confirm,true);
+  assert.deepEqual(live[0].body.products,[product]);
+});
+
 test("earring import reports an extra white slot before touching any images",async t=>{
   const f=await fixture(t);
   const file=path.join(f.dir,"gallery.json");
