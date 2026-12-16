@@ -1,0 +1,1896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星绘空间 · v2 极简深色原型（21st.dev Bento 风格）</title>
+  <style>
+    /* ==================== 21ST.DEV / LINEAR / SHADCN ZINC MONOCHROME ==================== */
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Consolas, monospace;
+
+      --bg: #09090b;
+      --surface: #0f0f12;
+      --surface-2: #16161a;
+      --surface-hover: #1c1c21;
+      --hairline: rgba(255, 255, 255, 0.075);
+      --hairline-strong: rgba(255, 255, 255, 0.14);
+      --inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+      --fg: #fafafa;
+      --fg-muted: #a1a1aa;
+      --fg-subtle: #63636e;
+
+      --primary: #fafafa;
+      --primary-fg: #09090b;
+
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --blue: #3b82f6;
+      --violet: #a78bfa;
+
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 14px;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--fg);
+      font: 13px/1.5 var(--font-sans);
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      -webkit-font-smoothing: antialiased;
+    }
+    [hidden] { display: none !important; }
+    .num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 99px; }
+    button, input, select { font-family: inherit; color: inherit; }
+    button { cursor: pointer; }
+    svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+    .shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+
+    /* ==================== MINIMAL 50PX HEADER (Linear Style) ==================== */
+    .hdr {
+      height: 50px; flex-shrink: 0; padding: 0 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--hairline); background: rgba(9, 9, 11, 0.9);
+      backdrop-filter: blur(12px);
+    }
+    .hdr-left, .hdr-right { display: flex; align-items: center; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+    .brand-dot {
+      width: 20px; height: 20px; border-radius: 6px; background: var(--fg); color: var(--bg);
+      display: grid; place-items: center; font-size: 11px; font-weight: 800;
+    }
+    .nav-links { display: flex; align-items: center; gap: 2px; height: 50px; margin-left: 8px; }
+    .nav-link {
+      position: relative; height: 50px; padding: 0 12px; border: none; background: transparent;
+      color: var(--fg-muted); font-size: 13px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 6px; transition: color 0.15s;
+    }
+    .nav-link:hover { color: var(--fg); }
+    .nav-link.active { color: var(--fg); font-weight: 600; }
+    .nav-link.active::after {
+      content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 1.5px; background: var(--fg);
+    }
+
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-subtle); display: inline-block; }
+    .status-dot.ok { background: var(--emerald); }
+    .status-dot.warn { background: var(--amber); }
+    .status-dot.err { background: var(--rose); }
+
+    .ghost-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px;
+      border: 1px solid var(--hairline); background: var(--surface); font-size: 11.5px; color: var(--fg-muted);
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .ghost-pill:hover { border-color: var(--hairline-strong); color: var(--fg); }
+
+    /* Shared Minimal Buttons */
+    .btn {
+      height: 30px; padding: 0 11px; border-radius: var(--r-sm); font-size: 12px; font-weight: 500;
+      border: 1px solid var(--hairline-strong); background: var(--surface-2); color: var(--fg);
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.22); }
+    .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; font-weight: 600; }
+    .btn.primary:hover { opacity: 0.9; background: var(--primary); }
+    .btn.subtle { background: transparent; border-color: var(--hairline); color: var(--fg-muted); }
+    .btn.subtle:hover { color: var(--fg); border-color: var(--hairline-strong); background: var(--surface); }
+    .btn.danger { background: rgba(244, 63, 94, 0.1); border-color: rgba(244, 63, 94, 0.28); color: #fda4af; }
+    .btn.danger:hover { background: rgba(244, 63, 94, 0.18); }
+    .btn.sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+    .inp, .sel {
+      height: 30px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--hairline);
+      background: var(--surface); color: var(--fg); font-size: 12px; outline: none;
+    }
+    .inp:focus, .sel:focus { border-color: var(--hairline-strong); }
+
+    /* Segmented Control (Shadcn Dark) */
+    .seg {
+      display: inline-flex; padding: 2px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--hairline); gap: 2px;
+    }
+    .seg button {
+      height: 24px; padding: 0 10px; border: none; border-radius: 6px; background: transparent;
+      color: var(--fg-muted); font-size: 11.5px; font-weight: 500; transition: all 0.14s;
+    }
+    .seg button:hover { color: var(--fg); }
+    .seg button.active { background: var(--surface-hover); color: var(--fg); font-weight: 600; box-shadow: var(--inset); }
+
+    /* Quiet Status Text Tag (Zero Neon Vomit!) */
+    .tag {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-weight: 500; border: 1px solid var(--hairline); background: var(--surface-2); color: var(--fg-muted);
+    }
+    .tag.ok { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.22); background: rgba(16, 185, 129, 0.08); }
+    .tag.warn { color: #fcd34d; border-color: rgba(245, 158, 11, 0.24); background: rgba(245, 158, 11, 0.08); }
+    .tag.err { color: #fda4af; border-color: rgba(244, 63, 94, 0.25); background: rgba(244, 63, 94, 0.08); }
+
+    .view { flex: 1; min-height: 0; overflow: hidden; }
+
+    /* ==================== OVERVIEW (21ST.DEV ANALYTICS BENTO) ==================== */
+    .ov-page { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+    .ov-head {
+      flex-shrink: 0; padding: 14px 24px 0; border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+    }
+    .underline-tabs { display: flex; gap: 20px; }
+    .utab {
+      position: relative; padding: 0 2px 11px; border: none; background: transparent;
+      color: var(--fg-muted); font-size: 13px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .utab:hover { color: var(--fg); }
+    .utab.active { color: var(--fg); font-weight: 600; }
+    .utab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--fg); }
+    .utab-cnt { font-size: 11px; color: var(--fg-subtle); font-family: var(--font-mono); }
+    .ov-head-right { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; }
+
+    .ov-main { flex: 1; overflow-y: auto; padding: 20px 24px 32px; }
+    .ov-container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Bento Card */
+    .bento {
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg);
+      box-shadow: var(--inset); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .bento-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .bento-title { font-size: 13.5px; font-weight: 600; color: var(--fg); letter-spacing: -0.01em; }
+    .bento-sub { font-size: 11.5px; color: var(--fg-subtle); }
+
+    /* 4-Column Hairline KPI Grid (Linear / Vercel style — single surface divided by 1px lines!) */
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg);
+      box-shadow: var(--inset); overflow: hidden;
+    }
+    .kpi-cell {
+      padding: 18px 20px; display: flex; flex-direction: column; gap: 8px;
+      border-right: 1px solid var(--hairline);
+    }
+    .kpi-cell:last-child { border-right: none; }
+    .kpi-lbl { font-size: 12px; color: var(--fg-muted); display: flex; align-items: center; justify-content: space-between; }
+    .kpi-val-row { display: flex; align-items: baseline; gap: 10px; }
+    .kpi-val { font-size: 28px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; color: var(--fg); }
+    .kpi-delta { font-size: 11.5px; font-weight: 500; }
+    .kpi-delta.up { color: var(--emerald); }
+    .kpi-delta.down { color: var(--rose); }
+    .kpi-foot { font-size: 11.5px; color: var(--fg-subtle); display: flex; justify-content: space-between; }
+
+    .grid-12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+    .col-8 { grid-column: span 8; }
+    .col-7 { grid-column: span 7; }
+    .col-5 { grid-column: span 5; }
+    .col-4 { grid-column: span 4; }
+
+    /* Clean Chart Container */
+    .chart-canvas { height: 224px; width: 100%; position: relative; }
+    .legend-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--fg-muted); }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: color 0.14s; }
+    .legend-item:hover { color: var(--fg); }
+    .ldot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    /* Minimal Hairline Table */
+    .tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .tbl th {
+      text-align: left; font-size: 11px; font-weight: 500; color: var(--fg-subtle);
+      padding: 0 12px 10px; border-bottom: 1px solid var(--hairline); letter-spacing: 0.02em;
+    }
+    .tbl td { padding: 12px; border-bottom: 1px solid var(--hairline); color: var(--fg-muted); vertical-align: middle; }
+    .tbl tr:last-child td { border-bottom: none; }
+    .tbl tbody tr { transition: background 0.12s; }
+    .tbl tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .tbl-strong { color: var(--fg); font-weight: 500; }
+    .mini-bar { width: 64px; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); display: inline-block; vertical-align: middle; margin-left: 8px; overflow: hidden; }
+    .mini-bar i { display: block; height: 100%; background: var(--fg); border-radius: 99px; }
+
+    /* Quiet Action List */
+    .insight-list { display: flex; flex-direction: column; }
+    .insight-row {
+      padding: 12px 0; border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .insight-row:first-child { padding-top: 2px; }
+    .insight-row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .insight-h { font-size: 12.5px; font-weight: 500; color: var(--fg); display: flex; align-items: center; gap: 7px; }
+    .insight-p { font-size: 11.5px; color: var(--fg-subtle); margin-top: 3px; line-height: 1.5; }
+
+    /* Single-Shop Cockpit: 5-Cell Order Todo Strip + SYCM + Clean Funnel */
+    .todo-strip {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-lg);
+      box-shadow: var(--inset); overflow: hidden;
+    }
+    .todo-cell { padding: 14px 18px; border-right: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 4px; }
+    .todo-cell:last-child { border-right: none; }
+    .todo-cell span { font-size: 11.5px; color: var(--fg-muted); }
+    .todo-cell b { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--fg); }
+    .todo-cell small { font-size: 11px; color: var(--fg-subtle); }
+
+    .rt-split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; align-items: stretch; }
+    .rt-grid-4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .rt-tile {
+      padding: 12px 14px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--hairline);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .rt-tile span { font-size: 11px; color: var(--fg-subtle); }
+    .rt-tile b { font-size: 20px; font-weight: 600; color: var(--fg); }
+    .rt-tile small { font-size: 11px; color: var(--fg-muted); }
+
+    /* Refined Monochrome Funnel (Zero Clunky Blue Boxes!) */
+    .funnel-list { display: flex; flex-direction: column; gap: 10px; }
+    .funnel-row {
+      display: grid; grid-template-columns: 84px 150px minmax(0, 1fr); gap: 16px; align-items: center;
+      padding: 13px 16px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--hairline);
+    }
+    .funnel-step { font-size: 12px; font-weight: 600; color: var(--fg); display: flex; flex-direction: column; gap: 2px; }
+    .funnel-step small { font-size: 10.5px; color: var(--fg-subtle); font-weight: 400; font-family: var(--font-mono); }
+    .funnel-conv { border-left: 1px solid var(--hairline); padding-left: 14px; display: flex; flex-direction: column; gap: 2px; }
+    .funnel-conv-val { font-size: 15px; font-weight: 600; color: var(--fg); }
+    .funnel-peers { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border-left: 1px solid var(--hairline); padding-left: 16px; }
+    .fp-item { display: flex; flex-direction: column; gap: 2px; }
+    .fp-top { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fg-subtle); }
+    .fp-val { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+    .fp-sub { font-size: 11px; color: var(--fg-subtle); }
+
+    /* ==================== COMPETITOR RADAR (21ST.DEV CLEAN GALLERY) ==================== */
+    .radar-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .radar-bar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .date-range-pill {
+      display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
+      border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--hairline);
+      font-size: 11.5px; color: var(--fg-muted);
+    }
+    .date-range-pill input[type="date"] {
+      background: transparent; border: none; outline: none; color: var(--fg);
+      font-family: var(--font-mono); font-size: 11px; color-scheme: dark; width: 102px;
+    }
+
+    /* Quiet Resonance Strip */
+    .cluster-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .cluster-pill-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 10px 14px; border-radius: var(--r-md); background: var(--surface);
+      border: 1px solid var(--hairline); text-align: left; transition: border-color 0.15s, background 0.15s;
+    }
+    .cluster-pill-card:hover { border-color: var(--hairline-strong); background: var(--surface-2); }
+    .cluster-pill-card.active { border-color: var(--fg); background: var(--surface-2); }
+    .cluster-thumbs { display: flex; }
+    .cluster-thumbs img {
+      width: 38px; height: 38px; border-radius: 8px; object-fit: cover;
+      border: 2px solid var(--surface); margin-left: -8px; background: var(--bg);
+    }
+    .cluster-thumbs img:first-child { margin-left: 0; }
+
+    /* Ultra-Clean Gallery Product Cards (ZERO Sticker Vomit Over Photos!) */
+    .gallery-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .p-card {
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md);
+      overflow: hidden; display: flex; flex-direction: column; cursor: pointer;
+      transition: transform 0.18s var(--ease), border-color 0.18s var(--ease);
+    }
+    .p-card:hover { transform: translateY(-2px); border-color: var(--hairline-strong); }
+    .p-photo {
+      width: 100%; aspect-ratio: 1 / 1; background: #121216; position: relative; overflow: hidden;
+    }
+    .p-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s var(--ease); }
+    .p-card:hover .p-photo img { transform: scale(1.03); }
+    .p-corner {
+      position: absolute; top: 8px; left: 8px; padding: 2px 7px; border-radius: 5px;
+      background: rgba(9, 9, 11, 0.72); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.1); font-size: 10.5px; color: #e4e4e7;
+    }
+    .p-signal-dot {
+      position: absolute; top: 8px; right: 8px; padding: 2px 7px; border-radius: 5px;
+      background: rgba(9, 9, 11, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12); font-size: 10.5px; font-weight: 500; color: var(--fg);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .p-body { padding: 11px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+    .p-price-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+    .p-price { font-size: 15px; font-weight: 600; color: var(--fg); letter-spacing: -0.01em; }
+    .p-old { font-size: 11px; color: var(--fg-subtle); text-decoration: line-through; margin-left: 4px; }
+    .p-title {
+      font-size: 12px; color: var(--fg-muted); line-height: 1.42;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 34px;
+    }
+    .p-meta {
+      padding-top: 6px; border-top: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--fg-subtle);
+    }
+
+    /* ==================== STUDIO (Clean 3-Column, Pinned Queue + Pinned Left Original + Right Templates) ==================== */
+    .studio-grid {
+      display: grid; grid-template-columns: 236px minmax(0, 1fr) 316px;
+      height: 100%; background: var(--bg);
+    }
+    .st-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-right: 1px solid var(--hairline); background: var(--surface); }
+    .st-col:last-child { border-right: none; }
+    .st-col.center { background: var(--bg); }
+
+    .st-head { padding: 13px 14px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 9px; }
+    .st-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .q-row {
+      display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 8px;
+      border-radius: var(--r-sm); border: 1px solid transparent; background: transparent;
+      text-align: left; width: 100%; transition: background 0.12s, border-color 0.12s;
+    }
+    .q-row:hover { background: var(--surface-2); }
+    .q-row.active { background: var(--surface-2); border-color: var(--hairline-strong); }
+    .q-row img { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; border: 1px solid var(--hairline); display: block; }
+    .q-row-name { font-size: 12px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-row-sub { font-size: 11px; color: var(--fg-subtle); display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+
+    .st-center-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .stage-canvas {
+      position: relative; border-radius: var(--r-lg); border: 1px solid var(--hairline);
+      background-color: #0b0b0e;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+      background-size: 20px 20px;
+      min-height: 410px; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .dual-stage { flex: 1; display: flex; align-items: center; justify-content: center; gap: 26px; padding: 12px 24px; }
+    .orig-pin {
+      width: 144px; flex-shrink: 0; padding: 8px; border-radius: var(--r-md);
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .orig-pin-img { width: 100%; aspect-ratio: 3 / 4; border-radius: 6px; overflow: hidden; cursor: zoom-in; border: 1px solid var(--hairline); }
+    .orig-pin-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .hero-box {
+      width: 316px; height: 316px; border-radius: var(--r-md); overflow: hidden; position: relative;
+      border: 1px solid var(--hairline-strong); background: var(--surface); cursor: zoom-in;
+    }
+    .hero-box.issue { border-color: var(--rose); }
+    .hero-box.ok { border-color: var(--emerald); }
+    .hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.15s; }
+    .hero-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 2; }
+    .ring-badge {
+      position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%); z-index: 3;
+      width: 88px; height: 88px; border-radius: 50%; background: rgba(9, 9, 11, 0.78);
+      border: 2px solid rgba(255, 255, 255, 0.88); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; pointer-events: none;
+    }
+    .stage-nav {
+      position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 99px;
+      border: 1px solid var(--hairline-strong); background: var(--surface); color: var(--fg); display: grid; place-items: center;
+    }
+    .stage-nav.prev { left: -42px; }
+    .stage-nav.next { right: -42px; }
+
+    .trio-row { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: center; padding: 10px 4px; }
+    .trio-box { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .trio-img { width: 100%; aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden; cursor: zoom-in; position: relative; border: 1px solid var(--hairline); }
+    .trio-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .dock {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+    }
+    .dock button { height: 26px; padding: 0 10px; border: none; border-radius: 6px; background: transparent; color: var(--fg-muted); font-size: 11.5px; font-weight: 500; }
+    .dock button:hover { background: var(--surface-hover); color: var(--fg); }
+    .dock button.on-ok { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+    .dock button.on-err { background: rgba(244, 63, 94, 0.14); color: #fda4af; }
+
+    .flag-pop {
+      position: absolute; bottom: 54px; left: 50%; transform: translateX(-50%); width: 410px; max-width: 94%;
+      background: var(--surface-2); border: 1px solid var(--hairline-strong); border-radius: var(--r-md);
+      padding: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); z-index: 15; display: flex; flex-direction: column; gap: 10px;
+    }
+    .issue-chip {
+      padding: 4px 10px; border-radius: 6px; border: 1px solid var(--hairline-strong);
+      background: var(--surface); color: var(--fg-muted); font-size: 11.5px;
+    }
+    .issue-chip.sel { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.4); color: #fda4af; }
+
+    .strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
+    .strip-btn {
+      width: 56px; height: 56px; flex-shrink: 0; border-radius: 8px; overflow: hidden; padding: 0;
+      border: 1.5px solid var(--hairline); background: var(--surface); position: relative;
+    }
+    .strip-btn.active { border-color: var(--fg); }
+    .strip-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .strip-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; }
+    .strip-add {
+      width: 56px; height: 56px; flex-shrink: 0; border-radius: 8px; border: 1px dashed var(--hairline-strong);
+      background: transparent; color: var(--fg-subtle); font-size: 10.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .strip-add:hover { color: var(--fg); border-color: var(--fg-muted); }
+
+    /* Right Template Studio */
+    .r-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--hairline); }
+    .r-tab {
+      height: 40px; border: none; border-bottom: 2px solid transparent; background: transparent;
+      color: var(--fg-muted); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .r-tab.active { color: var(--fg); font-weight: 600; border-bottom-color: var(--fg); }
+    .r-body { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+    .r-foot { padding: 12px 14px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px; }
+
+    .tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tpl-item {
+      border-radius: 8px; border: 1px solid var(--hairline); background: var(--bg); padding: 6px;
+      text-align: left; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.14s;
+    }
+    .tpl-item:hover { border-color: var(--hairline-strong); }
+    .tpl-item.active { border-color: var(--fg); background: var(--surface-2); }
+    .tpl-thumb { width: 100%; aspect-ratio: 1 / 1; border-radius: 5px; overflow: hidden; background: #141418; position: relative; }
+    .tpl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tpl-label { font-size: 11px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* ==================== DERIVATION TABLE (Clean 5-Slot Grid) ==================== */
+    .derive-page { height: 100%; display: flex; flex-direction: column; padding: 18px 24px; gap: 14px; overflow: hidden; }
+    .derive-wrap { flex: 1; overflow-y: auto; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--surface); }
+    .slots-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .slot-card {
+      aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden; position: relative;
+      border: 1.5px solid var(--hairline); background: var(--bg); cursor: pointer; transition: border-color 0.14s, transform 0.14s;
+    }
+    .slot-card:hover { border-color: var(--hairline-strong); transform: translateY(-1px); }
+    .slot-card.picked { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+    .slot-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .slot-chk {
+      position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 5px;
+      background: rgba(9, 9, 11, 0.72); border: 1px solid rgba(255, 255, 255, 0.35);
+      display: grid; place-items: center; color: transparent; font-size: 11px; font-weight: 700;
+    }
+    .slot-card.picked .slot-chk { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+    .slot-empty {
+      border-style: dashed; cursor: default; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 4px; color: var(--fg-subtle); font-size: 11px;
+    }
+
+    /* Drawer / Modal / Lightbox / Toast */
+    .mask {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+      display: grid; place-items: center; padding: 20px;
+    }
+    .mask.right { display: flex; justify-content: flex-end; padding: 0; }
+    .drawer {
+      width: 450px; max-width: 94vw; height: 100%; background: var(--surface);
+      border-left: 1px solid var(--hairline-strong); display: flex; flex-direction: column;
+    }
+    .modal-box {
+      width: 420px; max-width: 94vw; background: var(--surface); border: 1px solid var(--hairline-strong);
+      border-radius: var(--r-lg); padding: 20px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .cli-code {
+      padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--hairline);
+      font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); word-break: break-all; line-height: 1.5;
+    }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 90;
+      padding: 8px 16px; border-radius: 99px; background: var(--fg); color: var(--bg);
+      font-size: 12px; font-weight: 600; pointer-events: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--hairline-strong); border-top-color: var(--fg); animation: spin 0.8s linear infinite; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- ==================== 50PX MINIMAL HEADER ==================== -->
+    <header class="hdr">
+      <div class="hdr-left">
+        <div class="brand">
+          <div class="brand-dot">✦</div>
+          <span>星绘空间</span>
+        </div>
+        <nav class="nav-links" aria-label="主导航">
+          <button type="button" class="nav-link active" data-nav="overview">经营与竞品</button>
+          <button type="button" class="nav-link" data-nav="derive">爆款衍生</button>
+          <button type="button" class="nav-link" data-nav="studio">商品精编</button>
+        </nav>
+      </div>
+
+      <div class="hdr-right">
+        <button type="button" class="ghost-pill" id="btnAgentToggle" title="点击切换演示 Agent 状态">
+          <span class="status-dot ok" id="agentDot"></span>
+          <span id="agentLabel">Agent 在线</span>
+        </button>
+        <span class="ghost-pill num" title="简化积分：仅生图与衍生扣分，套图 0 分">1,280 积分</span>
+        <span class="ghost-pill" style="color:var(--fg);">admin</span>
+      </div>
+    </header>
+
+    <!-- ==================== VIEW 1: OVERVIEW (21ST.DEV BENTO) ==================== -->
+    <main id="viewOverview" class="view">
+      <div class="ov-page">
+        <div class="ov-head">
+          <div class="underline-tabs" id="ovTabs">
+            <button type="button" class="utab active" data-ov="all">全店总览</button>
+            <button type="button" class="utab" data-ov="single">单店驾驶舱</button>
+            <button type="button" class="utab" data-ov="radar">竞品新品库 <span class="utab-cnt" id="radarCntBadge">11</span></button>
+          </div>
+          <div class="ov-head-right" id="ovHeadRight">
+            <select id="singleShopSel" class="sel" hidden>
+              <option value="s1">芙宁娜饰品2店</option>
+              <option value="s2">恒光饰品旗舰店</option>
+              <option value="s3">夜兰饰品工坊</option>
+            </select>
+            <div class="seg" id="daysSeg">
+              <button type="button" class="active" data-days="7">7天</button>
+              <button type="button" data-days="14">14天</button>
+              <button type="button" data-days="30">30天</button>
+            </div>
+            <button type="button" class="btn subtle" id="btnRefreshOv">刷新</button>
+          </div>
+        </div>
+        <div class="ov-main">
+          <div class="ov-container" id="ovBody"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 2: DERIVATION (CLEAN 5-SLOT TABLE) ==================== -->
+    <main id="viewDerive" class="view" hidden>
+      <div class="derive-page">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:15px;font-weight:600;letter-spacing:-0.01em;">爆款衍生展板</div>
+            <div style="font-size:12px;color:var(--fg-subtle);margin-top:2px;">Agent 调批量生图 CLI 跑完自动上屏 · 默认 5 格可动态扩格 · 网页仅看图与勾选</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="btn subtle" id="btnDeriveOnlyPicked">只看已勾选 (0)</button>
+            <button type="button" class="btn subtle" id="btnExpandRow1">演示行 0001 扩格 (5→8)</button>
+            <button type="button" class="btn primary" id="btnCopyDeriveCli">复制 Agent 读取已勾选项 CLI</button>
+          </div>
+        </div>
+
+        <div class="derive-wrap">
+          <table class="tbl" style="table-layout:fixed;">
+            <thead>
+              <tr>
+                <th style="width:74px;padding-top:12px;">序号</th>
+                <th style="width:176px;padding-top:12px;">爆款原图</th>
+                <th style="padding-top:12px;">衍生图（默认 5 格 · 单击勾选 · 双击放大）</th>
+                <th style="width:108px;padding-top:12px;">统计</th>
+                <th style="width:210px;padding-top:12px;">衍生提示词</th>
+              </tr>
+            </thead>
+            <tbody id="deriveTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 3: STUDIO (CLEAN 3-COLUMN + RED-BOX LAYOUT) ==================== -->
+    <main id="viewStudio" class="view" hidden>
+      <div class="studio-grid">
+        <!-- Left: Always-Pinned Product Queue -->
+        <aside class="st-col">
+          <div class="st-head">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-weight:600;font-size:13px;">商品队列 <span class="num" style="color:var(--fg-subtle);font-weight:400;" id="qTotal">4</span></span>
+              <button type="button" class="btn primary sm" id="btnNewProd">新建</button>
+            </div>
+            <input class="inp" id="qSearch" type="search" placeholder="搜索货号 / 标题…">
+            <div class="seg" id="qFilterSeg" style="width:100%;justify-content:space-between;"></div>
+          </div>
+          <div class="st-list" id="qList"></div>
+        </aside>
+
+        <!-- Center: Pinned Left Original + Main Hero + Trio Preview + SKU -->
+        <section class="st-col center">
+          <div class="st-center-scroll">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span class="tag">1688</span>
+                <input id="pTitleInp" class="inp" style="background:transparent;border-color:transparent;font-size:14px;font-weight:600;width:310px;padding-left:4px;" value="">
+                <span id="pStatusTag" class="tag">待审</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <select id="pCatSel" class="sel">
+                  <option value="耳钉">耳钉 · 1037271</option>
+                  <option value="手链">手链 · 1037275</option>
+                  <option value="耳扣">耳扣 · 1037272</option>
+                </select>
+                <span id="pMatTag" class="tag"></span>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="seg" id="stageModeSeg">
+                <button type="button" class="active" data-smode="main">主图精编（左原图对照）</button>
+                <button type="button" data-smode="trio">三图预览（原图｜原场景图｜最终成图）</button>
+              </div>
+              <span style="font-size:11.5px;color:var(--fg-subtle);" id="reviewProgressText"></span>
+            </div>
+
+            <div class="stage-canvas" id="stageCanvas"></div>
+            <div class="strip" id="filmStrip"></div>
+
+            <div class="bento" style="padding:14px 16px;gap:10px;">
+              <div class="bento-head">
+                <span class="bento-title" style="font-size:12.5px;">SKU 规格与价格表</span>
+                <span class="bento-sub" id="skuMetaText"></span>
+              </div>
+              <table class="tbl">
+                <thead><tr><th>图</th><th>商家编码</th><th>规格</th><th>尺寸</th><th>单价</th><th>库存</th></tr></thead>
+                <tbody id="skuBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Visual Template Studio (Tab 1) + Rework Markers (Tab 2) -->
+        <aside class="st-col">
+          <div class="r-tabs">
+            <button type="button" class="r-tab active" data-rtab="tpl">套图模板</button>
+            <button type="button" class="r-tab" data-rtab="rework">返工标记 <span class="num" style="font-size:11px;color:var(--fg-subtle);" id="rwCount">0</span></button>
+          </div>
+
+          <div class="r-body" id="paneTpl">
+            <div class="seg" id="tplKindSeg" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+              <button type="button" class="active" data-kind="cover">主图模板</button>
+              <button type="button" data-kind="sku">SKU 模板</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;" id="tplShopBar"></div>
+            <button type="button" class="btn subtle" style="width:100%;border-style:dashed;" id="btnUploadTpl">+ 上传我的透明 PNG 模板框</button>
+            <div id="conflictNote" class="tag warn" style="padding:8px 10px;line-height:1.45;display:block;" hidden></div>
+            <div class="tpl-grid" id="tplGrid"></div>
+            <div style="padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--hairline);display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:var(--fg-muted);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span>缩放</span>
+                <input type="range" id="rngScale" min="74" max="112" value="94" style="flex:1;accent-color:#fafafa;">
+                <span class="num" id="lblScale" style="width:34px;text-align:right;">94%</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="chkRing"> 尺寸标注圈</label>
+                <input id="inpRing" class="inp" style="height:24px;width:106px;" value="17+7cm">
+              </div>
+            </div>
+          </div>
+
+          <div class="r-body" id="paneRework" hidden>
+            <div style="font-size:12px;color:var(--fg-subtle);line-height:1.55;">
+              在主图上逐张标记问题，全部审完点底部「提交返工」，状态将变为 <span class="tag err">rework</span> 并由 Agent 跑 CLI 自动拉修单重做。
+            </div>
+            <div id="rwList" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <div id="rwReceipt" hidden>
+              <div style="font-size:11px;color:var(--fg-subtle);margin-bottom:5px;">Agent CLI 修单指令：</div>
+              <div class="cli-code" id="rwCliText"></div>
+            </div>
+          </div>
+
+          <div class="r-foot">
+            <button type="button" class="btn primary" style="width:100%;" id="btnApplyTpl">应用选中模板到当前主图（0 积分）</button>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button type="button" class="btn danger" id="btnGoRework">提交返工</button>
+              <button type="button" class="btn" id="btnFinalize">终检定稿</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Competitor Intel Slide-out Drawer -->
+  <div id="drawerMask" class="mask right" hidden>
+    <div class="drawer">
+      <div style="padding:14px 18px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-weight:600;font-size:13.5px;">竞品情报与攻防对照</span>
+        <button type="button" class="btn subtle sm" id="btnCloseDrawer">关闭</button>
+      </div>
+      <div id="drawerBody" style="flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px;"></div>
+    </div>
+  </div>
+
+  <!-- Quiet Add Competitor Modal -->
+  <div id="watchModal" class="mask" hidden>
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-weight:600;font-size:14px;">关注竞品</span>
+        <button type="button" class="btn subtle sm" id="btnCloseWatch">关闭</button>
+      </div>
+      <div style="font-size:12px;color:var(--fg-subtle);line-height:1.5;">粘贴 1688 店铺链接或单品详情页链接；后端每小时静默抓取第 1 页近 2 天新品写入全站共享库。</div>
+      <input id="inpWatchName" class="inp" placeholder="竞品备注名（如：义乌星月饰品）">
+      <input id="inpWatchUrl" class="inp" placeholder="https://detail.1688.com/offer/1052316181279.html">
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn primary" id="btnSaveWatch">保存并开始每小时静默追踪</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom PNG Template Upload Modal -->
+  <div id="tplModal" class="mask" hidden>
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-weight:600;font-size:14px;">上传自定义透明 PNG 模板</span>
+        <button type="button" class="btn subtle sm" id="btnCloseTplModal">关闭</button>
+      </div>
+      <div style="font-size:12px;color:var(--fg-subtle);">上传透明 PNG 框，免填坐标直接 0 积分叠加预览。</div>
+      <input id="inpTplName" class="inp" placeholder="模板名称（如：黑金保色极简边框）">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <select id="selTplKind" class="sel"><option value="cover">主图模板</option><option value="sku">SKU 模板</option></select>
+        <input id="inpTplShop" class="inp" value="我的模板">
+      </div>
+      <input id="inpTplFile" type="file" accept="image/png" style="font-size:12px;color:var(--fg-muted);">
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <button type="button" class="btn subtle" id="btnMakeSamplePng">生成示例透明框体验</button>
+        <button type="button" class="btn primary" id="btnSaveCustomTpl">保存并预览</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zoom Lightbox -->
+  <div id="zoomMask" class="mask" hidden>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:88vw;">
+      <img id="zoomImg" src="" alt="" style="max-width:82vw;max-height:78vh;border-radius:10px;border:1px solid var(--hairline-strong);background:#0f0f12;">
+      <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--fg-muted);">
+        <span id="zoomCap"></span>
+        <button type="button" class="btn subtle sm" id="btnCloseZoom">关闭 (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script>
+    (() => {
+      "use strict";
+      const ASSET = location.protocol === "file:" ? "../web/assets/cover-templates/" : "/assets/cover-templates/";
+      const ISSUE_TAGS = ["主体变形/少配件", "场景乱入杂物", "光影发假", "留白不够套版", "需换场景参考图"];
+
+      // Real converged backend data fields:
+      // 1) ali1688-seller-data.js: shipping(待发货), urgent(即将超时), urged(催发货), unpaid(待付款), refunds(退款中), low_stock(低库存)
+      // 2) ali1688-traffic.fetcher.js: live/overview, deviceConstitute, core/trend(gmv/uv/pv/clickRate/payMordCnt/revealCnt), peer_benchmark, shop_rank
+      const SHOPS = [
+        {
+          id: "s1", name: "芙宁娜饰品2店", color: "#fafafa", status: "online", lastSync: "12 分钟前", liveCount: 164, lowStock: 5,
+          d7: { gmv: 19574, gmvDelta: 12.6, uv: 770, uvDelta: 9.4, reveal: 19720, ctr: 13.88, payRate: 4.42, orders: 112 },
+          series: {
+            gmv: [2180, 2460, 2390, 2810, 3040, 3290, 3404],
+            uv: [94, 102, 98, 112, 118, 121, 125],
+            reveal: [2480, 2650, 2590, 2840, 2960, 3080, 3120],
+            orders: [12, 15, 14, 17, 18, 18, 18]
+          },
+          todo: { shipping: 13, urgent: 3, urged: 2, unpaid: 4, refunds: 2 },
+          sycm: {
+            payAmtToday: 1078, payAmtYest: 12637, mobilePct: "95.64%", cateRank: "100+",
+            ordersToday: 13, ordersYest: 12, buyersToday: 11, buyersYest: 11,
+            uvToday: 93, uvYest: 136, pvToday: 818, pvYest: 385,
+            rank30d: 1171, catePath: "服饰配件、饰品 · 耳饰 · 第一层级",
+            hourlyToday: [40, 60, 90, 120, 190, 280, 420, 560, 720, 890, 980, 1078],
+            hourlyYest: [80, 120, 210, 450, 820, 1650, 3100, 5400, 8600, 12100, 12637, 12637],
+            rankSeries: [2150, 2080, 1960, 1890, 1740, 1810, 1690, 1520, 1380, 1171],
+            funnel: {
+              reveal: { val: "19,720", peer: "56,746", grade: "极低", cls: "err" },
+              ctr: { val: "13.88%", peer: "9.41%", grade: "优秀", cls: "ok" },
+              uv: { val: "770", peer: "1,629", grade: "极低", cls: "err" },
+              pv: { val: "2,737", peer: "5,338", grade: "略低", cls: "warn" },
+              payRate: { val: "4.42%", peer: "6.69%", grade: "略低", cls: "warn" },
+              buyers: { val: "34", peer: "109", grade: "极低", cls: "err" },
+              payAmt: { val: "¥19,574", peer: "¥18,871", grade: "持平", cls: "" }
+            }
+          }
+        },
+        {
+          id: "s2", name: "恒光饰品旗舰店", color: "#a78bfa", status: "online", lastSync: "6 分钟前", liveCount: 248, lowStock: 2,
+          d7: { gmv: 31650, gmvDelta: 22.8, uv: 2310, uvDelta: 15.2, reveal: 42780, ctr: 5.40, payRate: 7.31, orders: 196 },
+          series: {
+            gmv: [3800, 4120, 4390, 4520, 4880, 4910, 5030],
+            uv: [285, 304, 319, 330, 351, 358, 363],
+            reveal: [5400, 5800, 6010, 6190, 6420, 6460, 6500],
+            orders: [24, 26, 27, 28, 30, 30, 31]
+          },
+          todo: { shipping: 24, urgent: 1, urged: 0, unpaid: 7, refunds: 1 },
+          sycm: {
+            payAmtToday: 2460, payAmtYest: 5030, mobilePct: "91.20%", cateRank: "第 18 名",
+            ordersToday: 26, ordersYest: 31, buyersToday: 21, buyersYest: 27,
+            uvToday: 318, uvYest: 363, pvToday: 1640, pvYest: 1890,
+            rank30d: 312, catePath: "服饰配件、饰品 · 耳钉 · 第二层级",
+            hourlyToday: [120, 210, 340, 520, 780, 1020, 1340, 1680, 1950, 2180, 2320, 2460],
+            hourlyYest: [150, 260, 480, 890, 1420, 2100, 2890, 3560, 4210, 4690, 4920, 5030],
+            rankSeries: [520, 490, 465, 440, 410, 395, 370, 355, 330, 312],
+            funnel: {
+              reveal: { val: "42,780", peer: "39,200", grade: "优秀", cls: "ok" },
+              ctr: { val: "11.40%", peer: "9.41%", grade: "优秀", cls: "ok" },
+              uv: { val: "2,310", peer: "1,629", grade: "优秀", cls: "ok" },
+              pv: { val: "6,840", peer: "5,338", grade: "优秀", cls: "ok" },
+              payRate: { val: "7.31%", peer: "6.69%", grade: "优秀", cls: "ok" },
+              buyers: { val: "142", peer: "109", grade: "优秀", cls: "ok" },
+              payAmt: { val: "¥31,650", peer: "¥18,871", grade: "优秀", cls: "ok" }
+            }
+          }
+        },
+        {
+          id: "s3", name: "夜兰饰品工坊", color: "#52525b", status: "paused", lastSync: "6 小时前 (快照)", liveCount: 92, lowStock: 9,
+          d7: { gmv: 9120, gmvDelta: -6.4, uv: 890, uvDelta: -4.1, reveal: 22810, ctr: 3.90, payRate: 4.52, orders: 54 },
+          series: {
+            gmv: [1480, 1410, 1360, 1290, 1240, 1180, 1160],
+            uv: [145, 138, 131, 126, 121, 115, 114],
+            reveal: [3650, 3420, 3310, 3260, 3190, 3010, 2970],
+            orders: [9, 8, 8, 8, 7, 7, 7]
+          },
+          todo: { shipping: 6, urgent: 2, urged: 1, unpaid: 2, refunds: 3 },
+          sycm: {
+            payAmtToday: 304, payAmtYest: 1160, mobilePct: "88.10%", cateRank: "100+",
+            ordersToday: 4, ordersYest: 7, buyersToday: 4, buyersYest: 6,
+            uvToday: 62, uvYest: 114, pvToday: 290, pvYest: 512,
+            rank30d: 2480, catePath: "服饰配件、饰品 · 耳扣 · 第一层级",
+            hourlyToday: [20, 40, 60, 90, 130, 180, 220, 260, 304, 304, 304, 304],
+            hourlyYest: [60, 110, 190, 310, 450, 620, 780, 920, 1040, 1110, 1150, 1160],
+            rankSeries: [2210, 2240, 2290, 2310, 2360, 2380, 2410, 2440, 2460, 2480],
+            funnel: {
+              reveal: { val: "22,810", peer: "56,746", grade: "极低", cls: "err" },
+              ctr: { val: "3.90%", peer: "9.41%", grade: "略低", cls: "warn" },
+              uv: { val: "890", peer: "1,629", grade: "略低", cls: "warn" },
+              pv: { val: "2,120", peer: "5,338", grade: "极低", cls: "err" },
+              payRate: { val: "4.52%", peer: "6.69%", grade: "略低", cls: "warn" },
+              buyers: { val: "38", peer: "109", grade: "极低", cls: "err" },
+              payAmt: { val: "¥9,120", peer: "¥18,871", grade: "极低", cls: "err" }
+            }
+          }
+        }
+      ];
+
+      const DIAG = [
+        { img: ASSET + "funingna1-copper-titanium-standard-thread-sku-product.jpg", code: "FN-2026-01", title: "高级感微镶四叶草耳骨钉（铜+钛内螺纹）", shop: "芙宁娜饰品2店", shopId: "s1", reveal: 4820, uv: 92, ctr: 1.91, payRate: 7.6, gmv: 1840, advice: "高曝光低点击（CTR 1.91%），但转化 7.6% 极强；建议进精编台换高对比主图", type: "warn", dest: "studio" },
+        { img: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg", code: "HG-8812", title: "森系绿玛瑙叠戴金条细手链（铜镀18K金）", shop: "恒光饰品旗舰店", shopId: "s2", reveal: 3610, uv: 83, ctr: 2.30, payRate: 6.0, gmv: 1420, advice: "官方诊断提示主图辨识度不足，建议叠场景光影重绘", type: "warn", dest: "studio" },
+        { img: ASSET + "funingna1-titanium-straight-hoop-no-charm-sku-product.jpg", code: "YL-3041", title: "316L钛钢直杆极简耳扣（轻奢冷淡风）", shop: "夜兰饰品工坊", shopId: "s3", reveal: 2940, uv: 168, ctr: 5.71, payRate: 1.19, gmv: 310, advice: "点击率达标但转化偏低 + 低库存告警，核对起订量与竞品价差", type: "err", dest: "studio" },
+        { img: ASSET + "funingna1-titanium-double-thread-sku-product.jpg", code: "ZY-1109", title: "法式双头微镶锆石锁骨耳钉", shop: "恒光饰品旗舰店", shopId: "s2", reveal: 6150, uv: 412, ctr: 6.70, payRate: 9.47, gmv: 5980, advice: "点击与转化双优爆款，适合交由 Agent 送入「爆款衍生」扩系列", type: "ok", dest: "derive" }
+      ];
+
+      const ARRIVALS = [
+        { id: "1108699425123", isoDate: "2026-12-16", date: "今天 18:34", price: "3.99", prevPrice: "4.60", moq: "1", sales: 47, salesDelta: 42, title: "红色植绒花朵BB夹高级感精致发饰发卡头饰流苏步摇夹子刘海碎发夹", shop: "祥源饰品", img: ASSET + "funingna1-curved-hoop-charm-sku-example.jpg", prevImg: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg", resonance: { clusterId: "c1", shops: 2 }, pulse: ["cover_swapped", "price_drop", "sales_surge"], priceDeltaPct: -13, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1109682988807", isoDate: "2026-12-16", date: "今天 11:42", price: "2.69", prevPrice: "", moq: "1", sales: 12, salesDelta: 0, title: "精致满钻发夹BB夹高级感发饰头饰配饰刘海碎发夹子韩系边夹发卡女", shop: "祥源饰品", img: ASSET + "hengguang-titanium-double-thread-example.jpg", prevImg: "", resonance: null, pulse: [], priceDeltaPct: null, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1107243626215", isoDate: "2026-12-15", date: "昨天 17:32", price: "3.09", prevPrice: "3.80", moq: "1", sales: 35, salesDelta: 29, title: "迷你双层蓝钻蝴蝶胸针高级感轻奢压襟衣饰配饰收腰扣别针饰品胸花", shop: "祥源饰品", img: ASSET + "funina1-copper-titanium-standard-thread-example.jpg", prevImg: "", resonance: { clusterId: "c2", shops: 3 }, pulse: ["price_drop", "sales_surge"], priceDeltaPct: -19, catalog: { status: "threat", label: "同款低价 -27%", ownCode: "FN-2026-01", ownPrice: "4.24" } },
+        { id: "1109482112633", isoDate: "2026-12-15", date: "昨天 17:26", price: "3.39", prevPrice: "", moq: "1", sales: 18, salesDelta: 15, title: "高级感精致山茶花飘带胸针女奢华衣饰收腰扣胸花配饰别针男女批发", shop: "祥源饰品", img: ASSET + "yelan-copper-titanium-standard-thread-example.jpg", prevImg: ASSET + "yelan-copper-titanium-standard-thread-sku-example.jpg", resonance: { clusterId: "c1", shops: 2 }, pulse: ["cover_swapped", "sales_surge"], priceDeltaPct: null, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1107259934965", isoDate: "2026-12-15", date: "昨天 19:49", price: "0.76", prevPrice: "", moq: "2", sales: 8, salesDelta: 0, title: "高清PE薄膜悬浮盒戒指项链耳饰手链收纳盒防尘氧化饰品包装礼品盒", shop: "姆想电子商务商行", img: ASSET + "hengguang-copper-titanium-external-thread-example.jpg", prevImg: "", resonance: null, pulse: [], priceDeltaPct: null, catalog: { status: "owned", label: "本店已有", ownCode: "PKG-008", ownPrice: "0.75" } },
+        { id: "1107231070903", isoDate: "2026-12-15", date: "昨天 17:16", price: "4.99", prevPrice: "", moq: "1", sales: 21, salesDelta: 19, title: "高级感蓝钻烟花胸针轻奢压襟衣饰配饰收腰扣高档别针饰品胸花批发", shop: "祥源饰品", img: ASSET + "hengguang-titanium-straight-hoop-example.jpg", prevImg: "", resonance: { clusterId: "c2", shops: 3 }, pulse: ["sales_surge"], priceDeltaPct: null, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1108844120311", isoDate: "2026-12-16", date: "今天 10:15", price: "3.45", prevPrice: "", moq: "2", sales: 14, salesDelta: 0, title: "法式蓝钻微镶双层蝴蝶耳骨钉轻奢小众锆石饰品批发", shop: "星月饰品厂", img: ASSET + "hengguang-copper-titanium-standard-thread-example.jpg", prevImg: "", resonance: { clusterId: "c2", shops: 3 }, pulse: [], priceDeltaPct: null, catalog: { status: "threat", label: "同款低价 -19%", ownCode: "FN-2026-01", ownPrice: "4.24" } },
+        { id: "1108991200452", isoDate: "2026-12-15", date: "昨天 21:08", price: "4.10", prevPrice: "", moq: "1", sales: 9, salesDelta: 0, title: "秋冬丝绒复古红花朵边夹女法式珍珠流苏刘海发夹配饰", shop: "星月饰品厂", img: ASSET + "yelan-curved-hoop-charm-sku-example.jpg", prevImg: "", resonance: { clusterId: "c1", shops: 2 }, pulse: [], priceDeltaPct: null, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1106937046843", isoDate: "2026-12-14", date: "12-14 18:15", price: "6.09", prevPrice: "", moq: "1", sales: 64, salesDelta: 0, title: "绿色水钻发夹高级感精致发饰发卡古风流苏头饰夹子刘海鸭嘴夹批发", shop: "祥源饰品", img: ASSET + "hengguang-curved-hoop-charm-sku-example.jpg", prevImg: "", resonance: null, pulse: [], priceDeltaPct: null, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1105218830104", isoDate: "2026-12-11", date: "12-11 15:40", price: "4.35", prevPrice: "4.90", moq: "2", sales: 118, salesDelta: 31, title: "法式珍珠星芒镂空钛钢耳扣小众冷淡风不掉色高级耳饰", shop: "星月饰品厂", img: ASSET + "zhengyue-copper-titanium-extended-thread-sku-example.jpg", prevImg: "", resonance: null, pulse: ["price_drop", "sales_surge"], priceDeltaPct: -11, catalog: { status: "gap", label: "本店缺口" } },
+        { id: "1102149087712", isoDate: "2026-12-02", date: "12-02 14:20", price: "3.79", prevPrice: "", moq: "1", sales: 245, salesDelta: 0, title: "复古巴洛克锆石十字架吊坠耳圈钛钢防过敏男女潮牌耳钉", shop: "祥源饰品", img: ASSET + "yelan-copper-titanium-extended-thread-example.jpg", prevImg: "", resonance: null, pulse: [], priceDeltaPct: null, catalog: { status: "owned", label: "本店已有", ownCode: "ZY-1109", ownPrice: "5.10" } }
+      ];
+
+      const TEMPLATES = [
+        { id: "hg-std", kind: "cover", shop: "恒光", name: "恒光铜+钛内螺纹主图", blank: ASSET + "hengguang-copper-titanium-standard-thread-blank.png", example: ASSET + "hengguang-copper-titanium-standard-thread-example.jpg", claims: ["G23", "F136"] },
+        { id: "hg-ext", kind: "cover", shop: "恒光", name: "恒光加长牙主图", blank: ASSET + "hengguang-copper-titanium-extended-thread-blank.png", example: ASSET + "hengguang-copper-titanium-extended-thread-example.jpg", claims: ["G23", "F136"] },
+        { id: "hg-out", kind: "cover", shop: "恒光", name: "恒光外螺纹(无牌号)", blank: ASSET + "hengguang-copper-titanium-external-thread-blank.png", example: ASSET + "hengguang-copper-titanium-external-thread-example.jpg", claims: [] },
+        { id: "fn-std", kind: "cover", shop: "芙宁娜1", name: "芙宁娜1 正常牙主图", blank: ASSET + "funina1-copper-titanium-standard-thread-blank.png", example: ASSET + "funina1-copper-titanium-standard-thread-example.jpg", claims: ["G23", "F136"] },
+        { id: "yl-std", kind: "cover", shop: "夜兰", name: "夜兰正常牙主图", blank: ASSET + "yelan-copper-titanium-standard-thread-blank.png", example: ASSET + "yelan-copper-titanium-standard-thread-example.jpg", claims: ["G23", "F136"] },
+        { id: "hg-hoop", kind: "cover", shop: "恒光", name: "恒光钛钢耳扣主图", blank: ASSET + "hengguang-titanium-straight-hoop-blank.png", example: ASSET + "hengguang-titanium-straight-hoop-example.jpg", claims: ["316L"] },
+        { id: "hg-sku", kind: "sku", shop: "恒光", name: "恒光正常牙 SKU 图", blank: ASSET + "hengguang-copper-titanium-standard-thread-sku-blank.png", example: ASSET + "hengguang-copper-titanium-standard-thread-sku-example.jpg", claims: ["G23", "F136"] },
+        { id: "fn-sku", kind: "sku", shop: "芙宁娜1", name: "芙宁娜1 正常牙 SKU", blank: ASSET + "funingna1-copper-titanium-standard-thread-sku-blank.png", example: ASSET + "funingna1-copper-titanium-standard-thread-sku-example.jpg", claims: ["G23", "F136"] },
+        { id: "yl-sku", kind: "sku", shop: "夜兰", name: "夜兰正常牙 SKU", blank: ASSET + "yelan-copper-titanium-standard-thread-sku-blank.png", example: ASSET + "yelan-copper-titanium-standard-thread-sku-example.jpg", claims: ["G23", "F136"] },
+        { id: "zy-sku", kind: "sku", shop: "正樾", name: "正樾加长牙 SKU", blank: ASSET + "zhengyue-copper-titanium-extended-thread-sku-blank.png", example: ASSET + "zhengyue-copper-titanium-extended-thread-sku-example.jpg", claims: ["G23", "F136"] }
+      ];
+
+      const PRODUCTS = [
+        {
+          id: "FN-2026-01", name: "高级感微镶四叶草耳骨钉（铜+钛内螺纹）", category: "耳钉", material: "F136钛钢+铜", status: "pending", revId: "",
+          originals: [{ label: "实拍 A", url: ASSET + "funingna1-copper-titanium-standard-thread-sku-product.jpg" }, { label: "实拍 B", url: ASSET + "funingna1-copper-titanium-extended-thread-sku-product.jpg" }],
+          sceneRef: ASSET + "yelan-copper-titanium-standard-thread-example.jpg",
+          gallery: [
+            { url: ASSET + "funina1-copper-titanium-standard-thread-example.jpg", v1: ASSET + "funingna1-copper-titanium-standard-thread-sku-product.jpg", ver: "v2", tpl: null, mark: null },
+            { url: ASSET + "hengguang-copper-titanium-standard-thread-example.jpg", v1: ASSET + "hengguang-copper-titanium-standard-thread-sku-product.jpg", ver: "v2", tpl: null, mark: null },
+            { url: ASSET + "yelan-copper-titanium-extended-thread-example.jpg", v1: ASSET + "funingna1-copper-titanium-extended-thread-sku-product.jpg", ver: "v2", tpl: null, mark: null },
+            { url: ASSET + "hengguang-copper-titanium-external-thread-example.jpg", v1: ASSET + "hengguang-copper-titanium-external-thread-sku-product.jpg", ver: "v2", tpl: null, mark: null }
+          ],
+          skus: [
+            { img: ASSET + "funingna1-copper-titanium-standard-thread-sku-product.jpg", code: "FN-01-G", name: "浅金色·单只", size: "6mm", price: "4.24", stock: "120" },
+            { img: ASSET + "funingna1-copper-titanium-extended-thread-sku-product.jpg", code: "FN-01-S", name: "白金色·单只", size: "8mm", price: "4.50", stock: "85" }
+          ]
+        },
+        {
+          id: "HG-8812", name: "森系绿玛瑙叠戴金条细手链（铜镀18K金）", category: "手链", material: "铜镀18K金（无钛钢）", status: "pending", revId: "",
+          originals: [{ label: "手链实拍", url: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg" }],
+          sceneRef: ASSET + "hengguang-copper-titanium-external-thread-example.jpg",
+          gallery: [
+            { url: ASSET + "funingna1-curved-hoop-charm-sku-example.jpg", v1: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg", ver: "v2", tpl: null, mark: null },
+            { url: ASSET + "hengguang-curved-hoop-charm-sku-example.jpg", v1: ASSET + "hengguang-curved-hoop-charm-sku-product.jpg", ver: "v2", tpl: null, mark: null }
+          ],
+          skus: [{ img: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg", code: "HG-8812-GR", name: "抹茶绿石双链", size: "17+7cm", price: "7.80", stock: "240" }]
+        },
+        {
+          id: "YL-3041", name: "316L钛钢直杆极简耳扣（轻奢冷淡风）", category: "耳扣", material: "316L钛钢", status: "rework", revId: "rev_94a8c12e",
+          originals: [{ label: "耳扣实拍", url: ASSET + "funingna1-titanium-straight-hoop-no-charm-sku-product.jpg" }],
+          sceneRef: ASSET + "hengguang-titanium-straight-hoop-example.jpg",
+          gallery: [
+            { url: ASSET + "hengguang-titanium-straight-hoop-example.jpg", v1: ASSET + "funingna1-titanium-straight-hoop-no-charm-sku-product.jpg", ver: "v2", tpl: null, mark: { status: "issue", tags: ["光影发假"], note: "金属边缘有白边，请重跑自然接触阴影" } },
+            { url: ASSET + "hengguang-titanium-double-thread-example.jpg", v1: ASSET + "funingna1-titanium-double-thread-sku-product.jpg", ver: "v2", tpl: null, mark: { status: "ok", tags: [], note: "" } }
+          ],
+          skus: [{ img: ASSET + "funingna1-titanium-straight-hoop-no-charm-sku-product.jpg", code: "YL-3041-8", name: "银色直杆 8mm", size: "8mm", price: "3.20", stock: "500" }]
+        },
+        {
+          id: "ZY-1109", name: "法式双头微镶锆石锁骨耳钉", category: "耳钉", material: "F136钛钢+铜", status: "approved", revId: "",
+          originals: [{ label: "实拍原图", url: ASSET + "funingna1-titanium-double-thread-sku-product.jpg" }],
+          sceneRef: ASSET + "zhengyue-copper-titanium-extended-thread-sku-example.jpg",
+          gallery: [{ url: ASSET + "zhengyue-copper-titanium-extended-thread-sku-example.jpg", v1: ASSET + "funingna1-titanium-double-thread-sku-product.jpg", ver: "v2", tpl: "hg-std", mark: { status: "ok", tags: [], note: "" } }],
+          skus: [{ img: ASSET + "funingna1-titanium-double-thread-sku-product.jpg", code: "ZY-1109-W", name: "闪钻银", size: "6mm", price: "5.10", stock: "160" }]
+        }
+      ];
+
+      const DERIVATIONS = [
+        {
+          code: "0001", name: "祥源 · 蓝钻蝴蝶胸针", price: "¥3.09", img: ASSET + "funingna1-curved-hoop-charm-sku-product.jpg",
+          prompt: "基于蓝钻蝴蝶结构衍生 5 款轻奢耳饰/胸针：珍珠吊坠、黑玛瑙撞色、镂空金边、森系绿石、粉贝母夏季款。",
+          items: [
+            { status: "ok", url: ASSET + "funina1-copper-titanium-standard-thread-example.jpg", picked: true },
+            { status: "ok", url: ASSET + "hengguang-copper-titanium-standard-thread-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "yelan-copper-titanium-standard-thread-example.jpg", picked: true },
+            { status: "ok", url: ASSET + "hengguang-copper-titanium-extended-thread-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "yelan-copper-titanium-extended-thread-example.jpg", picked: false }
+          ]
+        },
+        {
+          code: "0002", name: "祥源 · 山茶花飘带胸针", price: "¥3.39", img: ASSET + "hengguang-copper-titanium-standard-thread-sku-product.jpg",
+          prompt: "提取山茶花廓形做 5 组小众高级感衍生，米白棚拍背景方便工厂打样。",
+          items: [
+            { status: "ok", url: ASSET + "hengguang-titanium-straight-hoop-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "hengguang-titanium-double-thread-example.jpg", picked: true },
+            { status: "ok", url: ASSET + "hengguang-copper-titanium-external-thread-example.jpg", picked: false },
+            { status: "run", url: "", picked: false },
+            { status: "empty", url: "", picked: false }
+          ]
+        },
+        {
+          code: "0003", name: "祥源 · 红色植绒花朵BB夹", price: "¥3.99", img: ASSET + "hengguang-curved-hoop-charm-sku-product.jpg",
+          prompt: "新中式植绒发夹做 5 款流苏与满钻变体，保持批发爆款结构。",
+          items: [
+            { status: "ok", url: ASSET + "funingna1-curved-hoop-charm-sku-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "hengguang-curved-hoop-charm-sku-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "yelan-curved-hoop-charm-sku-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "zhengyue-copper-titanium-extended-thread-sku-example.jpg", picked: false },
+            { status: "ok", url: ASSET + "funingna1-copper-titanium-standard-thread-sku-example.jpg", picked: false }
+          ]
+        }
+      ];
+
+      const S = {
+        nav: "overview",
+        ovTab: "all", // all | single | radar
+        singleShop: "s1",
+        days: 7,
+        metric: "gmv",
+        bottomTab: "shops",
+        rPeriod: "recent", // recent | 7d | 30d | all | custom
+        rFrom: "2026-12-15",
+        rTo: "2026-12-16",
+        rSig: "all",
+        rCluster: "",
+        rQuery: "",
+        agentOn: true,
+        qFilter: "all",
+        qQuery: "",
+        prodId: PRODUCTS[0].id,
+        origIdx: 0,
+        imgIdx: 0,
+        sMode: "main",
+        flagOpen: false,
+        flagTags: new Set(),
+        flagNote: "",
+        rtab: "tpl",
+        tplKind: "cover",
+        tplShop: "全部",
+        prevTplId: null,
+        scale: 94,
+        ring: false,
+        ringText: "17+7cm",
+        derivePickedOnly: false,
+        customPng: ""
+      };
+
+      const $ = id => document.getElementById(id);
+      const esc = v => String(v || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m]));
+      const curProd = () => PRODUCTS.find(p => p.id === S.prodId) || PRODUCTS[0];
+      const curImg = () => curProd().gallery[S.imgIdx] || curProd().gallery[0];
+      const getTpl = id => TEMPLATES.find(t => t.id === id) || null;
+
+      let tt;
+      function toast(msg) {
+        const el = $("toast"); el.textContent = msg; el.hidden = false;
+        clearTimeout(tt); tt = setTimeout(() => { el.hidden = true; }, 2200);
+      }
+      function zoom(url, cap) { $("zoomImg").src = url; $("zoomCap").textContent = cap || ""; $("zoomMask").hidden = false; }
+
+      function setNav(n) {
+        S.nav = n;
+        document.querySelectorAll(".nav-link").forEach(b => b.classList.toggle("active", b.dataset.nav === n));
+        $("viewOverview").hidden = n !== "overview";
+        $("viewDerive").hidden = n !== "derive";
+        $("viewStudio").hidden = n !== "studio";
+        if (n === "overview") renderOv();
+        if (n === "derive") renderDerive();
+        if (n === "studio") renderStudio();
+      }
+
+      /* ==================== CLEAN SVG CHARTS (21st.dev Analytics Bento Style) ==================== */
+      function svgMultiLine(shops, metric, mult) {
+        const W = 720, H = 200, l = 48, r = 14, t = 14, b = 26;
+        const dates = ["12-10", "12-11", "12-12", "12-13", "12-14", "12-15", "12-16"];
+        const vals = shops.flatMap(s => s.series[metric].map(v => Math.round(v * mult)));
+        const max = Math.max(10, ...vals) * 1.12;
+        const x = i => l + (i / (dates.length - 1)) * (W - l - r);
+        const y = v => t + (1 - v / max) * (H - t - b);
+        const grid = [0, 0.33, 0.66, 1].map(f => {
+          const yy = t + f * (H - t - b), vv = Math.round(max * (1 - f));
+          const lb = (metric === "gmv" ? "¥" : "") + (vv >= 1000 ? (vv / 1000).toFixed(1) + "k" : vv);
+          return `<line x1="${l}" y1="${yy.toFixed(1)}" x2="${W - r}" y2="${yy.toFixed(1)}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3"/>
+                  <text x="${l - 8}" y="${(yy + 3).toFixed(1)}" fill="#52525b" font-size="10" text-anchor="end" font-family="monospace">${lb}</text>`;
+        }).join("");
+        const xl = dates.map((d, i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}" fill="#52525b" font-size="10" text-anchor="middle" font-family="monospace">${d}</text>`).join("");
+        const paths = shops.map((s, si) => {
+          const pts = s.series[metric].map((v, i) => [x(i), y(Math.round(v * mult)), Math.round(v * mult)]);
+          const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+          const area = si === 0 ? `<path d="${d} L ${pts[pts.length - 1][0].toFixed(1)} ${(H - b).toFixed(1)} L ${pts[0][0].toFixed(1)} ${(H - b).toFixed(1)} Z" fill="url(#gArea)"/>` : "";
+          const dots = pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="${s.color}" stroke="#09090b" stroke-width="1.5"><title>${s.name} ${dates[i]}: ${metric === "gmv" ? "¥" : ""}${p[2].toLocaleString()}</title></circle>`).join("");
+          return `${area}<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.9" stroke-linejoin="round"/>${dots}`;
+        }).join("");
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none">
+          <defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fafafa" stop-opacity="0.10"/><stop offset="100%" stop-color="#fafafa" stop-opacity="0"/></linearGradient></defs>
+          ${grid}${xl}${paths}</svg>`;
+      }
+
+      function svgHourly(tod, yest) {
+        const W = 380, H = 122, l = 38, r = 8, t = 10, b = 18;
+        const max = Math.max(100, ...tod, ...yest) * 1.12;
+        const x = i => l + (i / (tod.length - 1)) * (W - l - r);
+        const y = v => t + (1 - v / max) * (H - t - b);
+        const yD = yest.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+        const tD = tod.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none">
+          <line x1="${l}" y1="${t}" x2="${W - r}" y2="${t}" stroke="rgba(255,255,255,0.05)"/>
+          <line x1="${l}" y1="${(t + (H - t - b) / 2).toFixed(1)}" x2="${W - r}" y2="${(t + (H - t - b) / 2).toFixed(1)}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3"/>
+          <text x="${l - 6}" y="${t + 4}" fill="#52525b" font-size="9" text-anchor="end" font-family="monospace">${Math.round(max)}</text>
+          <text x="${l - 6}" y="${H - b}" fill="#52525b" font-size="9" text-anchor="end" font-family="monospace">0</text>
+          <text x="${l}" y="${H - 4}" fill="#52525b" font-size="9" font-family="monospace">00:00</text>
+          <text x="${((l + W - r) / 2).toFixed(0)}" y="${H - 4}" fill="#52525b" font-size="9" text-anchor="middle" font-family="monospace">12:00</text>
+          <text x="${W - r}" y="${H - 4}" fill="#52525b" font-size="9" text-anchor="end" font-family="monospace">23:00</text>
+          <path d="${yD}" fill="none" stroke="#52525b" stroke-width="1.4" stroke-dasharray="3 3"/>
+          <path d="${tD}" fill="none" stroke="#fafafa" stroke-width="2"/>
+        </svg>`;
+      }
+
+      function svgRank(ranks) {
+        const W = 320, H = 122, l = 6, r = 6, t = 12, b = 18;
+        const min = Math.min(...ranks) * 0.9, max = Math.max(...ranks) * 1.05;
+        const x = i => l + (i / (ranks.length - 1)) * (W - l - r);
+        const y = v => t + ((v - min) / Math.max(1, max - min)) * (H - t - b);
+        let d = `M ${x(0).toFixed(1)} ${y(ranks[0]).toFixed(1)}`;
+        for (let i = 1; i < ranks.length; i++) d += ` H ${x(i).toFixed(1)} V ${y(ranks[i]).toFixed(1)}`;
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="none">
+          <path d="${d} V ${(H - b).toFixed(1)} H ${x(0).toFixed(1)} Z" fill="rgba(167,139,250,0.09)"/>
+          <path d="${d}" fill="none" stroke="#a78bfa" stroke-width="1.8"/>
+          <text x="${l}" y="${H - 4}" fill="#52525b" font-size="9" font-family="monospace">11-16</text>
+          <text x="${W - r}" y="${H - 4}" fill="#52525b" font-size="9" text-anchor="end" font-family="monospace">12-15</text>
+        </svg>`;
+      }
+
+      /* ==================== RENDER OVERVIEW ==================== */
+      function renderOv() {
+        document.querySelectorAll("#ovTabs .utab").forEach(b => b.classList.toggle("active", b.dataset.ov === S.ovTab));
+        $("ovHeadRight").hidden = S.ovTab === "radar";
+        $("singleShopSel").hidden = S.ovTab !== "single";
+        $("singleShopSel").value = S.singleShop;
+        $("radarCntBadge").textContent = String(ARRIVALS.length);
+        document.querySelectorAll("#daysSeg button").forEach(b => b.classList.toggle("active", Number(b.dataset.days) === S.days));
+
+        const body = $("ovBody");
+        const mult = S.days === 7 ? 1 : S.days === 14 ? 1.92 : 4.15;
+
+        if (S.ovTab === "all") {
+          const gmv = Math.round(SHOPS.reduce((a, s) => a + s.d7.gmv, 0) * mult);
+          const uv = Math.round(SHOPS.reduce((a, s) => a + s.d7.uv, 0) * mult);
+          const rev = Math.round(SHOPS.reduce((a, s) => a + s.d7.reveal, 0) * mult);
+          const ord = Math.round(SHOPS.reduce((a, s) => a + s.d7.orders, 0) * mult);
+          const toShip = SHOPS.reduce((a, s) => a + s.todo.shipping, 0);
+          const urgent = SHOPS.reduce((a, s) => a + s.todo.urgent, 0);
+          const ctr = rev ? ((uv / rev) * 100).toFixed(2) : "0.00";
+          const pay = uv ? ((ord / uv) * 100).toFixed(2) : "0.00";
+          const maxGmv = Math.max(...SHOPS.map(s => s.d7.gmv));
+
+          body.innerHTML = `
+            <div class="kpi-strip">
+              <div class="kpi-cell">
+                <div class="kpi-lbl"><span>全店总 GMV · 近 ${S.days} 天</span><span class="num">${SHOPS.length} 店汇总</span></div>
+                <div class="kpi-val-row"><span class="kpi-val num">¥${gmv.toLocaleString()}</span><span class="kpi-delta up num">+14.8%</span></div>
+                <div class="kpi-foot"><span>总订单 ${ord.toLocaleString()}</span><span>客单 ¥${ord ? Math.round(gmv / ord) : 0}</span></div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-lbl"><span>全店总访客 UV</span><span>生意参谋</span></div>
+                <div class="kpi-val-row"><span class="kpi-val num">${uv.toLocaleString()}</span><span class="kpi-delta up num">+11.2%</span></div>
+                <div class="kpi-foot"><span>总展现 ${rev.toLocaleString()}</span><span>日均 ${Math.round(uv / S.days)}</span></div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-lbl"><span>综合点击率 CTR</span><span>同行均值 4.2%</span></div>
+                <div class="kpi-val-row"><span class="kpi-val num">${ctr}%</span><span class="kpi-foot num" style="color:var(--fg-muted);">转化 ${pay}%</span></div>
+                <div class="kpi-foot"><span>高转低点款 2 款</span><span>低库存预警 16 款</span></div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-lbl"><span>今日全店待发货</span><span class="tag err">急 ${urgent}</span></div>
+                <div class="kpi-val-row"><span class="kpi-val num">${toShip}</span><span class="kpi-foot">单待发</span></div>
+                <div class="kpi-foot"><span>竞品预警 2 条</span><button type="button" class="btn subtle sm" style="height:20px;font-size:11px;" data-ov="single">切单店详情</button></div>
+              </div>
+            </div>
+
+            <div class="grid-12">
+              <div class="bento col-8">
+                <div class="bento-head">
+                  <div>
+                    <div class="bento-title">多店趋势曲线</div>
+                    <div class="bento-sub">悬停数据点查看各店每日明细 · 点击图例进入单店驾驶舱</div>
+                  </div>
+                  <div class="seg" id="metricSeg">
+                    <button type="button" class="${S.metric === "gmv" ? "active" : ""}" data-metric="gmv">GMV</button>
+                    <button type="button" class="${S.metric === "uv" ? "active" : ""}" data-metric="uv">访客 UV</button>
+                    <button type="button" class="${S.metric === "reveal" ? "active" : ""}" data-metric="reveal">展现</button>
+                    <button type="button" class="${S.metric === "orders" ? "active" : ""}" data-metric="orders">订单</button>
+                  </div>
+                </div>
+                <div class="chart-canvas">${svgMultiLine(SHOPS, S.metric, mult / (S.days / 7))}</div>
+                <div class="legend-row">
+                  ${SHOPS.map(s => `<span class="legend-item" data-go-shop="${esc(s.id)}"><i class="ldot" style="background:${s.color};"></i>${esc(s.name)}</span>`).join("")}
+                </div>
+              </div>
+
+              <div class="bento col-4">
+                <div class="bento-head">
+                  <div class="bento-title">经营建议与待处理</div>
+                  <span class="bento-sub num">3 项</span>
+                </div>
+                <div class="insight-list">
+                  <div class="insight-row">
+                    <div>
+                      <div class="insight-h"><span class="status-dot err"></span>夜兰饰品工坊需重新核验</div>
+                      <div class="insight-p">登录态失效已自动静默暂停该店，其余两店正常同步。</div>
+                    </div>
+                    <button type="button" class="btn sm" data-act="reverify">核验</button>
+                  </div>
+                  <div class="insight-row">
+                    <div>
+                      <div class="insight-h"><span class="status-dot warn"></span>2 款高曝光低点击待换图</div>
+                      <div class="insight-p">FN-2026-01 转化 7.6% 但 CTR 仅 1.91%，换主图性价比最高。</div>
+                    </div>
+                    <button type="button" class="btn subtle sm" data-nav="studio">改图</button>
+                  </div>
+                  <div class="insight-row">
+                    <div>
+                      <div class="insight-h"><span class="status-dot ok"></span>竞品蓝钻蝴蝶降价 27%</div>
+                      <div class="insight-p">3 家竞对撞款且昨日销 +29，建议核价或走爆款衍生。</div>
+                    </div>
+                    <button type="button" class="btn subtle sm" data-ov="radar" data-rsig-jump="threat">查看</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bento">
+              <div class="bento-head">
+                <div class="seg">
+                  <button type="button" class="${S.bottomTab === "shops" ? "active" : ""}" data-btab="shops">各店铺横向对比</button>
+                  <button type="button" class="${S.bottomTab === "diag" ? "active" : ""}" data-btab="diag">全店单品流量诊断 (${DIAG.length})</button>
+                </div>
+                <span class="bento-sub">后台按小时静默同步生意参谋与卖家待办</span>
+              </div>
+              ${S.bottomTab === "shops" ? `
+                <table class="tbl">
+                  <thead><tr><th>店铺</th><th>状态</th><th>待发货</th><th>近 ${S.days} 日 GMV</th><th>访客 UV</th><th>点击率 CTR</th><th>支付转化</th><th>低库存</th><th></th></tr></thead>
+                  <tbody>
+                    ${SHOPS.map(s => `<tr>
+                      <td class="tbl-strong"><i class="ldot" style="background:${s.color};margin-right:8px;"></i>${esc(s.name)}</td>
+                      <td><span class="tag ${s.status === "paused" ? "err" : "ok"}"><span class="status-dot ${s.status === "paused" ? "err" : "ok"}"></span>${s.status === "paused" ? "需重登" : "在线"}</span></td>
+                      <td class="num tbl-strong">${s.todo.shipping} ${s.todo.urgent ? `<span style="color:var(--rose);font-size:11px;">(急 ${s.todo.urgent})</span>` : ""}</td>
+                      <td class="num tbl-strong">¥${Math.round(s.d7.gmv * mult).toLocaleString()}<span class="mini-bar"><i style="width:${Math.round((s.d7.gmv / maxGmv) * 100)}%;"></i></span></td>
+                      <td class="num">${Math.round(s.d7.uv * mult).toLocaleString()}</td>
+                      <td class="num">${s.d7.ctr.toFixed(2)}%</td>
+                      <td class="num">${s.d7.payRate.toFixed(2)}%</td>
+                      <td class="num">${s.lowStock} 款</td>
+                      <td style="text-align:right;"><button type="button" class="btn subtle sm" data-go-shop="${esc(s.id)}">进入单店 →</button></td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>` : `
+                <table class="tbl">
+                  <thead><tr><th>商品</th><th>店铺</th><th>展现</th><th>UV</th><th>CTR</th><th>转化</th><th>GMV</th><th>建议</th><th></th></tr></thead>
+                  <tbody>
+                    ${DIAG.map(d => `<tr>
+                      <td><div style="display:flex;align-items:center;gap:10px;"><img src="${esc(d.img)}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;border:1px solid var(--hairline);"><div><div class="tbl-strong" style="max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.title)}</div><div class="num" style="font-size:11px;color:var(--fg-subtle);">${esc(d.code)}</div></div></div></td>
+                      <td>${esc(d.shop)}</td>
+                      <td class="num">${d.reveal.toLocaleString()}</td>
+                      <td class="num">${d.uv}</td>
+                      <td class="num" style="color:${d.ctr < 3 ? "var(--amber)" : "var(--fg)"};">${d.ctr.toFixed(2)}%</td>
+                      <td class="num" style="color:${d.payRate < 2 ? "var(--rose)" : "var(--fg)"};">${d.payRate.toFixed(2)}%</td>
+                      <td class="num tbl-strong">¥${d.gmv.toLocaleString()}</td>
+                      <td style="max-width:280px;font-size:11.5px;line-height:1.45;">${esc(d.advice)}</td>
+                      <td style="text-align:right;"><button type="button" class="btn subtle sm" data-nav="${d.dest}">${d.dest === "derive" ? "去衍生" : "去改图"}</button></td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>`}
+            </div>
+          `;
+        } else if (S.ovTab === "single") {
+          const shop = SHOPS.find(s => s.id === S.singleShop) || SHOPS[0];
+          const sy = shop.sycm, f = sy.funnel, td = shop.todo;
+          const sDiag = DIAG.filter(d => d.shopId === shop.id);
+
+          body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div class="seg">
+                ${SHOPS.map(s => `<button type="button" class="${s.id === shop.id ? "active" : ""}" data-go-shop="${esc(s.id)}">${esc(s.name)}</button>`).join("")}
+              </div>
+              <span style="font-size:11.5px;color:var(--fg-subtle);">最近静默同步：${esc(shop.lastSync)} · 在售 ${shop.liveCount} 款 · 低库存 ${shop.lowStock} 款</span>
+            </div>
+
+            <!-- 5-Cell Order Todo Strip (Directly mapped to ali1688-seller-data ORDER_FIELDS!) -->
+            <div class="todo-strip">
+              <div class="todo-cell"><span>今日待发货</span><b class="num">${td.shipping}</b><small style="color:${td.urgent ? "var(--rose)" : "var(--fg-subtle)"};">即将超时 ${td.urgent} 单</small></div>
+              <div class="todo-cell"><span>买家催发货</span><b class="num">${td.urged}</b><small>优先打单发出</small></div>
+              <div class="todo-cell"><span>待买家付款</span><b class="num">${td.unpaid}</b><small>可核对运费/阶梯价</small></div>
+              <div class="todo-cell"><span>退款 / 维权中</span><b class="num" style="color:${td.refunds >= 2 ? "var(--rose)" : "var(--fg)"};">${td.refunds}</b><small>人工核对售后</small></div>
+              <div class="todo-cell"><span>低库存预警</span><b class="num" style="color:${shop.lowStock >= 5 ? "var(--amber)" : "var(--fg)"};">${shop.lowStock}</b><small>在售 ${shop.liveCount} 款</small></div>
+            </div>
+
+            <!-- SYCM Row 1: Realtime Overview + 30-Day Rank -->
+            <div class="grid-12">
+              <div class="bento col-8">
+                <div class="bento-head">
+                  <div>
+                    <div class="bento-title">生意参谋 · 今日实时概况</div>
+                    <div class="bento-sub">无线占比 ${esc(sy.mobilePct)} · 二级类目排行 ${esc(sy.cateRank)}</div>
+                  </div>
+                  <span class="bento-sub"><span style="color:var(--fg);">━━ 今日</span> &nbsp; ┈ 昨日</span>
+                </div>
+                <div class="rt-split">
+                  <div style="display:flex;flex-direction:column;gap:6px;">
+                    <span style="font-size:11.5px;color:var(--fg-muted);">今日支付金额 (元)</span>
+                    <span class="kpi-val num">¥${sy.payAmtToday.toLocaleString()}</span>
+                    <span style="font-size:11.5px;color:var(--fg-subtle);" class="num">昨日全天 ¥${sy.payAmtYest.toLocaleString()}</span>
+                    <div style="height:122px;margin-top:6px;">${svgHourly(sy.hourlyToday, sy.hourlyYest)}</div>
+                  </div>
+                  <div class="rt-grid-4">
+                    <div class="rt-tile"><span>支付订单数</span><b class="num">${sy.ordersToday}</b><small class="num">昨 ${sy.ordersYest}</small></div>
+                    <div class="rt-tile"><span>支付买家数</span><b class="num">${sy.buyersToday}</b><small class="num">昨 ${sy.buyersYest}</small></div>
+                    <div class="rt-tile"><span>实时访客数</span><b class="num">${sy.uvToday}</b><small class="num">昨 ${sy.uvYest}</small></div>
+                    <div class="rt-tile"><span>实时浏览量</span><b class="num">${sy.pvToday}</b><small class="num">昨 ${sy.pvYest}</small></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bento col-4">
+                <div class="bento-head">
+                  <div class="bento-title">近 30 天支付金额排名</div>
+                  <span class="bento-sub">截至昨日</span>
+                </div>
+                <div>
+                  <div class="kpi-val num">第 ${sy.rank30d.toLocaleString()} 名</div>
+                  <div style="font-size:11.5px;color:var(--fg-subtle);margin-top:4px;">${esc(sy.catePath)}</div>
+                </div>
+                <div style="height:122px;margin-top:auto;">${svgRank(sy.rankSeries)}</div>
+              </div>
+            </div>
+
+            <!-- SYCM Row 2: Shop Diagnosis Funnel (Self vs Peer) + Single-Shop Product Diagnosis -->
+            <div class="grid-12">
+              <div class="bento col-7">
+                <div class="bento-head">
+                  <div class="bento-title">店铺诊断漏斗 · 本店 vs 同行（近 ${S.days} 天）</div>
+                  <span class="bento-sub">展现 → 访问 → 支付</span>
+                </div>
+                <div class="funnel-list">
+                  <div class="funnel-row">
+                    <div class="funnel-step"><span>展现</span><small>STEP 01</small></div>
+                    <div class="funnel-conv">
+                      <span style="font-size:11px;color:var(--fg-subtle);">点击转化率 <span class="tag ${f.ctr.cls}" style="padding:0 5px;font-size:10px;">${esc(f.ctr.grade)}</span></span>
+                      <span class="funnel-conv-val num">${esc(f.ctr.val)}</span>
+                      <span class="fp-sub num">同行 ${esc(f.ctr.peer)}</span>
+                    </div>
+                    <div class="funnel-peers">
+                      <div class="fp-item">
+                        <div class="fp-top">展现次数 <span class="tag ${f.reveal.cls}" style="padding:0 5px;font-size:10px;">${esc(f.reveal.grade)}</span></div>
+                        <div class="fp-val num">${esc(f.reveal.val)}</div>
+                        <div class="fp-sub num">同行 ${esc(f.reveal.peer)}</div>
+                      </div>
+                      <div class="fp-item" style="justify-content:center;font-size:11.5px;color:var(--fg-muted);">
+                        ${f.ctr.cls === "ok" ? "主图点击优于同行，可加大上新扩展现" : "主图点击偏低，优先在精编台换图"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="funnel-row">
+                    <div class="funnel-step"><span>访问</span><small>STEP 02</small></div>
+                    <div class="funnel-conv">
+                      <span style="font-size:11px;color:var(--fg-subtle);">支付转化率 <span class="tag ${f.payRate.cls}" style="padding:0 5px;font-size:10px;">${esc(f.payRate.grade)}</span></span>
+                      <span class="funnel-conv-val num">${esc(f.payRate.val)}</span>
+                      <span class="fp-sub num">同行 ${esc(f.payRate.peer)}</span>
+                    </div>
+                    <div class="funnel-peers">
+                      <div class="fp-item">
+                        <div class="fp-top">访客数 <span class="tag ${f.uv.cls}" style="padding:0 5px;font-size:10px;">${esc(f.uv.grade)}</span></div>
+                        <div class="fp-val num">${esc(f.uv.val)}</div>
+                        <div class="fp-sub num">同行 ${esc(f.uv.peer)}</div>
+                      </div>
+                      <div class="fp-item">
+                        <div class="fp-top">浏览量 <span class="tag ${f.pv.cls}" style="padding:0 5px;font-size:10px;">${esc(f.pv.grade)}</span></div>
+                        <div class="fp-val num">${esc(f.pv.val)}</div>
+                        <div class="fp-sub num">同行 ${esc(f.pv.peer)}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="funnel-row">
+                    <div class="funnel-step"><span>支付</span><small>STEP 03</small></div>
+                    <div class="funnel-conv">
+                      <span style="font-size:11px;color:var(--fg-subtle);">支付金额 <span class="tag ${f.payAmt.cls}" style="padding:0 5px;font-size:10px;">${esc(f.payAmt.grade)}</span></span>
+                      <span class="funnel-conv-val num">${esc(f.payAmt.val)}</span>
+                      <span class="fp-sub num">同行 ${esc(f.payAmt.peer)}</span>
+                    </div>
+                    <div class="funnel-peers">
+                      <div class="fp-item">
+                        <div class="fp-top">支付买家数 <span class="tag ${f.buyers.cls}" style="padding:0 5px;font-size:10px;">${esc(f.buyers.grade)}</span></div>
+                        <div class="fp-val num">${esc(f.buyers.val)}</div>
+                        <div class="fp-sub num">同行 ${esc(f.buyers.peer)}</div>
+                      </div>
+                      <div class="fp-item" style="justify-content:center;font-size:11.5px;color:var(--fg-muted);">
+                        ${f.payRate.cls === "ok" ? "承接转化健康，保持核心款现货" : "核对起订量、阶梯报价与 SKU 清晰度"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bento col-5">
+                <div class="bento-head">
+                  <div class="bento-title">本店待优化与官方诊断款</div>
+                  <span class="bento-sub num">${sDiag.length} 款</span>
+                </div>
+                <div class="insight-list">
+                  ${sDiag.map(d => `
+                    <div class="insight-row">
+                      <div style="display:flex;gap:10px;min-width:0;">
+                        <img src="${esc(d.img)}" style="width:40px;height:40px;border-radius:7px;object-fit:cover;border:1px solid var(--hairline);flex-shrink:0;">
+                        <div style="min-width:0;">
+                          <div class="insight-h"><span class="status-dot ${d.type}"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(d.title)}</span></div>
+                          <div class="num" style="font-size:11px;color:var(--fg-subtle);margin-top:2px;">展现 ${d.reveal} · CTR ${d.ctr}% · 转化 ${d.payRate}% · ¥${d.gmv}</div>
+                          <div class="insight-p">${esc(d.advice)}</div>
+                        </div>
+                      </div>
+                      <button type="button" class="btn subtle sm" style="flex-shrink:0;" data-nav="${d.dest}">${d.dest === "derive" ? "衍生" : "改图"}</button>
+                    </div>`).join("")}
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          // Competitor Radar — Clean single-row toolbar + DB date range filter + serene gallery cards!
+          const list = ARRIVALS.filter(a => {
+            if (S.rPeriod === "recent" && a.isoDate < "2026-12-15") return false;
+            if (S.rPeriod === "7d" && a.isoDate < "2026-12-10") return false;
+            if (S.rPeriod === "30d" && a.isoDate < "2026-11-17") return false;
+            if (S.rPeriod === "custom") {
+              if (S.rFrom && a.isoDate < S.rFrom) return false;
+              if (S.rTo && a.isoDate > S.rTo) return false;
+            }
+            if (S.rSig === "resonance" && !a.resonance) return false;
+            if (S.rSig === "pulse" && !a.pulse.length) return false;
+            if (S.rSig === "gap" && a.catalog.status !== "gap") return false;
+            if (S.rSig === "threat" && a.catalog.status !== "threat") return false;
+            if (S.rCluster && a.resonance?.clusterId !== S.rCluster) return false;
+            if (S.rQuery.trim() && !(a.title + a.shop).toLowerCase().includes(S.rQuery.trim().toLowerCase())) return false;
+            return true;
+          });
+
+          const topSignal = a => {
+            if (a.catalog.status === "threat") return { dot: "err", text: a.catalog.label };
+            if (a.resonance) return { dot: "ok", text: `${a.resonance.shops}店撞款` };
+            if (a.pulse.includes("cover_swapped")) return { dot: "warn", text: "刚换主图" };
+            if (a.priceDeltaPct) return { dot: "ok", text: `降价 ${a.priceDeltaPct}%` };
+            return null;
+          };
+
+          body.innerHTML = `
+            <div class="radar-bar">
+              <div class="radar-bar-group">
+                <div class="seg">
+                  <button type="button" class="${S.rPeriod === "recent" ? "active" : ""}" data-rp="recent">近2天</button>
+                  <button type="button" class="${S.rPeriod === "7d" ? "active" : ""}" data-rp="7d">7天</button>
+                  <button type="button" class="${S.rPeriod === "30d" ? "active" : ""}" data-rp="30d">30天</button>
+                  <button type="button" class="${S.rPeriod === "all" ? "active" : ""}" data-rp="all">全部</button>
+                </div>
+                <div class="date-range-pill" title="按全站共享数据库时间回溯历史记录">
+                  <span>库时间</span>
+                  <input type="date" id="rDateFrom" value="${esc(S.rFrom)}">
+                  <span>–</span>
+                  <input type="date" id="rDateTo" value="${esc(S.rTo)}">
+                </div>
+                <div class="seg">
+                  ${[["all", "全部"], ["resonance", "撞款"], ["pulse", "异动"], ["gap", "缺口"], ["threat", "预警"]].map(([k, lb]) =>
+                    `<button type="button" class="${S.rSig === k ? "active" : ""}" data-rsig="${k}">${lb}</button>`
+                  ).join("")}
+                </div>
+              </div>
+              <div class="radar-bar-group">
+                <input id="rSearch" class="inp" style="width:176px;" type="search" placeholder="搜索标题或竞品店…" value="${esc(S.rQuery)}">
+                <button type="button" class="btn primary" id="btnAddWatch">+ 关注竞品</button>
+              </div>
+            </div>
+
+            <!-- Quiet 2-Card Resonance Strip -->
+            <div class="cluster-row">
+              <button type="button" class="cluster-pill-card ${S.rCluster === "c2" ? "active" : ""}" data-rcluster="c2">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="cluster-thumbs"><img src="${esc(ASSET + "funina1-copper-titanium-standard-thread-example.jpg")}"><img src="${esc(ASSET + "hengguang-copper-titanium-standard-thread-example.jpg")}"></div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:600;color:var(--fg);">蓝钻蝴蝶微镶轻奢款</div>
+                    <div style="font-size:11.5px;color:var(--fg-subtle);" class="num">3 店撞款 · ¥3.09 – ¥4.99</div>
+                  </div>
+                </div>
+                <span class="tag err">同款预警</span>
+              </button>
+              <button type="button" class="cluster-pill-card ${S.rCluster === "c1" ? "active" : ""}" data-rcluster="c1">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div class="cluster-thumbs"><img src="${esc(ASSET + "funingna1-curved-hoop-charm-sku-example.jpg")}"><img src="${esc(ASSET + "yelan-curved-hoop-charm-sku-example.jpg")}"></div>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:600;color:var(--fg);">复古植绒红花 / 山茶花发饰</div>
+                    <div style="font-size:11.5px;color:var(--fg-subtle);" class="num">2 店撞款 · ¥3.39 – ¥4.10</div>
+                  </div>
+                </div>
+                <span class="tag">本店缺口</span>
+              </button>
+            </div>
+
+            <!-- Clean 21st.dev Monochrome Product Gallery (Uncluttered Photos!) -->
+            <div class="gallery-grid">
+              ${list.map(a => {
+                const sig = topSignal(a);
+                return `<article class="p-card" data-open-intel="${esc(a.id)}">
+                  <div class="p-photo">
+                    <img src="${esc(a.img)}" alt="" loading="lazy">
+                    <span class="p-corner num">${esc(a.date)}</span>
+                    ${sig ? `<span class="p-signal-dot"><span class="status-dot ${sig.dot}"></span>${esc(sig.text)}</span>` : ""}
+                  </div>
+                  <div class="p-body">
+                    <div class="p-price-row">
+                      <div><span class="p-price num">¥${esc(a.price)}</span>${a.prevPrice ? `<span class="p-old num">¥${esc(a.prevPrice)}</span>` : ""}</div>
+                      <span class="num" style="font-size:11px;color:var(--fg-subtle);">销 ${a.sales}${a.salesDelta ? ` (+${a.salesDelta})` : ""}</span>
+                    </div>
+                    <div class="p-title" title="${esc(a.title)}">${esc(a.title)}</div>
+                    <div class="p-meta">
+                      <span>${esc(a.shop)}</span>
+                      <span>${esc(a.catalog.status === "owned" ? "本店已有" : a.catalog.status === "threat" ? "同款预警" : "缺口")}</span>
+                    </div>
+                  </div>
+                </article>`;
+              }).join("") || `<div style="grid-column:1/-1;padding:48px;text-align:center;color:var(--fg-subtle);">该时间段与筛选条件下暂无共享新品</div>`}
+            </div>
+          `;
+        }
+      }
+
+      function openDrawer(id) {
+        const a = ARRIVALS.find(x => x.id === id);
+        if (!a) return;
+        const peers = a.resonance ? ARRIVALS.filter(x => x.resonance?.clusterId === a.resonance.clusterId) : [];
+        $("drawerBody").innerHTML = `
+          ${a.prevImg ? `
+            <div>
+              <div style="font-size:12px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px;"><span class="status-dot warn"></span>主图更换对照</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div style="background:var(--bg);border:1px solid var(--hairline);border-radius:8px;padding:6px;text-align:center;">
+                  <img src="${esc(a.prevImg)}" data-dblzoom="${esc(a.prevImg)}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:6px;cursor:zoom-in;">
+                  <div style="font-size:11px;color:var(--fg-subtle);margin-top:4px;">旧主图</div>
+                </div>
+                <div style="background:var(--bg);border:1px solid var(--hairline-strong);border-radius:8px;padding:6px;text-align:center;">
+                  <img src="${esc(a.img)}" data-dblzoom="${esc(a.img)}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:6px;cursor:zoom-in;">
+                  <div style="font-size:11px;color:var(--fg);margin-top:4px;">当前主图</div>
+                </div>
+              </div>
+            </div>` : `
+            <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;">
+              <img src="${esc(a.img)}" data-dblzoom="${esc(a.img)}" style="width:120px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--hairline);cursor:zoom-in;">
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <div style="font-size:13px;font-weight:600;line-height:1.45;">${esc(a.title)}</div>
+                <div class="num" style="font-size:20px;font-weight:600;">¥${esc(a.price)}${a.prevPrice ? `<span class="p-old">¥${esc(a.prevPrice)}</span>` : ""}</div>
+                <div style="font-size:11.5px;color:var(--fg-subtle);">${esc(a.shop)} · ${esc(a.isoDate)}</div>
+              </div>
+            </div>`}
+          <div class="bento" style="padding:12px 14px;gap:8px;">
+            <div class="bento-title" style="font-size:12px;">异动脉冲与本店比对</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <span class="tag num">起订 ${esc(a.moq)}</span>
+              <span class="tag num">销量 ${a.sales}${a.salesDelta ? ` (+${a.salesDelta})` : ""}</span>
+              ${a.priceDeltaPct ? `<span class="tag ok num">降价 ${a.priceDeltaPct}%</span>` : ""}
+              <span class="tag ${a.catalog.status === "threat" ? "err" : a.catalog.status === "owned" ? "ok" : ""}">${esc(a.catalog.label)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--fg-muted);">${a.catalog.ownCode ? `对应本店货号 <strong style="color:var(--fg);">${esc(a.catalog.ownCode)}</strong>（本店 ¥${esc(a.catalog.ownPrice)}）` : "当前工作区尚未覆盖此款，适合交给 Agent 做爆款衍生。"}</div>
+          </div>
+          ${peers.length > 1 ? `
+            <div class="bento" style="padding:12px 14px;gap:8px;">
+              <div class="bento-title" style="font-size:12px;">同簇撞款竞对 (${peers.length})</div>
+              ${peers.map(p => `<div style="display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;">
+                <img src="${esc(p.img)}" style="width:40px;height:40px;border-radius:6px;object-fit:cover;border:1px solid var(--hairline);">
+                <div style="min-width:0;"><div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.title)}</div><div style="font-size:11px;color:var(--fg-subtle);">${esc(p.shop)}</div></div>
+                <span class="num tbl-strong">¥${esc(p.price)}</span>
+              </div>`).join("")}
+            </div>` : ""}
+          <div class="cli-code">starspace tool call --name derivation_create_batch --offer-id ${esc(a.id)} --slots 5 --apply</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="btn primary" data-copy-offer="${esc(a.id)}">复制 Agent 衍生 CLI</button>
+            <button type="button" class="btn subtle" data-nav="derive" onclick="document.getElementById('drawerMask').hidden=true;">看爆款衍生展板</button>
+          </div>
+        `;
+        $("drawerMask").hidden = false;
+      }
+
+      /* ==================== RENDER DERIVATION ==================== */
+      function renderDerive() {
+        const pickedCnt = DERIVATIONS.reduce((a, r) => a + r.items.filter(i => i.picked).length, 0);
+        $("btnDeriveOnlyPicked").textContent = S.derivePickedOnly ? "查看全部" : `只看已勾选 (${pickedCnt})`;
+        const rows = S.derivePickedOnly ? DERIVATIONS.filter(r => r.items.some(i => i.picked)) : DERIVATIONS;
+        $("deriveTbody").innerHTML = rows.map((row, ri) => {
+          const ok = row.items.filter(i => i.status === "ok").length;
+          const pk = row.items.filter(i => i.picked).length;
+          return `<tr>
+            <td><span class="tag num">${esc(row.code)}</span></td>
+            <td>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <img src="${esc(row.img)}" data-dblzoom="${esc(row.img)}" data-cap="原图 ${esc(row.code)}" style="width:144px;height:144px;object-fit:cover;border-radius:8px;border:1px solid var(--hairline-strong);cursor:zoom-in;">
+                <div style="font-size:11.5px;color:var(--fg-muted);max-width:144px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(row.name)} <span class="num">${esc(row.price)}</span></div>
+              </div>
+            </td>
+            <td>
+              <div class="slots-5">
+                ${row.items.map((it, si) => {
+                  if (it.status === "empty") return `<div class="slot-card slot-empty"><span class="num">#${si + 1}</span><span>待生成</span></div>`;
+                  if (it.status === "run") return `<div class="slot-card slot-empty"><div class="spinner"></div><span>生图中</span></div>`;
+                  return `<div class="slot-card ${it.picked ? "picked" : ""}" data-dpick="${ri}:${si}" data-dblzoom="${esc(it.url)}" data-cap="行 ${esc(row.code)} · 衍生 #${si + 1}" title="单击勾选 · 双击放大">
+                    <img src="${esc(it.url)}" alt="">
+                    <span class="slot-chk">✓</span>
+                  </div>`;
+                }).join("")}
+              </div>
+            </td>
+            <td class="num" style="font-size:12px;line-height:1.8;">
+              <div>总数 ${row.items.length}</div>
+              <div style="color:var(--emerald);">成功 ${ok}</div>
+              <div style="color:var(--fg);">已选 ${pk}</div>
+            </td>
+            <td style="font-size:11.5px;line-height:1.5;color:var(--fg-subtle);">${esc(row.prompt)}</td>
+          </tr>`;
+        }).join("");
+      }
+
+      /* ==================== RENDER STUDIO ==================== */
+      function renderStudio() {
+        const counts = { all: PRODUCTS.length, pending: PRODUCTS.filter(p => p.status === "pending").length, rework: PRODUCTS.filter(p => p.status === "rework").length, approved: PRODUCTS.filter(p => p.status === "approved").length };
+        $("qTotal").textContent = String(PRODUCTS.length);
+        $("qFilterSeg").innerHTML = [["all", "全部"], ["pending", "待审"], ["rework", "返工"], ["approved", "定稿"]].map(([k, lb]) =>
+          `<button type="button" class="${S.qFilter === k ? "active" : ""}" data-qf="${k}" style="flex:1;padding:0 4px;">${lb} ${counts[k]}</button>`
+        ).join("");
+        const q = S.qQuery.trim().toLowerCase();
+        const rows = PRODUCTS.filter(p => (S.qFilter === "all" || p.status === S.qFilter) && (!q || (p.name + p.id).toLowerCase().includes(q)));
+        $("qList").innerHTML = rows.map(p => {
+          const iss = p.gallery.filter(g => g.mark?.status === "issue").length;
+          return `<button type="button" class="q-row ${p.id === S.prodId ? "active" : ""}" data-pprod="${esc(p.id)}">
+            <img src="${esc(p.gallery[0]?.url || p.originals[0]?.url)}" alt="">
+            <div style="min-width:0;">
+              <div class="q-row-name">${esc(p.name)}</div>
+              <div class="q-row-sub">
+                <span class="status-dot ${p.status === "rework" ? "err" : p.status === "approved" ? "ok" : "warn"}"></span>
+                <span>${p.status === "rework" ? "rework" : p.status === "approved" ? "已定稿" : "待审"}</span>
+                <span class="num">· ${p.gallery.length}图</span>
+                ${iss ? `<span style="color:var(--rose);" class="num">· ${iss}待修</span>` : ""}
+              </div>
+            </div>
+          </button>`;
+        }).join("");
+
+        const prod = curProd(), img = curImg();
+        if (S.origIdx >= prod.originals.length) S.origIdx = 0;
+        const orig = prod.originals[S.origIdx] || prod.originals[0];
+        const tpl = getTpl(S.prevTplId || img.tpl);
+        const url = img.ver === "v1" ? img.v1 : img.url;
+
+        $("pTitleInp").value = prod.name;
+        $("pCatSel").value = prod.category;
+        $("pStatusTag").className = "tag " + (prod.status === "rework" ? "err" : prod.status === "approved" ? "ok" : "");
+        $("pStatusTag").textContent = prod.status === "rework" ? "rework" : prod.status === "approved" ? "已定稿" : "待审";
+        $("pMatTag").textContent = prod.material;
+        const revCnt = prod.gallery.filter(g => g.mark).length;
+        const issCnt = prod.gallery.filter(g => g.mark?.status === "issue").length;
+        $("reviewProgressText").textContent = `已审 ${revCnt} / ${prod.gallery.length}` + (issCnt ? ` · ${issCnt} 张标记问题` : "");
+        document.querySelectorAll("#stageModeSeg button").forEach(b => b.classList.toggle("active", b.dataset.smode === S.sMode));
+
+        if (S.sMode === "trio") {
+          $("stageCanvas").innerHTML = `
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--fg-subtle);">
+              <span class="num">三图预览 · ${S.imgIdx + 1} / ${prod.gallery.length}</span>
+              <span>双击任意图片高清放大</span>
+            </div>
+            <div class="trio-row">
+              <div class="trio-box"><div style="font-size:11.5px;font-weight:500;">01 · 产品原图</div><div class="trio-img" data-dblzoom="${esc(orig.url)}" data-cap="产品原图"><img src="${esc(orig.url)}"></div></div>
+              <div class="trio-box"><div style="font-size:11.5px;font-weight:500;">02 · 原场景图</div><div class="trio-img" data-dblzoom="${esc(prod.sceneRef)}" data-cap="原场景参考图"><img src="${esc(prod.sceneRef)}"></div></div>
+              <div class="trio-box" style="border-color:var(--hairline-strong);"><div style="font-size:11.5px;font-weight:500;">03 · 最终成图${tpl ? "（含套图）" : ""}</div><div class="trio-img" data-dblzoom="${esc(url)}" data-cap="最终成图"><img src="${esc(url)}" style="transform:scale(${S.scale / 100});">${tpl ? `<img class="hero-overlay" src="${esc(tpl.blank)}">` : ""}</div></div>
+            </div>
+            <div style="display:flex;justify-content:center;"><div class="dock">
+              <button type="button" data-act="smain">返回左原图精编</button>
+              <button type="button" class="${img.mark?.status === "ok" ? "on-ok" : ""}" data-act="mok">标记通过</button>
+              <button type="button" class="${img.mark?.status === "issue" ? "on-err" : ""}" data-act="mflag">标记问题</button>
+            </div></div>`;
+        } else {
+          const pop = S.flagOpen ? `
+            <div class="flag-pop">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;">
+                <span>标记主图 #${S.imgIdx + 1} 问题</span>
+                <button type="button" class="btn subtle sm" data-act="cflag">取消</button>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${ISSUE_TAGS.map(t => `<button type="button" class="issue-chip ${S.flagTags.has(t) ? "sel" : ""}" data-ftag="${esc(t)}">${esc(t)}</button>`).join("")}
+              </div>
+              <input id="inpFlagNote" class="inp" placeholder="补充一句修改说明给 Agent（可选）" value="${esc(S.flagNote)}">
+              <div style="display:flex;justify-content:space-between;">
+                <button type="button" class="btn subtle sm" data-act="clrflag">清除标记</button>
+                <button type="button" class="btn danger sm" data-act="sflag">保存此图标记</button>
+              </div>
+            </div>` : "";
+          $("stageCanvas").innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="tag num">${S.imgIdx + 1} / ${prod.gallery.length}</span>
+                ${tpl ? `<span class="tag">套图：${esc(tpl.name)}</span>` : ""}
+              </div>
+              <div class="seg">
+                <button type="button" class="${img.ver === "v1" ? "active" : ""}" data-ver="v1">v1</button>
+                <button type="button" class="${img.ver === "v2" ? "active" : ""}" data-ver="v2">v2</button>
+              </div>
+            </div>
+            <div class="dual-stage">
+              <div class="orig-pin">
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--fg-muted);"><span>常驻原图</span><span class="num">${S.origIdx + 1}/${prod.originals.length}</span></div>
+                <div class="orig-pin-img" data-dblzoom="${esc(orig.url)}" data-cap="产品原图 · ${esc(orig.label)}" title="双击放大"><img src="${esc(orig.url)}"></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:var(--fg-subtle);">
+                  <span>双击放大</span>
+                  ${prod.originals.length > 1 ? `<span><button type="button" class="btn subtle sm" style="height:18px;padding:0 5px;" data-ostep="-1">‹</button> <button type="button" class="btn subtle sm" style="height:18px;padding:0 5px;" data-ostep="1">›</button></span>` : `<span>锁定</span>`}
+                </div>
+              </div>
+              <div style="position:relative;">
+                ${prod.gallery.length > 1 ? `<button type="button" class="stage-nav prev" data-istep="-1">‹</button>` : ""}
+                <div class="hero-box ${img.mark?.status || ""}" data-dblzoom="${esc(url)}" data-cap="主图 #${S.imgIdx + 1}" title="双击放大">
+                  <img class="hero-img" src="${esc(url)}" style="transform:scale(${S.scale / 100});">
+                  ${tpl ? `<img class="hero-overlay" src="${esc(tpl.blank)}">` : ""}
+                  ${S.ring ? `<div class="ring-badge"><strong class="num" style="font-size:12px;">${esc(S.ringText)}</strong><span style="font-size:9.5px;color:var(--fg-muted);">6.69+2.76in</span></div>` : ""}
+                </div>
+                ${prod.gallery.length > 1 ? `<button type="button" class="stage-nav next" data-istep="1">›</button>` : ""}
+              </div>
+            </div>
+            <div style="display:flex;justify-content:center;position:relative;">
+              ${pop}
+              <div class="dock">
+                <button type="button" class="${img.mark?.status === "ok" ? "on-ok" : ""}" data-act="mok">标记通过</button>
+                <button type="button" class="${img.mark?.status === "issue" ? "on-err" : ""}" data-act="mflag">标记问题</button>
+                <button type="button" data-act="strio">三图预览</button>
+                ${tpl ? `<button type="button" data-act="clrtpl">取消套图</button>` : ""}
+              </div>
+            </div>`;
+        }
+
+        $("filmStrip").innerHTML = prod.gallery.map((g, i) => `
+          <button type="button" class="strip-btn ${i === S.imgIdx ? "active" : ""}" data-pimg="${i}">
+            <img src="${esc(g.ver === "v1" ? g.v1 : g.url)}">
+            ${g.mark ? `<span class="strip-dot" style="background:${g.mark.status === "ok" ? "var(--emerald)" : "var(--rose)"};"></span>` : ""}
+          </button>`).join("") + `<button type="button" class="strip-add" data-act="upmain"><span>+</span><span>上传</span></button><button type="button" class="strip-add" data-act="upmain"><span>□</span><span>白底图</span></button>`;
+
+        $("skuMetaText").textContent = `${prod.skus.length} 个规格`;
+        $("skuBody").innerHTML = prod.skus.map(s => `<tr>
+          <td><img src="${esc(s.img)}" style="width:28px;height:28px;border-radius:5px;object-fit:cover;border:1px solid var(--hairline);"></td>
+          <td class="num tbl-strong">${esc(s.code)}</td><td>${esc(s.name)}</td><td class="num">${esc(s.size)}</td>
+          <td class="num tbl-strong">¥${esc(s.price)}</td><td class="num">${esc(s.stock)}</td>
+        </tr>`).join("");
+
+        // Right panel
+        const issues = prod.gallery.map((g, idx) => ({ idx, mark: g.mark })).filter(x => x.mark?.status === "issue");
+        document.querySelectorAll(".r-tab").forEach(b => b.classList.toggle("active", b.dataset.rtab === S.rtab));
+        $("rwCount").textContent = String(issues.length);
+        $("paneTpl").hidden = S.rtab !== "tpl";
+        $("paneRework").hidden = S.rtab !== "rework";
+
+        document.querySelectorAll("#tplKindSeg button").forEach(b => b.classList.toggle("active", b.dataset.kind === S.tplKind));
+        const shops = ["全部", ...new Set(TEMPLATES.filter(t => t.kind === S.tplKind).map(t => t.shop))];
+        if (!shops.includes(S.tplShop)) S.tplShop = "全部";
+        $("tplShopBar").innerHTML = shops.map(sh => `<button type="button" class="btn sm ${S.tplShop === sh ? "primary" : "subtle"}" style="height:24px;font-size:11px;" data-tshop="${esc(sh)}">${esc(sh)}</button>`).join("");
+
+        const activeTplId = S.prevTplId || img.tpl;
+        const activeTpl = getTpl(activeTplId);
+        const cf = $("conflictNote");
+        if (activeTpl && activeTpl.claims?.length && prod.material.includes("无钛钢")) {
+          cf.hidden = false;
+          cf.textContent = `材质提示：模板含固定字样 ${activeTpl.claims.join("/")}，当前商品为「${prod.material}」，建议改选无牌号或自定义框。`;
+        } else cf.hidden = true;
+
+        const tlist = TEMPLATES.filter(t => t.kind === S.tplKind && (S.tplShop === "全部" || t.shop === S.tplShop));
+        $("tplGrid").innerHTML = tlist.map(t => `
+          <button type="button" class="tpl-item ${activeTplId === t.id ? "active" : ""}" data-ptpl="${esc(t.id)}">
+            <div class="tpl-thumb"><img src="${esc(t.example || t.blank)}"></div>
+            <div class="tpl-label" title="${esc(t.name)}">${esc(t.name)}</div>
+          </button>`).join("");
+
+        $("btnApplyTpl").textContent = S.tplKind === "sku" ? "套用到全部 SKU 图（0 积分）" : "套用到当前主图（0 积分）";
+        $("rwList").innerHTML = issues.length ? issues.map(({ idx, mark }) => `
+          <div style="padding:10px;border-radius:8px;background:var(--bg);border:1px solid rgba(244,63,94,0.28);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;"><span>主图 #${idx + 1}</span><button type="button" class="btn subtle sm" style="height:22px;" data-jimg="${idx}">查看</button></div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;">${mark.tags.map(t => `<span class="tag err">${esc(t)}</span>`).join("")}</div>
+            ${mark.note ? `<div style="font-size:11.5px;color:var(--fg-muted);">${esc(mark.note)}</div>` : ""}
+          </div>`).join("") : `<div style="padding:20px;text-align:center;color:var(--fg-subtle);border:1px dashed var(--hairline);border-radius:8px;font-size:12px;">暂未标记问题图</div>`;
+        $("rwReceipt").hidden = !(prod.status === "rework" && prod.revId);
+        if (prod.revId) $("rwCliText").textContent = `starspace feedback --rev ${prod.revId} --json`;
+      }
+
+      function makeSamplePng() {
+        const c = document.createElement("canvas"); c.width = 800; c.height = 800;
+        const ctx = c.getContext("2d");
+        ctx.strokeStyle = "#fafafa"; ctx.lineWidth = 6; ctx.strokeRect(24, 24, 752, 752);
+        ctx.fillStyle = "rgba(9,9,11,0.82)"; ctx.fillRect(24, 686, 752, 90);
+        ctx.fillStyle = "#fafafa"; ctx.font = "600 26px sans-serif"; ctx.fillText("原创设计 · 工厂直发", 52, 742);
+        ctx.fillStyle = "#a1a1aa"; ctx.font = "500 20px sans-serif"; ctx.fillText("18K 真空保色电镀", 550, 742);
+        return c.toDataURL("image/png");
+      }
+
+      /* ==================== EVENTS ==================== */
+      document.addEventListener("click", e => {
+        const nav = e.target.closest("[data-nav]"); if (nav) return setNav(nav.dataset.nav);
+        const ov = e.target.closest("[data-ov]"); if (ov) { S.ovTab = ov.dataset.ov; if (ov.dataset.rsigJump) S.rSig = ov.dataset.rsigJump; return renderOv(); }
+        const gs = e.target.closest("[data-go-shop]"); if (gs) { S.ovTab = "single"; S.singleShop = gs.dataset.goShop; return renderOv(); }
+        const ds = e.target.closest("[data-days]"); if (ds) { S.days = Number(ds.dataset.days); return renderOv(); }
+        const ms = e.target.closest("[data-metric]"); if (ms) { S.metric = ms.dataset.metric; return renderOv(); }
+        const bt = e.target.closest("[data-btab]"); if (bt) { S.bottomTab = bt.dataset.btab; return renderOv(); }
+        const rp = e.target.closest("[data-rp]"); if (rp) {
+          S.rPeriod = rp.dataset.rp;
+          if (S.rPeriod === "recent") { S.rFrom = "2026-12-15"; S.rTo = "2026-12-16"; }
+          else if (S.rPeriod === "7d") { S.rFrom = "2026-12-10"; S.rTo = "2026-12-16"; }
+          else if (S.rPeriod === "30d") { S.rFrom = "2026-11-17"; S.rTo = "2026-12-16"; }
+          else { S.rFrom = "2026-11-01"; S.rTo = "2026-12-16"; }
+          return renderOv();
+        }
+        const rs = e.target.closest("[data-rsig]"); if (rs) { S.rSig = rs.dataset.rsig; S.rCluster = ""; return renderOv(); }
+        const rc = e.target.closest("[data-rcluster]"); if (rc) { S.rCluster = S.rCluster === rc.dataset.rcluster ? "" : rc.dataset.rcluster; return renderOv(); }
+        const oi = e.target.closest("[data-open-intel]"); if (oi) return openDrawer(oi.dataset.openIntel);
+        const co = e.target.closest("[data-copy-offer]"); if (co) { navigator.clipboard?.writeText(`starspace tool call --name derivation_create_batch --offer-id ${co.dataset.copyOffer} --slots 5 --apply`).catch(() => {}); return toast("已复制 Agent 衍生 CLI 指令"); }
+        if (e.target.closest("#btnAddWatch")) { $("watchModal").hidden = false; return; }
+
+        const dp = e.target.closest("[data-dpick]"); if (dp) {
+          const [ri, si] = dp.dataset.dpick.split(":").map(Number);
+          const it = DERIVATIONS[ri]?.items[si]; if (it?.status === "ok") { it.picked = !it.picked; renderDerive(); }
+          return;
+        }
+        const qf = e.target.closest("[data-qf]"); if (qf) { S.qFilter = qf.dataset.qf; return renderStudio(); }
+        const pp = e.target.closest("[data-pprod]"); if (pp) { S.prodId = pp.dataset.pprod; S.origIdx = 0; S.imgIdx = 0; S.prevTplId = null; S.flagOpen = false; return renderStudio(); }
+        const sm = e.target.closest("[data-smode]"); if (sm) { S.sMode = sm.dataset.smode; S.flagOpen = false; return renderStudio(); }
+        const vr = e.target.closest("[data-ver]"); if (vr) { curImg().ver = vr.dataset.ver; return renderStudio(); }
+        const os = e.target.closest("[data-ostep]"); if (os) { const l = curProd().originals.length; S.origIdx = (S.origIdx + Number(os.dataset.ostep) + l) % l; return renderStudio(); }
+        const is = e.target.closest("[data-istep]"); if (is) { const l = curProd().gallery.length; S.imgIdx = (S.imgIdx + Number(is.dataset.istep) + l) % l; S.prevTplId = null; S.flagOpen = false; return renderStudio(); }
+        const pi = e.target.closest("[data-pimg]"); if (pi) { S.imgIdx = Number(pi.dataset.pimg); S.prevTplId = null; S.flagOpen = false; return renderStudio(); }
+        const ji = e.target.closest("[data-jimg]"); if (ji) { S.imgIdx = Number(ji.dataset.jimg); S.sMode = "main"; return renderStudio(); }
+        const rt = e.target.closest("[data-rtab]"); if (rt) { S.rtab = rt.dataset.rtab; return renderStudio(); }
+        const kd = e.target.closest("#tplKindSeg button"); if (kd) { S.tplKind = kd.dataset.kind; S.tplShop = "全部"; return renderStudio(); }
+        const ts = e.target.closest("[data-tshop]"); if (ts) { S.tplShop = ts.dataset.tshop; return renderStudio(); }
+        const pt = e.target.closest("[data-ptpl]"); if (pt) { S.prevTplId = S.prevTplId === pt.dataset.ptpl ? null : pt.dataset.ptpl; return renderStudio(); }
+        const ft = e.target.closest("[data-ftag]"); if (ft) { const v = ft.dataset.ftag; S.flagTags.has(v) ? S.flagTags.delete(v) : S.flagTags.add(v); return renderStudio(); }
+
+        const act = e.target.closest("[data-act]")?.dataset.act;
+        if (act === "reverify") { const s3 = SHOPS.find(s => s.id === "s3"); s3.status = "online"; s3.lastSync = "刚刚"; toast("夜兰饰品工坊已核验上线"); return renderOv(); }
+        if (act === "mok") { curImg().mark = { status: "ok", tags: [], note: "" }; S.flagOpen = false; toast("已标记通过"); return renderStudio(); }
+        if (act === "mflag") { const ex = curImg().mark; S.flagTags = new Set(ex?.tags || []); S.flagNote = ex?.note || ""; S.flagOpen = !S.flagOpen; S.sMode = "main"; return renderStudio(); }
+        if (act === "cflag") { S.flagOpen = false; return renderStudio(); }
+        if (act === "clrflag") { curImg().mark = null; S.flagOpen = false; toast("已清除标记"); return renderStudio(); }
+        if (act === "sflag") { const nv = ($("inpFlagNote")?.value || "").trim(); if (!S.flagTags.size && !nv) return toast("请选择问题标签或填说明"); curImg().mark = { status: "issue", tags: [...S.flagTags], note: nv }; S.flagOpen = false; toast("已记录问题标记"); return renderStudio(); }
+        if (act === "strio") { S.sMode = "trio"; S.flagOpen = false; return renderStudio(); }
+        if (act === "smain") { S.sMode = "main"; return renderStudio(); }
+        if (act === "clrtpl") { S.prevTplId = null; curImg().tpl = null; toast("已取消套图"); return renderStudio(); }
+        if (act === "upmain") return toast("Demo 模式：正式版上传至租户私有磁盘");
+      });
+
+      document.addEventListener("dblclick", e => {
+        const z = e.target.closest("[data-dblzoom]");
+        if (z) zoom(z.dataset.dblzoom, z.dataset.cap || "");
+      });
+      document.addEventListener("input", e => {
+        if (e.target.id === "rSearch") { S.rQuery = e.target.value; renderOv(); }
+        if (e.target.id === "qSearch") { S.qQuery = e.target.value; renderStudio(); }
+        if (e.target.id === "pTitleInp") { curProd().name = e.target.value; renderStudio(); }
+      });
+      document.addEventListener("change", e => {
+        if (e.target.id === "rDateFrom") { S.rFrom = e.target.value; S.rPeriod = "custom"; renderOv(); }
+        if (e.target.id === "rDateTo") { S.rTo = e.target.value; S.rPeriod = "custom"; renderOv(); }
+      });
+
+      $("singleShopSel").onchange = e => { S.singleShop = e.target.value; renderOv(); };
+      $("btnRefreshOv").onclick = () => toast("已静默刷新全部店铺生意参谋与订单数据");
+      $("btnAgentToggle").onclick = () => {
+        S.agentOn = !S.agentOn;
+        $("agentDot").className = "status-dot " + (S.agentOn ? "ok" : "");
+        $("agentLabel").textContent = S.agentOn ? "Agent 在线" : "Agent 离线";
+      };
+      $("rngScale").oninput = e => { S.scale = Number(e.target.value); $("lblScale").textContent = S.scale + "%"; renderStudio(); };
+      $("chkRing").onchange = e => { S.ring = e.target.checked; renderStudio(); };
+      $("inpRing").oninput = e => { S.ringText = e.target.value; if (S.ring) renderStudio(); };
+      $("btnApplyTpl").onclick = () => {
+        const id = S.prevTplId || curImg().tpl; if (!id) return toast("请先选一套模板");
+        const t = getTpl(id);
+        if (S.tplKind === "sku") toast(`已将「${t.name}」套用到全部 SKU（0 积分）`);
+        else { curImg().tpl = id; S.prevTplId = null; toast(`已套用「${t.name}」（0 积分）`); renderStudio(); }
+      };
+      $("btnGoRework").onclick = () => {
+        const prod = curProd(), iss = prod.gallery.filter(g => g.mark?.status === "issue");
+        if (!iss.length) return toast("请先在主图上标记至少 1 处问题");
+        prod.status = "rework"; prod.revId = "rev_" + Math.random().toString(16).slice(2, 10); S.rtab = "rework";
+        renderStudio(); toast(`已提交返工（rework），等待 Agent 拉取 CLI 修单`);
+      };
+      $("btnFinalize").onclick = () => {
+        const prod = curProd(); if (prod.gallery.some(g => g.mark?.status === "issue")) return toast("还有未处理的问题标记");
+        prod.status = "approved"; prod.revId = ""; renderStudio(); toast("已终检定稿");
+      };
+      $("btnNewProd").onclick = () => toast("Demo 模式：正式版新建商品");
+
+      $("btnUploadTpl").onclick = () => { S.customPng = ""; $("inpTplName").value = ""; $("inpTplFile").value = ""; $("tplModal").hidden = false; };
+      $("btnCloseTplModal").onclick = () => { $("tplModal").hidden = true; };
+      $("btnMakeSamplePng").onclick = () => { S.customPng = makeSamplePng(); if (!$("inpTplName").value.trim()) $("inpTplName").value = "极简黑金边框"; toast("已生成示例透明框"); };
+      $("inpTplFile").onchange = e => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.customPng = String(r.result || ""); if (!$("inpTplName").value.trim()) $("inpTplName").value = f.name.replace(/\.png$/i, ""); toast("已读取 PNG"); }; r.readAsDataURL(f); };
+      $("btnSaveCustomTpl").onclick = () => {
+        const name = $("inpTplName").value.trim(); if (!S.customPng || !name) return toast("请填写名称并选择 PNG");
+        const id = "u-" + Date.now(), kind = $("selTplKind").value, shop = $("inpTplShop").value.trim() || "我的模板";
+        TEMPLATES.unshift({ id, kind, shop, name, blank: S.customPng, example: S.customPng, claims: [] });
+        S.tplKind = kind; S.tplShop = shop; S.prevTplId = id; $("tplModal").hidden = true; renderStudio(); toast(`已上传模板「${name}」`);
+      };
+
+      $("btnDeriveOnlyPicked").onclick = () => { S.derivePickedOnly = !S.derivePickedOnly; renderDerive(); };
+      $("btnExpandRow1").onclick = () => {
+        const r = DERIVATIONS[0];
+        if (r.items.length >= 8) { r.items = r.items.slice(0, 5); $("btnExpandRow1").textContent = "演示行 0001 扩格 (5→8)"; }
+        else { r.items.push({ status: "ok", url: ASSET + "funingna1-curved-hoop-no-charm-sku-example.jpg", picked: false }, { status: "ok", url: ASSET + "hengguang-curved-hoop-no-charm-sku-example.jpg", picked: false }, { status: "run", url: "", picked: false }); $("btnExpandRow1").textContent = "还原行 0001 为 5 格"; }
+        renderDerive();
+      };
+      $("btnCopyDeriveCli").onclick = () => {
+        const p = []; DERIVATIONS.forEach(r => r.items.forEach((it, i) => { if (it.picked) p.push(`${r.code}#${i + 1}`); }));
+        navigator.clipboard?.writeText(`starspace tool call --name derivation_list --picked-only --json`).catch(() => {});
+        toast(`已复制 Agent CLI 命令（当前已选 ${p.length} 张）`);
+      };
+
+      $("btnCloseDrawer").onclick = () => { $("drawerMask").hidden = true; };
+      $("drawerMask").onclick = e => { if (e.target === $("drawerMask")) $("drawerMask").hidden = true; };
+      $("btnCloseWatch").onclick = () => { $("watchModal").hidden = true; };
+      $("btnSaveWatch").onclick = () => { $("watchModal").hidden = true; toast("已添加竞品至每小时静默追踪队列"); };
+      $("btnCloseZoom").onclick = () => { $("zoomMask").hidden = true; };
+      $("zoomMask").onclick = e => { if (e.target === $("zoomMask")) $("zoomMask").hidden = true; };
+      document.addEventListener("keydown", e => { if (e.key === "Escape") { $("zoomMask").hidden = true; $("drawerMask").hidden = true; $("watchModal").hidden = true; $("tplModal").hidden = true; } });
+
+      renderOv();
+      renderStudio();
+    })();
+  </script>
+</body>
+</html>

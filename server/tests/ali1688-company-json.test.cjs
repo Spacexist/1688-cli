@@ -89,7 +89,7 @@ test("JSON and JSONP capture uses current frames, paginates, deduplicates and sk
       assert.equal(method,"Runtime.releaseObject");
     }
   };
-  const r=await collectCompany(page,{company_url:"https://sample.1688.com/",include_details:true,detail_limit:1});
+  const r=await collectCompany(page,{company_url:"https://sample.1688.com/",max_pages:2,include_details:true,detail_limit:1});
   assert.equal(page.onNetwork,prior);
   assert.deepEqual(r.stats,{pages_visited:2,source:"shop_json"});
   assert.deepEqual(r.products.map(p=>p.offer_id),["123","124","125"]);
@@ -163,4 +163,63 @@ test("SYCM business errors are distinct from empty rankings and preserve success
   ]);
   assert.deepEqual(rankingErrors,{revealCnt:"1002"});
   assert.deepEqual(items.map(i=>[i.offer_id,i.uv]),[["123",7]]);
+});
+
+test("collectCompany defaults to max_pages=1 and resolves detail.1688.com/offer URLs to shop newofferlist",async()=>{
+  const bodies=new Map();
+  const visited=[];
+  let paginated=false;
+  const page={
+    onNetwork:null,frameId:"main",loaderId:"l1",check:async()=>{},
+    async run() {
+      return {
+        href:"https://shop39m4498202091.1688.com/page/newofferlist.htm",
+        source:"script_url",
+        company_name:"义乌市祥源饰品有限公司",
+        top:[{raw:"https://shop39m4498202091.1688.com/",score:175,source:"script_url"}]
+      };
+    },
+    async navigate(href) {
+      visited.push(href);
+      this.href=href;
+      if (href.startsWith("https://shop39m4498202091.1688.com/page/newofferlist.htm")) {
+        bodies.set("p1",list([201,202],1,"true"));
+        this.onNetwork?.("Network.requestWillBeSent",{requestId:"p1",request:request(listApi,listRequest),frameId:"main",loaderId:"l1"});
+        this.onNetwork?.("Network.responseReceived",{requestId:"p1",response:{status:200}});
+        this.onNetwork?.("Network.loadingFinished",{requestId:"p1",encodedDataLength:200});
+      }
+      return {url:new URL(href)};
+    },
+    async send(method,p) {
+      if(method==="Page.getFrameTree") return {frameTree:{frame:{id:"main",loaderId:"l1",url:this.href},childFrames:[]}};
+      if(method==="Network.getResponseBody") return {body:JSON.stringify(bodies.get(p.requestId))};
+      if(method==="Runtime.callFunctionOn") paginated=true;
+      return {result:{}};
+    }
+  };
+  const r=await collectCompany(page,{company_url:"https://detail.1688.com/offer/1052316181279.html?spm=test"});
+  assert.deepEqual(visited,[
+    "https://detail.1688.com/offer/1052316181279.html",
+    "https://shop39m4498202091.1688.com/page/newofferlist.htm"
+  ]);
+  assert.equal(paginated,false,"default max_pages=1 should stop after page 1 even when hasMore=true");
+  assert.deepEqual(r.stats,{pages_visited:1,source:"shop_json"});
+  assert.equal(r.company.company_name,"义乌市祥源饰品有限公司");
+  assert.equal(r.company.shop_url,"https://shop39m4498202091.1688.com/page/newofferlist.htm");
+  assert.deepEqual(r.products.map(p=>p.offer_id),["201","202"]);
+});
+
+test("collectCompany throws SHOP_URL_NOT_FOUND with Agent remediation when detail page exposes no shop URL",async()=>{
+  const page={
+    onNetwork:null,frameId:"main",loaderId:"l1",check:async()=>{},
+    async navigate(href){ this.href=href; return {url:new URL(href)}; },
+    async run(){ return {href:"",source:"",company_name:"",top:[]}; }
+  };
+  // Use a short fake timer or stub settled? wait: settled waits up to 5s when ready(s) is false; let's verify!
+  // Instead, return a non-empty detail.1688.com href to hit the immediate non-shop guard without waiting 5s!
+  page.run = async () => ({href:"https://detail.1688.com/offer/999.html",source:"dom_link",company_name:"",top:[]});
+  await assert.rejects(
+    collectCompany(page,{company_url:"https://detail.1688.com/offer/1052316181279.html"}),
+    err => err.code === "SHOP_URL_NOT_FOUND" && /Agent 修正方式/.test(err.message)
+  );
 });

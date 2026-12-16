@@ -38,7 +38,7 @@
 | `ali1688_ops_export` | 按权限导出当前店铺的经营、订单或拣货记录并留痕 | `operations:export` | write |
 | `ali1688_ops_admin` | 管理员查看当前店规则、版本、复核记录和工作区账号 | `operations:admin` | read |
 | `ali1688_ops_policy` | 管理员试算历史命中，携带试算结果和版本启用规则 | `operations:admin` | write |
-| `ali1688_new_arrivals` | 查看全站共享的竞对新品 | `account:read` | read |
+| `ali1688_new_arrivals` | 查看全站共享的竞对新品与选款雷达 | `account:read` | read |
 | `ali1688_list_competitors` | 查看关注的竞对 | `ali1688:read` | read |
 | `ali1688_add_competitor` | 添加竞对 | `ali1688:scrape` | write |
 | `ali1688_update_competitor` | 编辑竞对 | `ali1688:scrape` | write |

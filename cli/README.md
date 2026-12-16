@@ -59,6 +59,38 @@ SKU 的 `sku_length`、`sku_width`、`sku_height` 均以厘米计。三项齐全
 - `tool call` 采用工具本身的字段，非只读需 `--apply`。计费还要 `--max-credits`。生图必须与文件内 `max_credits` 一致并提供 `request_key`，张数和总预算按本次授权核定。文案用 `client_operation_id`，仅接受固定单价、余额足够且估价不超预算的服务，估价无法锁定结算价格。登录请使用 shop 的 login 或 cookies 动作。
 - `shop --action remove` 删除当前工作区指定店铺绑定，关联的本地记录可能级联删除。仅在已确认目标和备份、完成原任务核对并取得删除授权后执行，无自动恢复。所有命令均不自动重发店铺写入。不要将登录文件、二维码、请求文件或回执提交到 Git。
 
+### 竞对上新扫描与 Agent 排错指引
+
+```powershell
+# 1. 导入执行店铺 Cookie（剪贴板或管道 stdin，绝不在命令行写明文；自动建店并绑定本机 Chrome）
+starspace shop --action cookies --name "店铺名" --create --clipboard --apply --json
+
+# 2. 添加竞对（支持店铺上新页 *.1688.com/page/newofferlist.htm 或单品页 detail.1688.com/offer/<id>.html）
+#    max_pages 由后端控制且默认 1（只抓第 1 页拿今天及最新新品），常规无需传 max_pages：
+#    - “新品发布”轻量模式（只拿 listing/price/image，不抓详情页、不入商品池）：
+#      {"name":"竞对A","company_url":"...","shop_id":1,"share_new":true}
+#    - 按近 N 天（如 days=3）回查：设 "share_new":false,"include_details":false,"ingest_to_pool":false（多天可显式传 max_pages:2~5）
+starspace tool call --name ali1688_add_competitor --file watch.json --apply --json
+
+# 3. 触发检查并轮询任务状态（默认单店 competitors.concurrency=1，多模板请逐个触发并等上一条完成）
+starspace tool call --name ali1688_check_competitors --file batch.json --apply --json
+starspace tool call --name ali1688_list_scrape_jobs --json
+
+# 4. 读取“新品发布”全站雷达（listing/price/image/撞款/脉冲/缺口）或单店近 N 天上新
+starspace tool call --name ali1688_new_arrivals --json
+starspace tool call --name ali1688_get_company_products --file query.json --json
+```
+
+**常见报错与 Agent 修正动作：**
+- `SCOPE_INSUFFICIENT`（缺少 `cli:invoke` / `ali1688:scrape`）：提示用户改用账号密码执行 `starspace login --url <地址> --username <账号> --password <密码>`，或签发带 `ali1688_ops` / `*` 作用域的 API 令牌。
+- `COLLECTION_PAUSED`（`"正在采集，请稍后重试"`）：默认店铺风控 `competitors.concurrency = 1`。Agent 应把同一店铺的多个 `template_ids` 拆成逐个调用 `ali1688_check_competitors`（等前一个任务变为 `succeeded`/`failed` 再跑下一个）；若需并行，由管理员先通过 `ali1688_ops_policy` 试算并调高并发上限。
+- `LOGIN_REQUIRED`：
+  - 若提示 `"请先手动打开 cdp-N 登录窗口"`（常见于重启服务后 Chrome 尚未拉起）：**无需重贴 Cookie**，依次调用 `ali1688_login_cdp`（`{"id":"cdp-N"}`）与 `ali1688_get_shop_status`（`{"shop_id":N}`）即可复用持久化配置自动上线并解除风控暂停。
+  - 若确为 Cookie 过期：让用户复制最新 Cookie 运行 `starspace shop --action cookies --id <shop_id> --clipboard --apply`。
+- `VERIFICATION_REQUIRED`：触发 1688 人工滑块验证，停止自动重试，请用户在对应浏览器窗口完成验证后执行 `ali1688_get_shop_status`。
+- `SHOP_URL_NOT_FOUND`：传入的 `detail.1688.com/offer/...` 商品已下架或未加载出店铺入口。让 Agent 改用 `ali1688_update_competitor` 换成该店真实上新页网址（`https://shopXXXX.1688.com/page/newofferlist.htm`）后重试。
+- `COLLECTION_INCOMPLETE` / `RATE_LIMIT`：1688 页面跳转或触发限频，查看报错中解析出的店铺网址是否正确；若正确则暂停重试，减少单次 `max_pages`（如改为 `1`）稍后再跑。
+
 ### Cookie 配置与草稿排错
 
 Windows 下复制 1688 的 Cookie 请求头后，可在已登录本机工作台的 CLI 运行以下命令。请先核对工作台地址和店名。仅在需要首次添加店铺时使用 `--create`。
