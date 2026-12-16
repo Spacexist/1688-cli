@@ -45,7 +45,10 @@ function syncChrome() {
   const meta = NAV_META[store.activeNav] || NAV_META.dashboard;
   const titleEl = document.getElementById("ovPageTitle");
   const subEl = document.getElementById("ovPageSub");
-  if (titleEl) titleEl.textContent = meta.title;
+  if (titleEl) {
+    titleEl.textContent = meta.title;
+    titleEl.hidden = store.activeNav === "dashboard";
+  }
   if (subEl) subEl.textContent = meta.sub;
 
   document.querySelectorAll("[data-nav]").forEach(btn => {
@@ -1111,6 +1114,7 @@ async function boot() {
   renderActiveView();
 
   window.addEventListener("focus", onTaskUpdate);
+  window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
   window.addEventListener("pagehide", () => {
     store.disposed = true;
     syncProductionEvents();

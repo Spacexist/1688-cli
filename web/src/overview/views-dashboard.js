@@ -4,6 +4,7 @@ import { renderMultiShopTrafficSvg } from "./views-shops.js";
 
 import { sellerReminders } from "./views-seller.js";
 import { renderProductionRuns } from "./views-production.js";
+import { studioLink } from "./views-products.js";
 
 const SVG_ARROW_UR = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>`;
 const SVG_PLUS = `<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`;
@@ -330,6 +331,7 @@ export function renderDashboardView() {
                   </div>
                 </div>
                 <div class="ov-shelf-actions">
+                  ${studioLink(p)}
                   <button class="ov-btn-soft" type="button" data-publish-product="${esc(pKey)}">发多店</button>
                   <button class="ov-btn-soft" type="button" data-open-prod="${esc(pKey)}">编辑</button>
                 </div>

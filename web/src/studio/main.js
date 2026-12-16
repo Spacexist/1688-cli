@@ -10,9 +10,11 @@ import {
   deriveDimensionsFromSkus,
   syncSkusFromDimensions,
   buildSavePayload,
-  findLineage
+  findLineage, stripQuery
 } from "./state.js";
 import { renderMainStage, renderDetailSection } from "./view-media.js";
+import { libraryGroups, renderMediaMode, reviewScenes, stageUrls } from "./media-library.js";
+import { installMediaTools } from "./media-tools.js";
 import { renderSkuSection } from "./view-sku.js";
 import { renderHeaderSection, renderListingAndAttributes } from "./view-listing.js";
 
@@ -88,6 +90,7 @@ function openModal(title, bodyHtml, { sub = "", footHtml = "" } = {}) {
 }
 
 function closeModal() {
+  if ($("stModal").getAttribute("aria-busy") === "true") return;
   $("stModal").classList.remove("open");
   $("stModalBody").replaceChildren();
   $("stModalFoot").replaceChildren();
@@ -115,6 +118,10 @@ function renderLightbox() {
   if (lb.index >= lb.items.length) lb.index = Math.max(0, lb.items.length - 1);
   const cur = lb.items[lb.index];
   $("lightboxImg").src = cur.url;
+  const download = $("mediaDownload");
+  download.hidden = !/^\/api\/v1\/cache\/image\/\d+\//.test(cur.url);
+  if (!download.hidden) download.href = cur.url;
+  else download.removeAttribute("href");
   $("lightboxTitle").textContent = cur.title || `图片 ${lb.index + 1} / ${lb.items.length}`;
   $("lightboxPrev").hidden = lb.items.length <= 1;
   $("lightboxNext").hidden = lb.items.length <= 1;
@@ -284,16 +291,20 @@ function renderSideFooter() {
 
 function renderWorkspace() {
   renderAgentBadge();
+  $("mobileNotes").disabled = !state.workspace;
   $("workspaceGrid").classList.toggle("no-product", !state.workspace);
   notes.render();
   renderSideFooter();
   if (!state.workspace || !state.draft) {
+    if ($("workspaceGrid").dataset.pane === "notes") setMobilePane();
     $("stEmptyState").hidden = false;
     $("stWorkspace").hidden = true;
     return;
   }
   $("stEmptyState").hidden = true;
   $("stWorkspace").hidden = false;
+  state.scenes = reviewScenes(state.workspace);
+  renderMediaMode(state);
   renderHeaderSection($("sec-listing-head"), state);
   renderMainStage($("sec-images"), state);
   renderSkuSection($("sec-sku"), state);
@@ -311,7 +322,7 @@ async function loadQueue(autoSelect = false) {
   if (autoSelect && !state.activeKey && state.queue.length) {
     const first = state.queue[0];
     await openProduct(first.platform, first.platform_id);
-  }
+  } else if (!state.workspace) renderWorkspace();
 }
 
 async function openProduct(platform, platformId) {
@@ -319,12 +330,18 @@ async function openProduct(platform, platformId) {
   notes.sync();
   const data = await api.getWorkspace(platform, platformId);
   if (request !== openRequest || state.disposed) return;
+  const changed = state.activeKey !== `${data.product.platform}:${data.product.platform_id}`;
   state.workspace = data;
   state.activeKey = `${data.product.platform}:${data.product.platform_id}`;
   state.draft = cloneProductToDraft(data.product);
   state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
   state.dirty = false;
-  state.stageIndex = 0;
+  if (changed) {
+    state.stageIndex = state.galleryIndex = state.reviewIndex = 0;
+    state.mediaMode = reviewScenes(data).length ? "review" : "assembly";
+    state.stageMode = state.mediaMode === "review" ? "trio" : "single";
+    $("centerScroll").scrollTop = 0;
+  }
   state.compareEnabled = false;
   state.comparePct = 50;
   updateUrlQuery(data.product.platform, data.product.platform_id);
@@ -489,6 +506,7 @@ function openNewProductModal() {
       closeModal();
       await loadQueue();
       await openProduct(data.product.platform, data.product.platform_id);
+      if (matchMedia("(max-width: 960px)").matches) setMobilePane();
       showToast("新商品已创建", "ok");
     } catch (err) {
       showToast(err.message || "创建失败", "err");
@@ -629,6 +647,7 @@ function bindLightboxInteractions() {
 }
 
 function buildGalleryLightboxItems() {
+  if (state.mediaMode === "review") return state.scenes;
   const gallery = state.draft?.gallery_image_urls || [];
   return gallery.map((url, idx) => ({
     url,
@@ -650,8 +669,68 @@ function buildDetailLightboxItems() {
   }));
 }
 
+function setMediaMode(mode) {
+  if (state.mediaMode === "review") state.reviewIndex = state.stageIndex;
+  if (state.mediaMode === "assembly") state.galleryIndex = state.stageIndex;
+  state.mediaMode = mode;
+  state.stageIndex = mode === "review" ? state.reviewIndex : state.galleryIndex;
+  state.stageMode = mode === "review" ? "trio" : "single";
+  state.compareEnabled = false;
+  renderMediaMode(state);
+  if (mode !== "library") renderMainStage($("sec-images"), state);
+}
+
+function setMobilePane(pane = "") {
+  $("workspaceGrid").dataset.pane = pane;
+  $("mobileNotes").setAttribute("aria-pressed", String(pane === "notes"));
+  $("btnToggleRail").setAttribute("aria-expanded", String(pane === "queue"));
+  $("queueToggle").setAttribute("aria-pressed", String(pane === "queue"));
+}
+
+async function canNavigate() {
+  if (state.dirty || state.saving || !await notes.sync() || state.dirty || state.saving) {
+    showToast("请先保存商品和笔记再切换。", "warn");
+    return false;
+  }
+  return true;
+}
+
 function bindEvents() {
   bindLightboxInteractions();
+  installMediaTools({state, api, canNavigate, openModal, closeModal, onSaved(data, attached) {
+    state.workspace = data;
+    state.draft = cloneProductToDraft(data.product);
+    state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
+    state.mediaMode = attached ? "review" : "library";
+    state.stageMode = attached ? "trio" : "single";
+    state.compareEnabled = false;
+    state.stageIndex = attached ? Math.max(0, reviewScenes(data).length - 1) : 0;
+    state.galleryIndex = 0;
+    renderWorkspace();
+    loadQueue().catch(() => {});
+    showToast(attached ? "对照图已保存" : "套版已保存");
+  }});
+  $("backOverview").onclick = async e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (await canNavigate()) location.assign($("backOverview").href);
+  };
+  document.querySelector(".space-switch [aria-current]").onclick = e => e.preventDefault();
+  window.addEventListener("beforeunload", e => {
+    if (state.dirty || state.saving) { e.preventDefault(); e.returnValue = true; }
+  });
+  window.addEventListener("pageshow", e => { if (e.persisted && !state.dirty) location.reload(); });
+  $("mediaModes").onclick = e => {
+    const mode = e.target.closest("[data-media-mode]")?.dataset.mediaMode;
+    if (mode && state.draft) setMediaMode(mode);
+  };
+  $("mediaLibrary").onclick = e => {
+    const tile = e.target.closest("[data-media-group]");
+    if (!tile) return;
+    const group = libraryGroups(state)[Number(tile.dataset.mediaGroup)];
+    if (group) openLightbox(group[1], Number(tile.dataset.mediaIndex));
+  };
+  $("mobileNotes").onclick = () => setMobilePane($("workspaceGrid").dataset.pane === "notes" ? "" : "notes");
 
   // Backdrop safe close on #stModal
   const modal = $("stModal");
@@ -674,14 +753,19 @@ function bindEvents() {
 
   // Topbar & Rail buttons
   $("btnToggleRail").onclick = () => {
+    if (matchMedia("(max-width: 960px)").matches) {
+      setMobilePane($("workspaceGrid").dataset.pane === "queue" ? "" : "queue");
+      return;
+    }
     state.railCollapsed = !state.railCollapsed;
     $("workspaceGrid").classList.toggle("rail-collapsed", state.railCollapsed);
     $("btnToggleRail").classList.toggle("active", state.railCollapsed);
   };
-  $("btnQueueNew").onclick = openNewProductModal;
+  $("btnQueueNew").onclick = async () => { if (await canNavigate()) openNewProductModal(); };
   $("btnEmptyCreate").onclick = openNewProductModal;
   $("btnClearAll").onclick = clearAllProducts;
   $("btnRefresh").onclick = async () => {
+    if (!await canNavigate()) return;
     const id = activeIdentity();
     await loadQueue();
     if (id) await openProduct(id.platform, id.platformId);
@@ -738,24 +822,34 @@ function bindEvents() {
       return;
     }
     if (act === "select-product") {
+      if (!await canNavigate()) return;
       await openProduct(btn.dataset.platform, btn.dataset.id);
-      if (window.matchMedia("(max-width: 600px)").matches) {
-        $("centerScroll").scrollIntoView({ block: "nearest", inline: "center" });
-      }
+      if (matchMedia("(max-width: 960px)").matches) setMobilePane();
       return;
     }
     if (!state.draft) return;
 
-    if (act === "stage-pick") {
+    if (act === "use-scene") {
+      const url = state.scenes[state.stageIndex]?.url;
+      if (!url) return;
+      const gallery = state.draft.gallery_image_urls;
+      const existing = gallery.findIndex(u => stripQuery(u) === stripQuery(url));
+      if (existing >= 0) return showToast("这张图已在主图中", "warn");
+      gallery.push(url);
+      state.galleryIndex = gallery.length - 1;
+      markDirty();
+      renderMainStage($("sec-images"), state);
+      showToast("已加入主图，可在商品组装中排序并保存");
+    } else if (act === "stage-pick") {
       state.stageIndex = Number(btn.dataset.index || 0);
       state.compareEnabled = false;
       renderMainStage($("sec-images"), state);
     } else if (act === "stage-prev") {
-      const len = state.draft.gallery_image_urls.length;
+      const len = stageUrls(state).length;
       if (len) { state.stageIndex = (state.stageIndex - 1 + len) % len; state.compareEnabled = false; }
       renderMainStage($("sec-images"), state);
     } else if (act === "stage-next") {
-      const len = state.draft.gallery_image_urls.length;
+      const len = stageUrls(state).length;
       if (len) { state.stageIndex = (state.stageIndex + 1) % len; state.compareEnabled = false; }
       renderMainStage($("sec-images"), state);
     } else if (act === "toggle-compare") {
@@ -769,12 +863,12 @@ function bindEvents() {
     } else if (act === "open-gallery-lightbox") {
       openLightbox(buildGalleryLightboxItems(), Number(btn.dataset.index || state.stageIndex || 0));
     } else if (act === "open-trio-lightbox") {
-      const currentUrl = state.draft.gallery_image_urls[state.stageIndex] || "";
+      const currentUrl = stageUrls(state)[state.stageIndex] || "";
       const lineage = findLineage(state.workspace, currentUrl);
       const trioItems = [
         { url: lineage?.original_url || "", title: "商品原图", kind: "trio" },
         { url: lineage?.reference_url || "", title: "场景参考图", kind: "trio" },
-        { url: currentUrl, title: `当前成图 · 主图 #${state.stageIndex + 1}`, kind: "gallery", index: state.stageIndex, canDelete: false }
+        { url: currentUrl, title: `当前成图 · #${state.stageIndex + 1}`, kind: "gallery", index: state.stageIndex, canDelete: false }
       ];
       const clicked = trioItems[Number(btn.dataset.trioIndex)];
       const available = trioItems.filter(item => item.url);
@@ -934,6 +1028,7 @@ function bindEvents() {
       const idx = Number(btn.dataset.index);
       const pool = Array.from(new Set([
         ...(state.draft.gallery_image_urls || []),
+        ...state.scenes.map(item => item.url),
         ...(state.draft.sku || []).map(s => s.sku_image_url || s.sku_image_urls?.[0]).filter(Boolean),
         ...(state.draft.detail_image_urls || [])
       ]));
@@ -1120,12 +1215,12 @@ function bindEvents() {
       return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || $("stModal").classList.contains("open")) return;
-    if (!state.draft) return;
+    if (!state.draft || state.mediaMode === "library") return;
     if (e.key === "ArrowLeft") {
-      const len = state.draft.gallery_image_urls.length;
+      const len = stageUrls(state).length;
       if (len) { state.stageIndex = (state.stageIndex - 1 + len) % len; state.compareEnabled = false; renderMainStage($("sec-images"), state); }
     } else if (e.key === "ArrowRight") {
-      const len = state.draft.gallery_image_urls.length;
+      const len = stageUrls(state).length;
       if (len) { state.stageIndex = (state.stageIndex + 1) % len; state.compareEnabled = false; renderMainStage($("sec-images"), state); }
     } else if (e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
@@ -1155,7 +1250,8 @@ function connectLiveSse() {
       }
 
       if (ev.action === "stage_ready" || ev.action === "product_initialized") {
-        loadQueue().catch(() => {});
+        if (state.saving && evKey === state.activeKey) return;
+        loadQueue(!state.activeKey).catch(() => {});
         if (evKey && evKey === state.activeKey) {
           if (state.dirty) {
             showToast(`CLI 刚更新了「${ev.step || "商品"}」，你有未保存修改，请点击右上刷新合并`, "warn");
@@ -1201,14 +1297,16 @@ async function bootstrap() {
   if (reqId) {
     try {
       await openProduct(reqPlat, reqId);
-    } catch (_) {
-      if (state.queue.length) await openProduct(state.queue[0].platform, state.queue[0].platform_id);
+    } catch (error) {
+      renderWorkspace();
+      showToast(error.message || "未能打开指定商品，请在队列中重新选择。", "err");
     }
   }
 
   $("stBoot").hidden = true;
   $("stApp").hidden = false;
   installShopPanels({state,notes,showToast});
+  if (matchMedia("(max-width: 960px)").matches) setMobilePane();
 }
 
 bootstrap().catch((err) => {

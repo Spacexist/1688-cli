@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/operations.css">
   <link rel="stylesheet" href="/src/ali1688/publish.css">
   <link rel="stylesheet" href="/shop-panels.css">
+  <link rel="stylesheet" href="/workspace.css">
   <script src="/shared/http-client.js"></script>
   <script src="/src/auth-bootstrap.js"></script>
 </head>
@@ -48,13 +49,17 @@
       </div>
 
       <div class="tb-center">
+        <nav class="space-switch" aria-label="工作区">
+          <a id="backOverview" href="/overview">经营总览</a>
+          <a href="/studio" aria-current="page">商品精编</a>
+        </nav>
+      </div>
+
+      <div class="tb-right">
         <div id="stAgentBadge" class="agent-pill is-offline" title="当 Agent 运行 starspace review wait 时实时亮绿并同步接收退回意见">
           <span class="live-dot off" id="stAgentDot"></span>
           <span id="stAgentText">Agent 离线</span>
         </div>
-      </div>
-
-      <div class="tb-right">
         <button id="btnRefresh" class="icon-btn" type="button" title="从服务器刷新同步">
           <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         </button>
@@ -71,6 +76,9 @@
         <span class="fc-rail-badge" id="queueBadge" hidden></span>
       </button>
       <span class="fc-rail-sep" hidden></span>
+      <button type="button" class="fc-rail-btn mobile-notes" id="mobileNotes" aria-label="笔记与定稿" aria-pressed="false" aria-controls="stNote">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3"/></svg>
+      </button>
       <button type="button" class="fc-rail-btn" data-panel="listing" id="stConsole" title="单店上传" aria-label="单店上传" aria-controls="listing" hidden>
         <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
       </button>
@@ -108,8 +116,13 @@
         <div id="centerScroll" class="center-scroll">
           <div id="stEmptyState" class="empty-stage" hidden>
             <div class="empty-stage-card">
-              <div class="empty-stage-title">暂无商品</div>
-              <p>点击左侧「+ 新建」，或在终端运行 <code>starspace init</code> / <code>starspace gen images</code> 推送商品到此工作台。</p>
+              <div class="empty-trio" aria-hidden="true">
+                <span><svg class="ico" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10"/></svg>商品原图</span>
+                <span><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-4 3 2 5-6 4 5"/></svg>场景参考</span>
+                <span><svg class="ico" viewBox="0 0 24 24"><path d="M10 3Q10 11 2 12Q10 13 10 21Q11 13 19 12Q11 11 10 3ZM19 2v6M16 5h6"/></svg>当前成图</span>
+              </div>
+              <div class="empty-stage-title">开始商品精编</div>
+              <p>新建商品后，可以对照原图与成图、套用模板，再组装规格和详情。商品会同步到经营总览。</p>
               <button id="btnEmptyCreate" class="pill-btn primary" type="button">+ 新建第一个商品</button>
             </div>
           </div>
@@ -117,6 +130,13 @@
           <div id="stWorkspace" class="workbench-stack" hidden>
             <!-- 1. Minimal Header (Platform + Title + Category) -->
             <div id="sec-listing-head" class="prod-header-bar"></div>
+            <nav id="mediaModes" class="media-modes" aria-label="商品制图">
+              <button type="button" data-media-mode="review">成图对照</button>
+              <button type="button" data-media-mode="library">素材与套版</button>
+              <button type="button" data-media-mode="assembly">商品组装</button>
+              <button type="button" data-media-tool="attach">＋ 添加对照</button>
+            </nav>
+            <div id="mediaLibrary" hidden></div>
 
             <!-- 2. Darkroom Main Image Stage + Filmstrip -->
             <div id="sec-images" class="studio-stage-card"></div>
@@ -195,6 +215,7 @@
     <div class="lb-float-pill">
       <span id="lightboxTitle" class="lb-pill-title">1 / 1</span>
       <span class="lb-sep"></span>
+      <a id="mediaDownload" class="lb-pill-btn" download hidden>下载</a>
       <button type="button" class="lb-pill-btn" data-lb-act="zoom-out" title="缩小 (-)">−</button>
       <button type="button" class="lb-pill-btn lb-zoom-val" id="lightboxZoomBadge" data-lb-act="zoom-reset" title="重置比例 (0)">100%</button>
       <button type="button" class="lb-pill-btn" data-lb-act="zoom-in" title="放大 (+)">+</button>

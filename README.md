@@ -32,9 +32,12 @@ node server/src/server.js
 | `/cli/agent.md` · `/cli/manifest.json` | Agent 安装说明、同源下载路径和 SHA-256。精编版只需 Node.js 20+ 和 npm，不含本机离线制图。每次调用的简介写入 stderr，脚本从 stdout 读取 JSON |
 | `POST /mcp` | 需授权的 HTTP MCP 服务 |
 | `node tools/starspace-mcp.cjs` | 配置本机工作台和受限令牌后使用的 stdio 服务 |
-| `/overview` | 现有经营工作台 |
+| `/overview` | 经营总览。在商品档案或商品库点「精编」，打开对应商品 |
+| `/studio` | 商品精编。成图对照、素材与套版、商品组装共用商品队列和笔记，顶部可切回经营总览 |
 | [商品制图与选图](docs/production-images.md) | 不打开画布即可套版、生图、采用候选或单张重做 |
 | `/canvas` | 旧画布地址，重定向至经营总览 |
 | `/spacexist` | 管理端 |
+
+首次使用可在「商品精编」新建商品。点「添加对照」上传商品原图、场景参考图和已有成图，保存后将成图加入主图。也可用 [Studio CLI](docs/studio-cli.md) 提交图片及来源。切换「素材与套版」可预览模板，确认后才写入商品。以上操作不调用付费生图，也不会上架商品。独立的本机制图工作区仍保留自己的数据。
 
 本地调试不需要登录真实店铺。接入平台时另行配置 [店铺辅助进程](docs/1688-seller.md)。新版三图审核、在线模板和真实发布的完成边界详见 [规则第七节](rule.md)。

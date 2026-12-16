@@ -50,6 +50,10 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/compose`, payload);
     },
 
+    attachScene(platform, platformId, payload) {
+      return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/stages/images`, payload);
+    },
+
     submitDecision(platform, platformId, payload) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/decision`, payload);
     },

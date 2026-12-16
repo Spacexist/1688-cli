@@ -1,6 +1,11 @@
 import { safeUrl } from "./api.js";
 import { esc, fmtNum, store } from "./store.js";
 
+export function studioLink(product) {
+  const query = new URLSearchParams({ platform: product.platform, id: product.platform_id });
+  return `<a class="ov-btn-soft space-edit" href="/studio?${esc(query)}">精编</a>`;
+}
+
 export function renderProductsView() {
   const s = store.productSummary || {};
   const list = store.products || [];
@@ -64,6 +69,7 @@ export function renderProductsView() {
                     </td>
                     <td style="text-align:right;white-space:nowrap;">
                       <div class="ov-row" style="justify-content:flex-end;gap:5px;">
+                        ${studioLink(p)}
                         <button class="ov-btn-secondary ov-btn-sm" type="button" data-open-prod="${esc(pKey)}">编辑</button>
                         <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-del-prod="${esc(pKey)}">删除</button>
                       </div>

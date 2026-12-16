@@ -18,6 +18,10 @@ export function createStudioState() {
     dirty: false,
     saving: false,
     stageIndex: 0,
+    mediaMode: "assembly",
+    scenes: [],
+    reviewIndex: 0,
+    galleryIndex: 0,
     stageMode: "single", // single | trio
     compareEnabled: false,
     comparePct: 50,

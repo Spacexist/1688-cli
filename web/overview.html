@@ -8,6 +8,7 @@
   <link rel="icon" href="./icon.ico" type="image/x-icon">
   <link rel="icon" href="./icons/icon-32.png" type="image/png" sizes="32x32">
   <link rel="stylesheet" href="./overview.css?v=ov-5">
+  <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="./src/ali1688/publish.css">
   <link rel="stylesheet" href="./src/overview/seller.css">
 </head>
@@ -88,10 +89,11 @@
           <button id="btnMobileMenu" class="ov-ico-btn ov-mobile-only" type="button" aria-label="打开导航">
             <svg class="ico" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
           </button>
-          <div class="ov-title-pill">
-            <span class="ov-title-dot" aria-hidden="true"></span>
-            <h1 id="ovPageTitle">经营总览</h1>
-          </div>
+          <nav class="space-switch" aria-label="工作区">
+            <a href="/overview" aria-current="page">经营总览</a>
+            <a href="/studio">商品精编</a>
+          </nav>
+          <h1 id="ovPageTitle" class="space-title" hidden>经营总览</h1>
           <div class="ov-global-search">
             <svg class="ico ico-sm ov-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <input id="ovGlobalSearch" type="search" placeholder="搜索商品…">

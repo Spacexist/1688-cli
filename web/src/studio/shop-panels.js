@@ -6,10 +6,11 @@ export function installShopPanels({state, notes, showToast}) {
   const byId = id => document.getElementById(id);
   const rail = byId("shopRail"), grid = byId("workspaceGrid");
   const user = state.profile.user;
+  const queueVisible = () => matchMedia("(max-width: 960px)").matches ? grid.dataset.pane === "queue" : !state.railCollapsed;
   const enabled = user?.role === "admin" || state.profile.features?.allow_1688;
   if (!enabled) {
     byId("queueToggle").onclick = () => byId("btnToggleRail").click();
-    byId("btnToggleRail").addEventListener("click",()=>byId("queueToggle").setAttribute("aria-pressed",String(!state.railCollapsed)));
+    byId("btnToggleRail").addEventListener("click",()=>byId("queueToggle").setAttribute("aria-pressed",String(queueVisible())));
     return;
   }
   rail.querySelectorAll("[data-panel],.fc-rail-sep").forEach(el => { el.hidden = false; });
@@ -29,7 +30,7 @@ export function installShopPanels({state, notes, showToast}) {
     byId("stApp").querySelector(".topbar").inert = Boolean(active);
     byId("stShade").hidden = !active;
     rail.querySelectorAll("[data-panel]").forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.panel === active)));
-    byId("queueToggle").setAttribute("aria-pressed", String(!active && !state.railCollapsed));
+    byId("queueToggle").setAttribute("aria-pressed", String(!active && queueVisible()));
   }
   function dismiss() {
     if (!active) return;

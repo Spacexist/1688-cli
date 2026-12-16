@@ -421,7 +421,4 @@
   #ops output:not(:empty) {
     width: 90%;
   }
-  #stApp .tb-center {
-    display: none;
-  }
 }
