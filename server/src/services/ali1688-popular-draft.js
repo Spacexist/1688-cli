@@ -10,8 +10,7 @@ const invalid=()=>appError("请检查商品信息、销售规格或店铺物流�
 const uncertain=()=>Object.assign(appError("请在草稿箱核对回执，勿重复提交。",409,"PUBLISH_UNCONFIRMED"),{uncertain:true});
 const escape=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 
-// This adapter is intentionally draft-only. The live operation still requires the approved
-// draft, the original image checks and the separate publish button in the native form.
+// Draft creation owns new specification IDs. Publishing must retain the saved IDs.
 function formFields(req,modules,attributes,images) {
   const p=req.product;
   if(req.mode!=="draft"||req.draft_id||!req.cargo_number||!p.min_order||!p.unit||
@@ -61,6 +60,17 @@ function formFields(req,modules,attributes,images) {
     }
     skuInfo.push(shipping);
   }
+  const {primaryPicture,content}=mediaFields(p,images);
+  return {catProp,saleProp,skuTable,title:p.title,content,beginAmount:p.min_order,cbuUnit:{unit:p.unit,stp:null},
+    primaryPicture,supplyType:[1],
+    quotationType:{value:1,text:"按产品规格报价"},cbuSendAddress:{value:+modules.address},
+    freight:{freightType:"T",freightId:+modules.freight_id,isNeedWeight:modules.weight},
+    officialLogistics:{showLogisticsCategory:"sku",skuInfo,measuredImageVerify:false,offerInfo:{weightMeasureImageUrl:null,dimensionMeasureImageUrl:null}},
+    buyerProtection:{selectedServices:{dsc:[{logicGroupId:"1",offerMode:"step",offerRapidProcess:false,
+      steps:[{from:1,_:randomUUID().slice(0,11),value:p.sale_terms.dispatch[0].code}]}],fenxiao:[]}}};
+}
+
+function mediaFields(p,images) {
   const imageList=p.gallery_image_urls.map(key=>({...images[key],key:randomUUID().slice(0,11)}));
   if(p.white_image_url && (imageList.length<2 || p.gallery_image_urls.at(-1)!==p.white_image_url))throw invalid();
   const white=p.white_image_url && imageList.pop();
@@ -69,14 +79,8 @@ function formFields(req,modules,attributes,images) {
   const listing=p.listing_json;
   const content=[...(listing?.bullet_points||[]),...(listing?.highlights||[]),listing?.description,listing?.keywords]
     .filter(Boolean).map(s=>"<p>"+escape(s)+"</p>").join("")+
-    (p.detail_image_urls||[]).map(k=>'<p><img src="'+escape(images[k].url)+'" style="max-width:100%;height:auto" /></p>').join("");
-  return {catProp,saleProp,skuTable,title:p.title,content,beginAmount:p.min_order,cbuUnit:{unit:p.unit,stp:null},
-    primaryPicture:{imageList,image34List:[],enableMorden:false},supplyType:[1],
-    quotationType:{value:1,text:"按产品规格报价"},cbuSendAddress:{value:+modules.address},
-    freight:{freightType:"T",freightId:+modules.freight_id,isNeedWeight:modules.weight},
-    officialLogistics:{showLogisticsCategory:"sku",skuInfo,measuredImageVerify:false,offerInfo:{weightMeasureImageUrl:null,dimensionMeasureImageUrl:null}},
-    buyerProtection:{selectedServices:{dsc:[{logicGroupId:"1",offerMode:"step",offerRapidProcess:false,
-      steps:[{from:1,_:randomUUID().slice(0,11),value:p.sale_terms.dispatch[0].code}]}],fenxiao:[]}}};
+    (p.detail_image_urls||[]).map(k=>'<p><img src="'+escape(images[k].url)+'" style="max-width: 100.0%;height: auto;"/></p>').join("");
+  return {primaryPicture:{imageList,image34List:[],enableMorden:false},content};
 }
 
 // Run only inside the verified seller tab. Fresh page context and CSRF stay in that tab.
@@ -142,4 +146,4 @@ async function saveDraft(page,req,input,images,verify,log){
     return {shop_id:input.shop_id,task_id:req.task_id,draft_id:id,uploaded_images:count};
   }finally{page.onNetwork=null;}
 }
-module.exports={formFields,saveDraft};
+module.exports={formFields,mediaFields,saveDraft};

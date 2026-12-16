@@ -115,7 +115,7 @@ function usePopularDraft(req,p) {
     !!p.shop_config?.album_name && p.shop_config.album_name!=="默认相册";
 }
 
-async function inspectDraft(page, shop, input) {
+async function inspectDraft(page, shop, input, liveRequest) {
   const req = pageRequest(shop,input);
   const id=req.draft_id;
   if(req.mode!=="draft" || !validId(id))throw incomplete();
@@ -123,13 +123,16 @@ async function inspectDraft(page, shop, input) {
   const receipt={shop_id:shop.id,task_id:req.task_id,complete:true,found:true,reopened:true};
   await page.navigate(draftUrl(id), origins);
   const {readSaved,expectedPictures}=require("./ali1688-popular-read");
-  const result = modern ? await page.run(readSaved,{...req,draft_id:id},input.product.listing_modules,
-    input.product.category_values,expectedPictures(input.product)) : await page.run(controls().read,{...req,draft_id:id});
+  const pictures=modern && expectedPictures(input.product);
+  const documentId=page.loaderId;
+  const result = modern ? await page.run(readSaved,liveRequest || req,input.product.listing_modules,
+    input.product.category_values,pictures) : await page.run(controls().read,{...req,draft_id:id});
   await page.check();
   if (!result?.reopened || result.draft_id !== id || ![result.missing,result.differences,result.originals].every(Array.isArray)) throw incomplete();
   await verifyOriginals(result);
   await page.check();
   return {receipt:{...receipt,draft_id:id,missing:result.missing,differences:result.differences},
+    ...(liveRequest && modern ? {saved:result.saved,pictures,documentId} : {}),
     originals:result.originals.map(({field,digest,src})=>({Field:field,Digest:digest,Src:src}))};
 }
 
@@ -138,9 +141,11 @@ async function publish(page, shop, input, assets, verify, log=()=>{}) {
   const live = req.mode === "live";
   let uploaded = 0, originals, origin;
   if (live) {
-    const check = await inspectDraft(page,shop,{...input,mode:"draft",confirm:false});
+    const check = await inspectDraft(page,shop,{...input,mode:"draft",confirm:false},req);
     if (!check.receipt.reopened || check.receipt.draft_id !== req.draft_id ||
         check.receipt.missing.length || check.receipt.differences.length) throw invalid("草稿有缺项或差异，请重新核对并审批。");
+    if(usePopularDraft(req,input.product))
+      return require("./ali1688-popular-live").submitApproved(page,req,input,check,assets,verify,log);
     originals = check.originals;
     origin = (await page.check()).url.origin;
   } else {
@@ -208,4 +213,4 @@ async function publish(page, shop, input, assets, verify, log=()=>{}) {
   throw Object.assign(appError("未取得可信回执，请按原任务回查。",409,"PUBLISH_UNCONFIRMED"),{uncertain:true});
 }
 
-module.exports = { inspectDraft, publish, pageRequest, imagesForForm };
+module.exports = { inspectDraft, publish, pageRequest, imagesForForm, usePopularDraft };

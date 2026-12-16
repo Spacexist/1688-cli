@@ -128,6 +128,14 @@ async function readSaved(req,modules,attributes,pictures){
   const listing=p.listing_json;
   for(const text of [...(listing?.bullet_points||[]),...(listing?.highlights||[]),listing?.description,listing?.keywords])
     if(text&&!doc.body.textContent.includes(String(text)))missing.push("description");
-  return {draft_id,reopened:true,missing,differences,originals:[]};
+  const result={draft_id,reopened:true,missing,differences,originals:[]};
+  // Only validated business fields leave the tab. Never return global or session data.
+  if(req.mode==="live" && req.confirm===true && !missing.length && !differences.length){
+    const keys=["catNamer","supplyType","operateChannel","title","catProp","saleProp","onlineTrade",
+      "cbuUnit","quotationType","beginAmount","skuTable","invReduce","upshelfTime","buyerProtection",
+      "cbuSendAddress","freight","officialLogistics","productQualifications","description","primaryPicture"];
+    result.saved=Object.fromEntries(keys.map(k=>[k,get(k)]));
+  }
+  return result;
 }
 module.exports={expectedPictures,readSaved};

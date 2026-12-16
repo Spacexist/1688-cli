@@ -3,6 +3,7 @@ const { appError } = require("../kernel/errors");
 const { randomUUID, createHash } = require("node:crypto");
 const net = require("node:net");
 const { inputRefs, publishAssets } = require("./ali1688-publish-assets");
+const { usePopularDraft } = require("./ali1688-native-offer");
 const { ListingService } = require("./listing.service");
 const { digest: stableDigest, skuIssues } = require("./listing-preview");
 const { shopProduct, MatrixService, preview: matrixPreview, approvalRequired } = require("./ali1688-matrix.service");
@@ -975,7 +976,8 @@ class Ali1688Service {
       else if (!draft) this.matrix.guardLegacy(current, tenantId);
       const existing = draft && current.payload.existing_draft_id;
       log("assets",{images:current.payload.gallery_image_urls?.length,skus:current.payload.sku?.length});
-      const assets = !draft || existing ? null : await publishAssets(current.payload, this.images);
+      const needAssets = draft ? !existing : usePopularDraft(current,current.payload);
+      const assets = needAssets ? await publishAssets(current.payload, this.images) : null;
       this.repository.updatePublishTask(taskId, { status: "running", stage: "connecting" }, tenantId);
       this._assertShopResumed(this.sellerShop(shop.id, tenantId));
       log("login_check");

@@ -1,5 +1,6 @@
 "use strict";
 
+const {isDeepStrictEqual}=require("node:util");
 const {dispatchCode}=require("../../../shared/ali1688-trade.mjs");
 const origin = "https://offer-new.1688.com";
 const idPattern = /^[1-9]\d{0,23}$/;
@@ -65,6 +66,13 @@ function matchesForm(url, raw, req) {
   }
   const ids = ["draftId","offerDraftId"].flatMap(key=>
     [...url.searchParams.getAll(key),system[key],form[key]].filter(v=>v!=null));
+  if(req.approvedForm){
+    if(req.mode!=="live" || req.confirm!==true || !only(url.searchParams,"draftId",req.draft_id) ||
+       String(system.draftId)!==req.draft_id || system.edit!==false || system.isItemEdit || system.offerId ||
+       payload.global.renderData?.operator!=="draft2offer" || url.searchParams.has("offerId") ||
+       (url.searchParams.has("sameProductOfferId") && !only(url.searchParams,"sameProductOfferId",req.draft_id)) ||
+       !isDeepStrictEqual(form,req.approvedForm))return false;
+  }
   if (req.mode === "live") return ids.every(id=>String(id) === req.draft_id);
   return !ids.length && system.edit === false && system.isItemEdit === false &&
     payload.global.renderData?.operator === "new";
@@ -91,6 +99,9 @@ function watchReceipt(page, req) {
   const doc = new URL(href);
   if (doc.origin !== origin || doc.pathname !== "/popular/publish.htm") return null;
   const draft = req.mode === "draft";
+  if(req.approvedForm && (!only(doc.searchParams,"operator","draft2offer") ||
+      !only(doc.searchParams,"draftId",req.draft_id) || doc.searchParams.has("offerDraftId") ||
+      doc.searchParams.has("offerId")))return null;
   if (draft ? !newDraftPage(doc,req.cat_id) :
       !req.draft_id || !["offerDraftId","draftId"].some(k=>only(doc.searchParams,k,req.draft_id))) return null;
   const expected = draft ? "/popular/draftSubmit.htm" : "/popular/submit.htm";
