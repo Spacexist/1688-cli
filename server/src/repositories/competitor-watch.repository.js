@@ -2,6 +2,11 @@ const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId } = require("../db/tenant-context");
 
 const dayMs = 86400000;
+function watchIntervalMs(hours) {
+  const override = Number(process.env.STARSPACE_COMPETITOR_WATCH_INTERVAL_MS);
+  if (Number.isFinite(override) && override >= 5000) return override;
+  return Number(hours) * 3600000;
+}
 function beijingDate(ms) {
   return new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 }
@@ -110,7 +115,7 @@ class CompetitorWatchRepository {
     this.db.prepare(`INSERT INTO ali1688_competitor_watch(template_id,tenant_id,interval_hours,next_at,actor_json)
       VALUES(?,?,?,?,?) ON CONFLICT(template_id) DO UPDATE SET interval_hours=excluded.interval_hours,
       next_at=excluded.next_at,actor_json=excluded.actor_json,last_error=''`)
-      .run(template.id, tid, hours, new Date(Date.now() + (template.share_new ? 0 : hours * 3600000)).toISOString(), JSON.stringify(actor));
+      .run(template.id, tid, hours, new Date(Date.now() + (template.share_new ? 0 : watchIntervalMs(hours))).toISOString(), JSON.stringify(actor));
   }
 
   startup(now = Date.now()) {
@@ -127,7 +132,7 @@ class CompetitorWatchRepository {
         JOIN ali1688_scrape_templates t ON t.id=w.template_id AND t.tenant_id=w.tenant_id
         WHERE w.next_at<=? ORDER BY w.next_at,w.template_id LIMIT 1`).get(nowIso);
       if (!row) return null;
-      row.next_at = new Date(now + row.interval_hours * 3600000).toISOString();
+      row.next_at = new Date(now + watchIntervalMs(row.interval_hours)).toISOString();
       this.db.prepare("UPDATE ali1688_competitor_watch SET next_at=?,last_error='' WHERE template_id=? AND tenant_id=?")
         .run(row.next_at, row.template_id, row.tenant_id);
       return row;

@@ -167,7 +167,10 @@ export function renderArrivals() {
       <div>
         <h1>竞品新品库 <sup>${total}</sup></h1>
       </div>
-      <button type="button" class="ov-btn-secondary" data-ar-manage>+ 关注竞品</button>
+      <div class="ov-row" style="gap:8px;">
+        <button type="button" class="ov-btn-primary ov-btn-sm" data-act="open-tpl-modal">+ 贴链接监控（3h）</button>
+        <button type="button" class="ov-btn-secondary ov-btn-sm" data-ar-manage>管理已监控竞品</button>
+      </div>
     </header>
     <div class="ar-tools">
       <div class="ar-tabs" role="group" aria-label="入库时间">
@@ -289,7 +292,8 @@ function renderItemDrawer(row) {
     </div>
     <footer class="ar-dw-foot">
       <button type="button" class="ov-btn-secondary" data-close-drawer>关闭</button>
-      <a class="ov-btn-primary" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">打开 1688 原商品 ↗</a>
+      <button type="button" class="ov-btn-primary" data-ar-to-drv="${esc(row.offer_id)}" data-drv-title="${esc(row.listing)}" data-drv-img="${esc(row.image || "")}">送入爆款衍生（image2.6 生 5 张）</button>
+      <a class="ov-btn-secondary" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">1688 原品 ↗</a>
     </footer>
   </div>`;
 }

@@ -37,6 +37,14 @@ const appendItemsSchema = z.strictObject({
   items: z.array(itemInputSchema).min(1).max(30)
 });
 
+const generateRowSchema = z.strictObject({
+  count: z.number().int().min(1).max(20).optional(),
+  prompt: z.string().trim().max(4000).optional(),
+  ratio: z.enum(["1:1", "3:4", "4:3", "9:16", "16:9", "auto"]).optional(),
+  retry_failed: z.boolean().optional(),
+  item_id: z.number().int().positive().optional()
+});
+
 const pickSchema = z.strictObject({
   picked: z.boolean()
 });
@@ -93,6 +101,18 @@ function createDerivationsModule({ derivations, authMiddleware }) {
           }
           const result = derivations.createRow(req.validatedBody, req.auth.tenantId, req.requestId);
           send(req, res, result, result.deduplicated ? 200 : 201);
+        } catch (err) { next(err); }
+      });
+
+      router.post("/derivations/:rowId/generate", writeGuards, validate(rowIdParam, "params"), validate(generateRowSchema, "body"), (req, res, next) => {
+        try {
+          if (authMiddleware?.requireFeature) {
+            const feat = req.auth?.features || {};
+            if (req.auth?.role !== "admin" && !feat.allow_toolbox) {
+              throw Object.assign(new Error("当前套餐暂未开放批量衍生生图。"), { statusCode: 403, code: "FEATURE_DISABLED" });
+            }
+          }
+          send(req, res, derivations.generateForRow(req.validatedParams.rowId, req.validatedBody, req.auth.tenantId, req.requestId), 202);
         } catch (err) { next(err); }
       });
 
@@ -155,6 +175,18 @@ function createDerivationsModule({ derivations, authMiddleware }) {
           if (input.generate) ctx.assertScope("canvas:run");
           return derivations.createRow(input, ctx.tenantId, ctx.requestId);
         }
+      });
+
+      registry.register({
+        name: "derivations.generate",
+        module: "derivations",
+        title: "调用 image2.6 批量衍生生图或单格重画",
+        description: "Dispatch image2.6 batch generation (default 5 jewelry variants) or retry failed/specific slots on an existing derivation row.",
+        scope: "canvas:run",
+        risk: "write",
+        idempotent: false,
+        inputSchema: generateRowSchema.extend({ row_id: z.number().int().positive() }),
+        handler: ({ row_id, ...body }, ctx) => derivations.generateForRow(row_id, body, ctx.tenantId, ctx.requestId)
       });
 
       registry.register({

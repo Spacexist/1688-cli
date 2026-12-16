@@ -51,8 +51,11 @@
       <div class="tb-center">
         <nav class="space-switch" aria-label="工作区">
           <a id="backOverview" href="/overview">经营总览</a>
-          <a href="/overview#derivations">爆款衍生</a>
-          <a href="/studio" aria-current="page">商品精编</a>
+          <a href="/overview#sourcing">1. 盯竞品</a>
+          <a href="/overview#derivations">2. 爆款衍生</a>
+          <a href="/overview#scene-swap">3. 批量换场景</a>
+          <a href="/studio" aria-current="page">4. 商品精编</a>
+          <a href="/overview#publish">5. 多店管理</a>
         </nav>
       </div>
 
@@ -132,10 +135,10 @@
             <!-- 1. Minimal Header (Platform + Title + Category) -->
             <div id="sec-listing-head" class="prod-header-bar"></div>
             <nav id="mediaModes" class="media-modes" aria-label="商品制图">
-              <button type="button" data-media-mode="review">成图对照</button>
-              <button type="button" data-media-mode="library">素材与套版</button>
-              <button type="button" data-media-mode="assembly">商品组装</button>
-              <button type="button" data-media-tool="attach">＋ 添加对照</button>
+              <button type="button" data-media-mode="review">三图对照</button>
+              <button type="button" data-media-mode="library">全部素材</button>
+              <button type="button" data-media-mode="assembly">商品主图</button>
+              <button type="button" data-media-tool="attach">＋ 补录原图</button>
             </nav>
             <div id="mediaLibrary" hidden></div>
 
@@ -154,6 +157,7 @@
               <div id="stShipping"><div class="sec-title">物流信息</div></div>
               <div class="trade-row" id="stDispatch"></div>
             </section>
+            <section id="sec-publish-bar" class="studio-publish-bar" aria-label="1688 快捷发品" hidden></section>
           </div>
         </div>
       </section>
@@ -258,6 +262,7 @@
 
   <dialog id="matrix" aria-label="多店管理"></dialog>
   <dialog id="listing" aria-label="单店上传控制台"></dialog>
+  <dialog id="quickPublishDialog" class="qp-dialog" aria-label="1688 一键发草稿与正式上架"></dialog>
   <script type="module" src="/src/studio/main.js"></script>
 </body>
 </html>

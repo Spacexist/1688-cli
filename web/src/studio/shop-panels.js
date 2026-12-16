@@ -2,8 +2,9 @@ import { installListing } from "./listing.js";
 import { setupOperations } from "./operations.js";
 import { setupMatrix } from "./shop-matrix.js";
 import { installProductLogistics } from "./product-logistics.js";
+import { installQuickPublish } from "./quick-publish.js";
 
-export function installShopPanels({state, notes, showToast}) {
+export function installShopPanels({state, notes, showToast, saveBeforePublish, reloadProduct}) {
   const byId = id => document.getElementById(id);
   const rail = byId("shopRail"), grid = byId("workspaceGrid");
   const user = state.profile.user;
@@ -16,7 +17,7 @@ export function installShopPanels({state, notes, showToast}) {
   }
   rail.querySelectorAll("[data-panel],.fc-rail-sep").forEach(el => { el.hidden = false; });
   const shared = {
-    shopId: null, state, back,
+    shopId: null, state, back, logisticsSnapshot: null, onLogisticsUpdate: null,
     select(id) { this.shopId = id || null; },
     stores() { activate("matrix"); }
   };
@@ -25,6 +26,13 @@ export function installShopPanels({state, notes, showToast}) {
   }
   const panels = {listing:installListing(shared), ops:setupOperations(shared), matrix:setupMatrix(shared)};
   const logistics=user?.role!=="operator" && installProductLogistics(byId("stShipping"),shared,showToast);
+  const quickPublish=user?.role!=="operator" && installQuickPublish({
+    barRoot: byId("sec-publish-bar"),
+    dialogRoot: byId("quickPublishDialog"),
+    shared, state, showToast, saveBeforePublish, reloadProduct,
+    refreshLogistics: () => logistics && logistics()
+  });
+  shared.onLogisticsUpdate = () => quickPublish && quickPublish.refreshBar();
   let active = "", opening = false;
   const busy = () => active && byId(active).hasAttribute("aria-busy");
   function paint() {
@@ -100,5 +108,9 @@ export function installShopPanels({state, notes, showToast}) {
   paint();
   if (logistics) logistics();
   if (history.state?.shopPanel) activate(history.state.shopPanel,true);
-  return logistics || undefined;
+  return {
+    refreshLogistics: () => { if (logistics) logistics(); },
+    refreshPublishBar: () => { if (quickPublish) quickPublish.refreshBar(); },
+    getShopId: () => shared.shopId || shared.logisticsSnapshot?.shop?.id || null
+  };
 }

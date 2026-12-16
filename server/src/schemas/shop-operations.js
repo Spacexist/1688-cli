@@ -128,7 +128,7 @@ const watch = z.strictObject({
   ...request,
   name,
   company_url: z.string().url().max(500),
-  interval_hours: z.union([0, 1, 6, 12, 24].map((v) => z.literal(v))),
+  interval_hours: z.union([0, 1, 3, 6, 12, 24].map((v) => z.literal(v))),
   category: name.optional(),
   include: name.optional(),
   exclude: name.optional(),
@@ -152,13 +152,13 @@ const schema = {
   ),
   sync: z.strictObject({
     ...shop,
-    source: z.enum(["seller", "traffic", "competitors"]),
+    source: z.enum(["seller", "traffic", "competitors", "data", "template"]),
     template_id: num.optional(),
     days: z.enum(["7", "30"]).optional(),
     date: date.optional(),
     dataset: z.enum(["offers", "metrics", "orders"]).optional()
   }),
-  schedule: z.strictObject({ ...request, source: z.enum(["seller", "traffic"]), hours: n.max(720) }),
+  schedule: z.strictObject({ ...request, source: z.enum(["seller", "traffic", "data", "template"]), hours: n.max(720) }),
   watch,
   select: z.strictObject({
     ...request,

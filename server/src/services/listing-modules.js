@@ -180,7 +180,9 @@ class ListingModules {
       rows.set(row.id,{...row,alias:prior?.alias || "",note:prior?.note || "",enabled:prior?.enabled ?? true,removed:false});
     }
     const next={address:remote.address,addresses:remote.addresses,region:remote.region,locations:remote.locations,
-      modes:remote.modes,freight:[...rows.values()],stale:false,
+      modes:remote.modes,freight:[...rows.values()],
+      albums:Array.isArray(remote.albums)?remote.albums:(old?.albums || []),
+      stale:false,
       checked_at:new Date().toISOString()};
     save(next);
     const signature=digest(remote.rules);

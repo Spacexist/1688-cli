@@ -74,6 +74,26 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/decision`, payload);
     },
 
+    list1688Shops() {
+      return api.get("/1688/shops");
+    },
+
+    getListingModules(payload) {
+      return api.post("/1688/listing_modules", payload);
+    },
+
+    saveListingModule(payload) {
+      return api.post("/1688/save_listing_module", payload);
+    },
+
+    syncListingModules(payload) {
+      return api.post("/1688/sync_listing_modules", payload);
+    },
+
+    autoFillAttributes(payload) {
+      return api.post("/1688/auto_fill_attributes", payload);
+    },
+
     async uploadAsset(file) {
       const bytes = await file.arrayBuffer();
       const digestBuf = await crypto.subtle.digest("SHA-256", bytes);

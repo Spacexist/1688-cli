@@ -57,6 +57,17 @@ export function installProductLogistics(root,shared,notify) {
         !available.length?"本店暂无可用的运费模板。":!selected?"选择后自动保存，仅用于本店的这款商品。":
         rate.weight?"按重量计费，请在规格表填写每个 SKU 的重量。":"已保存本款运费模板。";
       const manage="https://air.1688.com/app/ctf-page/logistics-setting/freight-template.html?type="+(type==="C"?"officialTemplate":"customTemplate");
+      const currentAlbum=String(shop?.publish_config?.album_name || "").trim();
+      const privateAlbums=Array.isArray(info?.albums) && info.albums.length ? info.albums : (Array.isArray(shop?.polling?.albums) ? shop.polling.albums : []);
+      const needPrivateAlbum=Boolean(shop && (!currentAlbum || currentAlbum==="默认相册"));
+      const albumOptions=(needPrivateAlbum?option("","选择不公开相册（新版草稿必填）","",true):"")+
+        (!needPrivateAlbum && !privateAlbums.some(a=>a.name===currentAlbum)?option(currentAlbum,currentAlbum+"（当前已填）",currentAlbum):"")+
+        privateAlbums.map(a=>{
+          const capText=a.used!=null && a.capacity!=null ? ` · 余 ${Math.max(0,a.capacity-a.used)}/${a.capacity}` : "";
+          return option(a.name,a.name+capText+(a.full?" · 已满":""),currentAlbum,Boolean(a.full));
+        }).join("");
+      shared.logisticsSnapshot = { shops, shop, data, info, valid, selected, address, type, available, privateAlbums };
+      shared.onLogisticsUpdate?.(shared.logisticsSnapshot);
       root.innerHTML=head(status,stores+button("shops",shops.length?"管理店铺":"接入 1688 店铺"))+
         `<div class="trade-form">
           <div class="trade-row"><span class="trade-label"><em>*</em>发货地址</span><div class="trade-line">
@@ -64,7 +75,13 @@ export function installProductLogistics(root,shared,notify) {
             ${link("https://wuliu.1688.com/foundation/send_goods_address_manage.htm","管理发货地址")}${button("sync","刷新")}</div></div>
           <div class="trade-row"><span class="trade-label"><em>*</em>运费</span><div class="trade-line">
             ${select("method","运费方式",modes,valid)}${type==="F"?"":select("rate","本款运费模板",templates,valid && available.length)}
+            ${valid && type!=="F" && !selected && available.length===1 ? button("quick-rate","采用「"+(available[0].alias || available[0].name)+"」") : ""}
             ${link(manage,"管理运费模板")}${button("sync","刷新")}${rate?button("view","查看该运费模板"):""}</div></div>
+          ${shop ? `<div class="trade-row"><span class="trade-label"><em>*</em>私密相册</span><div class="trade-line">
+            ${privateAlbums.length ? select("album","不公开相册",albumOptions,true)
+              : `<span class="album-cur ${needPrivateAlbum?"is-warn":""}">${esc(currentAlbum || "未设置")}${needPrivateAlbum?"（需改为不公开相册）":""}</span>`}
+            ${button("album-custom",privateAlbums.length?"手填":"设置不公开相册")}
+            ${link("https://picman.1688.com/album/album_list.htm","图片管家")}</div></div>` : ""}
           <div class="sec-sub" role="status">${esc(hint)}</div>
           ${rate?`<div class="ship-details" hidden><b>${esc(rate.name)} · ${rate.weight?"按重量计费":"非计重"}</b>
             ${freightRates(rate) || "暂无地区费率明细"}</div>`:""}</div>`;
@@ -86,6 +103,11 @@ export function installProductLogistics(root,shared,notify) {
           shared.select(Number(value));
           return refresh();
         }
+        if (dataset.shipping==="album") {
+          if (!shop || !value) return;
+          shared.select(shop.id);
+          return run(()=>api.patch("/1688/shops/"+shop.id+"/config",{album_name:value}),"已保存店铺不公开相册");
+        }
         if (!valid) return;
         const method=dataset.shipping==="method"?value:type;
         const origin=dataset.shipping==="address"?value:address;
@@ -99,6 +121,22 @@ export function installProductLogistics(root,shared,notify) {
       root.onclick=e=>{
         const b=e.target.closest("button"),op=b?.dataset.shipping;
         if (op==="shops") return shared.stores();
+        if (op==="quick-rate" && valid && available.length===1) {
+          shared.select(shop.id);
+          return run(()=>api.post("/1688/save_listing_module",{kind:"product_freight",shop_id:shop.id,
+            product_platform_id:product.platform_id,product_version:product.version,expected_version:info.version,
+            address_id:address===info.address?null:address,previous_address:saved.address_id || null,
+            previous_type:type,freight_type:"T",previous_id:selected,freight_id:available[0].id}),"已保存本款运费模板");
+        }
+        if (op==="album-custom" && shop) {
+          const nextName = prompt("请输入 1688 图片管家「不公开」分组下的相册名称（不能填默认相册）：",
+            currentAlbum && currentAlbum!=="默认相册" ? currentAlbum : "");
+          if (nextName === null) return;
+          const trimmed = nextName.trim();
+          if (!trimmed || trimmed === "默认相册") return notify("请输入有效的「不公开」相册名称","warn");
+          shared.select(shop.id);
+          return run(()=>api.patch("/1688/shops/"+shop.id+"/config",{album_name:trimmed}),"已保存店铺不公开相册");
+        }
         if (op==="view") {
           const detail=root.querySelector(".ship-details");
           detail.hidden=!detail.hidden;

@@ -26,6 +26,21 @@ function isTenantCacheUrl(url, tenantId) {
   return typeof url === "string" && url.startsWith(`/api/v1/cache/image/${tenantId}/`);
 }
 
+const DEFAULT_DERIVATION_PROMPT = "以图1为原款实拍参考，保留核心主体元素、金属色泽与精致做工质感，进行可打样落地的饰品爆款系列衍生设计。输出单张完整、干净、无文字、无水印的方形商业实拍图。";
+
+const VARIANT_DIRECTIONS = [
+  "变体方向 1（镂空蝴蝶结/丝带连接）：在原款核心元素衔接处增加精致小巧的镂空蝴蝶结或细丝带金属点缀，保留原款主体轮廓与配色。",
+  "变体方向 2（羽翼对称延展）：在原款主体两侧对称延伸轻盈纤细的金属羽翼或微镶边饰，层次更立体但不过度厚重。",
+  "变体方向 3（弧形珍珠链垂坠）：在原款外侧增加一缕轻盈的弧形微珍珠链或细银链自然垂落，提升灵动甜酷感。",
+  "变体方向 4（环轨/星轨框饰）：在原款外围加一圈斜向极细金属环轨配微镶星芒点缀，打造轻奢建筑感造型。",
+  "变体方向 5（流星长穗/错落双链）：在原款下方增加长短错落的纤细流苏链分别挂迷你星芒与水滴吊坠，拉长修饰比例。"
+];
+
+function variantPrompt(basePrompt, idx) {
+  const dir = VARIANT_DIRECTIONS[idx % VARIANT_DIRECTIONS.length];
+  return `${basePrompt || DEFAULT_DERIVATION_PROMPT}\n${dir}\n仅输出单张完整无字商品图（禁止拼图、禁止分格、禁止文字水印）。`;
+}
+
 /** Standalone hot-product derivation service (isolated from products archive; shared by HTTP & CLI). */
 class DerivationService {
   constructor({ db, toolbox, images, events }) {
@@ -70,6 +85,13 @@ class DerivationService {
       CREATE INDEX IF NOT EXISTS idx_deriv_items_row ON derivation_items(tenant_id, row_id, slot_index ASC);
       CREATE INDEX IF NOT EXISTS idx_deriv_items_picked ON derivation_items(tenant_id, picked, id DESC);
     `);
+    const cols = this.db.prepare("PRAGMA table_info(derivation_items)").all().map(c => c.name);
+    if (!cols.includes("toolbox_batch_id")) {
+      this.db.exec("ALTER TABLE derivation_items ADD COLUMN toolbox_batch_id TEXT NOT NULL DEFAULT ''");
+    }
+    if (!cols.includes("page_index")) {
+      this.db.exec("ALTER TABLE derivation_items ADD COLUMN page_index INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   _publish(payload, requestId, tenantId) {
@@ -87,43 +109,71 @@ class DerivationService {
     return value;
   }
 
-  /** Pull latest status/images from toolbox batch when a row was created with generate=true. */
+  /** Pull latest status/images from toolbox batches for any pending items or legacy batch_id. */
   _syncBatchIfNeeded(row) {
-    if (!row?.batch_id || !this.toolbox || typeof this.toolbox.getTask !== "function") return row;
-    if (row.status === "ready" || row.status === "failed") return row;
-    let task = null;
-    try { task = this.toolbox.getTask(row.batch_id); } catch {}
-    if (!task || !Array.isArray(task.pages) || !task.pages.length) return row;
+    if (!this.toolbox || typeof this.toolbox.getTask !== "function") return row;
+    const items = this.db.prepare(
+      "SELECT id, slot_index, status, toolbox_batch_id, page_index FROM derivation_items WHERE tenant_id = ? AND row_id = ? ORDER BY slot_index ASC"
+    ).all(row.tenant_id, row.id);
+
+    const pendingBatches = new Set();
+    for (const it of items) {
+      if (it.toolbox_batch_id && ["queued", "running"].includes(it.status)) {
+        pendingBatches.add(it.toolbox_batch_id);
+      }
+    }
+    if (row.batch_id && !["ready", "failed"].includes(row.status)) {
+      pendingBatches.add(row.batch_id);
+    }
+    if (!pendingBatches.size) return row;
 
     const now = new Date().toISOString();
-    const existing = this.db.prepare(
-      "SELECT id, slot_index FROM derivation_items WHERE tenant_id = ? AND row_id = ? ORDER BY slot_index ASC"
-    ).all(row.tenant_id, row.id);
-    const bySlot = new Map(existing.map(x => [x.slot_index, x.id]));
-
     const updateItem = this.db.prepare(
       "UPDATE derivation_items SET image_url = ?, status = ?, error_message = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
     );
     const insertItem = this.db.prepare(
-      `INSERT INTO derivation_items(tenant_id, row_id, slot_index, image_url, status, picked, error_message, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`
+      `INSERT INTO derivation_items(tenant_id, row_id, slot_index, image_url, status, picked, error_message, toolbox_batch_id, page_index, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`
     );
 
     runInTransaction(this.db, () => {
-      task.pages.forEach((pg, idx) => {
-        const slot = idx + 1;
-        const img = String(pg.image_url || "").split("?")[0];
-        const st = pg.status === "succeeded" ? "succeeded"
-          : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
-          : pg.status === "generating" ? "running" : "queued";
-        const err = String(pg.error || "").slice(0, 300);
-        const existingId = bySlot.get(slot);
-        if (existingId) updateItem.run(img, st, err, now, existingId, row.tenant_id);
-        else insertItem.run(row.tenant_id, row.id, slot, img, st, err, now, now);
-      });
-      const nextStatus = task.status === "completed" || task.status === "partial" ? "ready"
-        : task.status === "failed" ? "failed"
-        : task.status === "generating" ? "running" : "queued";
+      for (const bid of pendingBatches) {
+        let task = null;
+        try { task = this.toolbox.getTask(bid); } catch {}
+        if (!task || !Array.isArray(task.pages) || !task.pages.length) continue;
+
+        const linked = items.filter(it => it.toolbox_batch_id === bid);
+        if (linked.length) {
+          for (const it of linked) {
+            const pg = task.pages[it.page_index] || task.pages[it.slot_index - 1];
+            if (!pg) continue;
+            const img = String(pg.image_url || "").split("?")[0];
+            const st = pg.status === "succeeded" ? "succeeded"
+              : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
+              : pg.status === "generating" ? "running" : "queued";
+            const err = String(pg.error || "").slice(0, 300);
+            updateItem.run(img, st, err, now, it.id, row.tenant_id);
+          }
+        } else if (bid === row.batch_id) {
+          const bySlot = new Map(items.map(x => [x.slot_index, x.id]));
+          task.pages.forEach((pg, idx) => {
+            const slot = idx + 1;
+            const img = String(pg.image_url || "").split("?")[0];
+            const st = pg.status === "succeeded" ? "succeeded"
+              : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
+              : pg.status === "generating" ? "running" : "queued";
+            const err = String(pg.error || "").slice(0, 300);
+            const existingId = bySlot.get(slot);
+            if (existingId) updateItem.run(img, st, err, now, existingId, row.tenant_id);
+            else insertItem.run(row.tenant_id, row.id, slot, img, st, err, bid, idx, now, now);
+          });
+        }
+      }
+      const latest = this.db.prepare("SELECT status FROM derivation_items WHERE tenant_id = ? AND row_id = ?").all(row.tenant_id, row.id);
+      const anyRunning = latest.some(x => x.status === "running");
+      const anyQueued = latest.some(x => x.status === "queued");
+      const anyOk = latest.some(x => x.status === "succeeded");
+      const nextStatus = anyRunning ? "running" : anyQueued ? "queued" : (anyOk || !latest.length ? "ready" : "failed");
       this.db.prepare("UPDATE derivation_rows SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
         .run(nextStatus, now, row.id, row.tenant_id);
       row.status = nextStatus;
@@ -235,8 +285,8 @@ class DerivationService {
     const refImage = input.reference_image_url ? cleanUrl(input.reference_image_url, tenantId) : "";
     const title = String(input.source_title || "").trim().slice(0, 200);
     const offerId = String(input.source_offer_id || "").trim().slice(0, 64);
-    const prompt = String(input.prompt || "").trim().slice(0, 4000);
     const generate = Boolean(input.generate);
+    const prompt = String(input.prompt || "").trim().slice(0, 4000) || (generate ? DEFAULT_DERIVATION_PROMPT : "");
     const itemsIn = Array.isArray(input.items) ? input.items : [];
     const cleanedItems = itemsIn.map(it => ({
       image_url: it.image_url ? cleanUrl(it.image_url, tenantId) : "",
@@ -254,7 +304,6 @@ class DerivationService {
       if (!this.toolbox || typeof this.toolbox.createBatch !== "function") {
         throw appError("生图调度服务未启用。", 503, "DERIVATION_GENERATION_UNAVAILABLE");
       }
-      if (!prompt) throw appError("发起批量衍生生图需要填写 prompt。", 400, "DERIVATION_PROMPT_REQUIRED");
       if (!isTenantCacheUrl(sourceImage, tenantId)) {
         throw appError("批量衍生生图的原图需先上传至工作区缓存（/api/v1/cache/assets）。", 400, "DERIVATION_CACHE_IMAGE_REQUIRED");
       }
@@ -276,7 +325,7 @@ class DerivationService {
         const refs = refImage ? [sourceImage, refImage] : [sourceImage];
         const pages = Array.from({ length: count }, (_, i) => ({
           purpose: `爆款衍生 #${i + 1}`,
-          prompt: `${prompt}\n以图1为原款参考进行系列化爆款衍生设计，保持品类与做工质感，输出单张完整无字商品图（变体 #${i + 1}）。`
+          prompt: variantPrompt(prompt, i)
         }));
         this.toolbox.createBatch({
           client_batch_id: batchId,
@@ -286,7 +335,7 @@ class DerivationService {
           reference_images: refs,
           storyboard_pages: pages,
           use_system_prompt: false,
-          settings: { platform: "1688", country: "通用", language: "中文", style: "爆款衍生", ratio }
+          settings: { platform: "1688", country: "通用", language: "中文", style: "image2.6爆款衍生", ratio }
         }, requestId);
       }
 
@@ -297,16 +346,16 @@ class DerivationService {
       const insertedId = Number(info.lastInsertRowid);
 
       const insItem = this.db.prepare(
-        `INSERT INTO derivation_items(tenant_id, row_id, slot_index, image_url, status, picked, error_message, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO derivation_items(tenant_id, row_id, slot_index, image_url, status, picked, error_message, toolbox_batch_id, page_index, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       if (generate) {
-        for (let i = 1; i <= count; i++) {
-          insItem.run(tenantId, insertedId, i, "", "queued", 0, "", now, now);
+        for (let i = 0; i < count; i++) {
+          insItem.run(tenantId, insertedId, i + 1, "", "queued", 0, "", batchId, i, now, now);
         }
       } else {
         cleanedItems.forEach((it, idx) => {
-          insItem.run(tenantId, insertedId, idx + 1, it.image_url, it.status, it.picked ? 1 : 0, it.error_message, now, now);
+          insItem.run(tenantId, insertedId, idx + 1, it.image_url, it.status, it.picked ? 1 : 0, it.error_message, "", 0, now, now);
         });
       }
       return insertedId;
@@ -315,6 +364,86 @@ class DerivationService {
     const row = this.getRow(rowId, tenantId);
     this._publish({ resource: "derivations", action: "created", ids: [String(rowId)] }, requestId, tenantId);
     return { row, deduplicated: false };
+  }
+
+  /** Trigger image2.6 batch generation (new slots or retry failed slots) on an existing row. */
+  generateForRow(rowId, input = {}, explicitTenantId, requestId = "") {
+    const tenantId = requireTenantId(explicitTenantId);
+    const id = Number(rowId);
+    const row = this.db.prepare("SELECT * FROM derivation_rows WHERE id = ? AND tenant_id = ?").get(id, tenantId);
+    if (!row) throw appError("找不到该爆款衍生记录。", 404, "DERIVATION_ROW_NOT_FOUND");
+    if (!this.toolbox || typeof this.toolbox.createBatch !== "function") {
+      throw appError("生图调度服务未启用。", 503, "DERIVATION_GENERATION_UNAVAILABLE");
+    }
+    const sourceImage = cleanUrl(row.source_image_url, tenantId);
+    if (!isTenantCacheUrl(sourceImage, tenantId)) {
+      throw appError("该行原图尚未转存到本机工作区缓存，请重新上传原图后再发起生图。", 400, "DERIVATION_CACHE_IMAGE_REQUIRED");
+    }
+    const refImage = row.reference_image_url ? cleanUrl(row.reference_image_url, tenantId) : "";
+    const refs = refImage && isTenantCacheUrl(refImage, tenantId) ? [sourceImage, refImage] : [sourceImage];
+    const prompt = String(input.prompt ?? row.prompt ?? "").trim().slice(0, 4000) || DEFAULT_DERIVATION_PROMPT;
+    const ratio = ["1:1", "3:4", "4:3", "9:16", "16:9", "auto"].includes(input.ratio) ? input.ratio : "1:1";
+    const retryItemId = input.item_id ? Number(input.item_id) : null;
+    const retryFailed = Boolean(input.retry_failed);
+    const now = new Date().toISOString();
+    const batchId = "batch-drv-" + row.row_code + "-" + randomUUID().slice(0, 10);
+
+    runInTransaction(this.db, () => {
+      if (retryItemId || retryFailed) {
+        const targets = retryItemId
+          ? this.db.prepare("SELECT * FROM derivation_items WHERE tenant_id = ? AND row_id = ? AND id = ?").all(tenantId, id, retryItemId)
+          : this.db.prepare("SELECT * FROM derivation_items WHERE tenant_id = ? AND row_id = ? AND status = 'failed' ORDER BY slot_index ASC").all(tenantId, id);
+        if (!targets.length) throw appError("当前没有需要重跑的格子。", 400, "DERIVATION_NOTHING_TO_RETRY");
+        const pages = targets.map((it) => ({
+          purpose: `爆款衍生重画 #${it.slot_index}`,
+          prompt: variantPrompt(prompt, Math.max(0, it.slot_index - 1))
+        }));
+        this.toolbox.createBatch({
+          client_batch_id: batchId,
+          platform: "derivation",
+          platform_id: row.row_code,
+          board_title: row.source_title || ("爆款衍生 " + row.row_code),
+          reference_images: refs,
+          storyboard_pages: pages,
+          use_system_prompt: false,
+          settings: { platform: "1688", country: "通用", language: "中文", style: "image2.6爆款衍生", ratio }
+        }, requestId);
+        const upd = this.db.prepare(
+          "UPDATE derivation_items SET image_url = '', status = 'queued', error_message = '', toolbox_batch_id = ?, page_index = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
+        );
+        targets.forEach((it, idx) => upd.run(batchId, idx, now, it.id, tenantId));
+      } else {
+        const count = Math.max(1, Math.min(20, Number(input.count) || 5));
+        const maxSlot = Number(this.db.prepare("SELECT COALESCE(MAX(slot_index), 0) AS m FROM derivation_items WHERE tenant_id = ? AND row_id = ?").get(tenantId, id).m || 0);
+        const pages = Array.from({ length: count }, (_, i) => ({
+          purpose: `爆款衍生 #${maxSlot + i + 1}`,
+          prompt: variantPrompt(prompt, maxSlot + i)
+        }));
+        this.toolbox.createBatch({
+          client_batch_id: batchId,
+          platform: "derivation",
+          platform_id: row.row_code,
+          board_title: row.source_title || ("爆款衍生 " + row.row_code),
+          reference_images: refs,
+          storyboard_pages: pages,
+          use_system_prompt: false,
+          settings: { platform: "1688", country: "通用", language: "中文", style: "image2.6爆款衍生", ratio }
+        }, requestId);
+        const ins = this.db.prepare(
+          `INSERT INTO derivation_items(tenant_id, row_id, slot_index, image_url, status, picked, error_message, toolbox_batch_id, page_index, created_at, updated_at)
+           VALUES (?, ?, ?, '', 'queued', 0, '', ?, ?, ?, ?)`
+        );
+        for (let i = 0; i < count; i++) {
+          ins.run(tenantId, id, maxSlot + i + 1, batchId, i, now, now);
+        }
+      }
+      this.db.prepare("UPDATE derivation_rows SET prompt = ?, batch_id = ?, status = 'queued', updated_at = ? WHERE id = ? AND tenant_id = ?")
+        .run(prompt, batchId, now, id, tenantId);
+    });
+
+    const updated = this.getRow(id, tenantId);
+    this._publish({ resource: "derivations", action: "generating", ids: [String(id)] }, requestId, tenantId);
+    return { row: updated, batch_id: batchId };
   }
 
   appendItems(rowId, items = [], explicitTenantId, requestId = "") {

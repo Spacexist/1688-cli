@@ -92,6 +92,58 @@ async function readPage(cat, selected, options) {
   return {address,addresses:ids,region,locations,modes,freight,rules};
 }
 
+async function readPrivateAlbums(page) {
+  try {
+    const picker = await page.run(async () => {
+      const first = document.querySelector(".picture-sort-item .picture-hover-wrap .picture-cover-content");
+      if (!first) return null;
+      first.click();
+      for (let i = 0; i < 30; i++) {
+        const frame = document.querySelector("iframe.picker-frame");
+        if (frame?.src?.startsWith("https://picman.1688.com/album/picman/picker.htm")) return frame.src;
+        await new Promise(r => setTimeout(r, 140));
+      }
+      return null;
+    });
+    if (!picker) return null;
+    const u = new URL(picker);
+    if (u.origin !== "https://picman.1688.com" || u.pathname !== "/album/picman/picker.htm") return null;
+    await page.navigate(picker);
+    const list = await page.run(async () => {
+      let clicked = false;
+      for (let i = 0; i < 45; i++) {
+        if (!clicked) {
+          const el = [...document.querySelectorAll("li,a,button,span,div")].find(e => !e.children.length && e.innerText?.trim() === "我的电脑");
+          if (el) { el.click(); clicked = true; }
+        }
+        const selects = [...document.querySelectorAll("select")].filter(s => s.offsetHeight && s.options.length);
+        if (clicked && selects.length) {
+          const s = selects[0];
+          const priv = [...s.options].filter(o => o.parentNode?.label === "不公开");
+          return priv.map(o => {
+            const label = String(o.innerText || "").trim();
+            const name = String(o.title || label.replace(/\s*[（(].*$/, "")).trim();
+            const m = label.match(/[（(]\s*(\d+)\s*[/／]\s*(\d+)\s*[）)]/);
+            return {
+              id: String(o.value || ""),
+              name,
+              label,
+              full: Boolean(o.disabled || label.includes("已满")),
+              used: m ? Number(m[1]) : null,
+              capacity: m ? Number(m[2]) : null
+            };
+          }).filter(a => a.name);
+        }
+        await new Promise(r => setTimeout(r, 120));
+      }
+      return null;
+    });
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readListingPage(page, cat, selected, options) {
   const {url} = await page.navigate("https://offer-new.1688.com/popular/publish.htm?catId="+cat+"&operator=new");
   if (!newDraftPage(url,cat)) throw unavailable();
@@ -109,6 +161,10 @@ async function readListingPage(page, cat, selected, options) {
     rates:row.rates.flatMap(r=>(r.rates || []).map(([area,fee])=>({
       unit:String(r.unit || "").slice(0,24),area:String(area || "").slice(0,1500),fee:String(fee || "").slice(0,500)
     })))}));
+  if (!options) {
+    const albums = await readPrivateAlbums(page);
+    if (Array.isArray(albums)) data.albums = albums;
+  }
   return data;
 }
 

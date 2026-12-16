@@ -74,17 +74,18 @@ class ShopBrowserRouter {
     }
     item.activeLeases = (item.activeLeases || 0) + 1;
     if (item.idleTimer) { clearTimeout(item.idleTimer); item.idleTimer = null; }
-    const leased = await item.transport.lease();
-    const origRelease = typeof leased?.release === "function" ? leased.release.bind(leased) : null;
-    if (origRelease) {
-      leased.release = (...args) => {
-        item.activeLeases = Math.max(0, (item.activeLeases || 1) - 1);
-        if (!item.activeLeases) this._touchIdle(item);
-        return origRelease(...args);
+    const leased = item.transport.lease();
+    const origClose = typeof leased?.close === "function" ? leased.close.bind(leased) : null;
+    if (origClose) {
+      let closed = false;
+      leased.close = (...args) => {
+        if (!closed) {
+          closed = true;
+          item.activeLeases = Math.max(0, (item.activeLeases || 1) - 1);
+          if (!item.activeLeases) this._touchIdle(item);
+        }
+        return origClose(...args);
       };
-    } else {
-      item.activeLeases = Math.max(0, (item.activeLeases || 1) - 1);
-      this._touchIdle(item);
     }
     return leased;
   }

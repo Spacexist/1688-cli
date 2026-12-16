@@ -277,86 +277,92 @@ export function renderScrapeTemplateModal(tpl = null) {
   const shops = store.shops || [];
   const isEdit = Boolean(tpl && tpl.id);
   const compact = isEdit ? tpl.share_new : true;
-  const selectedShop=tpl?.shop_id || (!isEdit && shops.find(s=>s.login_status==="online")?.id);
+  const selectedShop = tpl?.shop_id || (!isEdit && (shops.find(s => s.login_status === "online")?.id || shops[0]?.id));
   const preShops = new Set((tpl?.auto_publish_shop_ids || []).map(Number));
 
   return `
     <div class="ov-row between">
-      <h2 class="ov-card-title">${isEdit ? "编辑竞对" : "添加竞对"}</h2>
+      <h2 class="ov-card-title">${isEdit ? "编辑监控竞品" : "贴链接监控竞品（每 3 小时自动抓新品）"}</h2>
       <button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button>
     </div>
     <form id="ovScrapeTplForm" class="ov-list" data-tpl-id="${isEdit ? tpl.id : ""}">
-      <div class="ov-form-grid">
-        <div class="ov-field">
-          <label>竞对名称 *</label>
-          <input class="ov-input" name="name" value="${esc(tpl?.name || "")}" placeholder="如：星映饰品耳钉日更" required maxlength="80">
-        </div>
-        <div class="ov-field">
-          <label>品类 / 分组标签</label>
-          <input class="ov-input" name="category" value="${esc(tpl?.category || "")}" placeholder="如：耳饰 / 项链 / 胸针" maxlength="40">
-        </div>
-        <div class="ov-field full">
-          <label>目标 1688 竞对店铺 URL *</label>
-          <input class="ov-input" type="url" name="company_url" value="${esc(tpl?.company_url || "")}" placeholder="https://shopxxxx.1688.com/ 或 https://detail.1688.com/offer/xxx.html" required>
-        </div>
-        <div class="ov-field">
-          <label>执行采集账号</label>
-          <select class="ov-select" name="shop_id">
-            <option value="">自动选择在线店铺</option>
-            ${shops.map(s => `<option value="${s.id}" ${Number(selectedShop) === s.id ? "selected" : ""}>${esc(s.name)} (${esc(s.login_status)})</option>`).join("")}
-          </select>
-        </div>
-        <div class="ov-field">
-          <label>定时检查上新</label>
-          <select class="ov-select" name="interval_hours">
-            ${[0,1,6,12,24].map(h => `<option value="${h}" ${(tpl?.interval_hours ?? 1) === h ? "selected" : ""}>${h ? "每 " + h + " 小时" : "关闭，仅手动采集"}</option>`).join("")}
-          </select>
-        </div>
-        ${compact ? "" : `<div class="ov-field">
-          <label>翻页数 (1-5，默认 1)</label>
-          <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 1)}">
-        </div>`}
-        <div class="ov-field">
-          <label>商品上限 (1-100)</label>
-          <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 40)}">
-        </div>
-        ${compact ? "" : `<div class="ov-field">
-          <label>详情图采样上限 (1-10)</label>
-          <input class="ov-input" type="number" name="detail_limit" min="1" max="10" value="${Number(tpl?.detail_limit || 5)}">
-        </div>`}
+      <div class="ov-field">
+        <label>1688 竞品店铺或商品链接 *</label>
+        <input class="ov-input" type="url" name="company_url" value="${esc(tpl?.company_url || "")}" placeholder="直接粘贴 https://detail.1688.com/offer/xxx.html 或店铺主页链接" required autofocus>
       </div>
-
-      ${compact ? `<input type="hidden" name="share_new" value="1">
-        <div class="ov-list-item">后端默认只抓第 1 页（拿今天及最新新品），仅保存标题（listing）、价格（price）和主图（image），不进详情页、不写入工作区商品库。</div>` : `<div class="ov-row wrap" style="gap:16px;">
-        <label class="ov-row" style="font-size:12px;cursor:pointer;">
-          <input type="checkbox" name="include_details" ${tpl?.include_details ? "checked" : ""}> 抓取商品详情页
+      <div class="ov-field">
+        <label>备注店名（选填，留空自动从链接识别）</label>
+        <input class="ov-input" name="name" value="${esc(tpl?.name || "")}" placeholder="如：义乌星映饰品（可不填）" maxlength="80">
+      </div>
+      ${!isEdit ? `
+        <label class="ov-row" style="font-size:12.5px;color:var(--text-1);cursor:pointer;gap:7px;">
+          <input type="checkbox" name="run_now" value="1" checked> 添加后立刻抓一轮（后续每 3 小时自动抓第 1 页近 2 天新品）
         </label>
-        <label class="ov-row" style="font-size:12px;cursor:pointer;">
-          <input type="checkbox" name="ingest_to_pool" ${tpl?.ingest_to_pool === false ? "" : "checked"}> 自动写入商品库
-        </label>
-      </div>`}
+      ` : ""}
+      ${!shops.length ? `<div class="ov-list-item" style="border-color:var(--warn-bd);color:var(--warn);font-size:12px;">当前还没绑定 1688 店铺，请先去「5. 多店管理」登录或粘贴一家店铺 Cookie。</div>` : ""}
 
-      ${shops.length && !compact ? `
-        <div class="ov-field">
-          <label>默认关联铺货店铺（可选）</label>
-          <div class="ov-row wrap">
-            ${shops.map(s => `
-              <label class="ov-badge" style="cursor:pointer;">
-                <input type="checkbox" name="auto_publish_shop_ids" value="${s.id}" ${preShops.has(s.id) ? "checked" : ""}> ${esc(s.name)}
-              </label>
-            `).join("")}
+      <details class="sw-prompt-fold" ${isEdit ? "open" : ""}>
+        <summary>更多设置（默认每 3 小时 · 第 1 页 · 仅保存标题/价格/主图）</summary>
+        <div class="ov-form-grid" style="margin-top:10px;">
+          <div class="ov-field">
+            <label>执行采集账号</label>
+            <select class="ov-select" name="shop_id">
+              ${shops.length ? "" : `<option value="">请先添加店铺</option>`}
+              ${shops.map(s => `<option value="${s.id}" ${Number(selectedShop) === s.id ? "selected" : ""}>${esc(s.name)} (${s.login_status === "online" ? "在线" : "待登录"})</option>`).join("")}
+            </select>
+          </div>
+          <div class="ov-field">
+            <label>定时检查频率</label>
+            <select class="ov-select" name="interval_hours">
+              ${[3, 1, 6, 12, 24, 0].map(h => `<option value="${h}" ${(tpl?.interval_hours ?? 3) === h ? "selected" : ""}>${h === 3 ? "每 3 小时（推荐）" : h ? "每 " + h + " 小时" : "关闭，仅手动采集"}</option>`).join("")}
+            </select>
+          </div>
+          <div class="ov-field">
+            <label>品类标签（选填）</label>
+            <input class="ov-input" name="category" value="${esc(tpl?.category || "")}" placeholder="如：耳饰 / 胸针" maxlength="40">
+          </div>
+          <div class="ov-field">
+            <label>单次上限（款）</label>
+            <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 40)}">
+          </div>
+          ${compact ? "" : `<div class="ov-field">
+            <label>翻页数 (1-5)</label>
+            <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 1)}">
+          </div>
+          <div class="ov-field">
+            <label>详情图采样上限</label>
+            <input class="ov-input" type="number" name="detail_limit" min="1" max="10" value="${Number(tpl?.detail_limit || 5)}">
+          </div>`}
+          <div class="ov-field full">
+            <label>备注说明（选填）</label>
+            <input class="ov-input" name="notes" value="${esc(tpl?.notes || "")}" placeholder="选品重点或跟进备注" maxlength="400">
           </div>
         </div>
-      ` : ""}
-
-      <div class="ov-field">
-        <label>备注说明</label>
-        <input class="ov-input" name="notes" value="${esc(tpl?.notes || "")}" placeholder="选品重点或套版风格备注" maxlength="400">
-      </div>
+        ${compact ? `<input type="hidden" name="share_new" value="1">` : `<div class="ov-row wrap" style="gap:16px;margin-top:8px;">
+          <label class="ov-row" style="font-size:12px;cursor:pointer;">
+            <input type="checkbox" name="include_details" ${tpl?.include_details ? "checked" : ""}> 抓取商品详情页
+          </label>
+          <label class="ov-row" style="font-size:12px;cursor:pointer;">
+            <input type="checkbox" name="ingest_to_pool" ${tpl?.ingest_to_pool === false ? "" : "checked"}> 自动写入商品库
+          </label>
+        </div>`}
+        ${shops.length && !compact ? `
+          <div class="ov-field" style="margin-top:8px;">
+            <label>默认关联铺货店铺（可选）</label>
+            <div class="ov-row wrap">
+              ${shops.map(s => `
+                <label class="ov-badge" style="cursor:pointer;">
+                  <input type="checkbox" name="auto_publish_shop_ids" value="${s.id}" ${preShops.has(s.id) ? "checked" : ""}> ${esc(s.name)}
+                </label>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+      </details>
 
       <div class="ov-row" style="justify-content:flex-end;">
         <button class="ov-btn-secondary" type="button" data-close-modal="1">取消</button>
-        <button class="ov-btn-primary" type="submit">${isEdit ? "保存修改" : "添加竞对"}</button>
+        <button class="ov-btn-primary" type="submit" ${!shops.length ? "disabled" : ""}>${isEdit ? "保存修改" : "添加并开始盯竞品"}</button>
       </div>
     </form>
   `;

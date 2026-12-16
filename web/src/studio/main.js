@@ -28,7 +28,7 @@ const state = createStudioState();
 let api = null;
 let notes;
 let templateDock = null;
-let refreshLogistics;
+let shopControllers = null;
 let openRequest = 0;
 let sse = null;
 let uploadTarget = "gallery";
@@ -185,6 +185,7 @@ function zoomLightbox(nextZoom) {
 function markDirty() {
   state.dirty = true;
   renderSideFooter();
+  shopControllers?.refreshPublishBar?.();
 }
 
 function activeIdentity() {
@@ -290,14 +291,14 @@ function renderSideFooter() {
   const disabled = state.saving ? "disabled" : "";
   footer.innerHTML = `
     <div class="dock-sub-actions">
-      <button type="button" class="mini-btn" data-act="save-only" title="保存草稿 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存草稿</button>
-      <button type="button" class="mini-btn ok" data-act="submit-upload" ${disabled}>终检定稿</button>
+      <button type="button" class="mini-btn" data-act="save-only" title="保存当前修改 (Ctrl+S)" ${state.saving || !state.dirty ? "disabled" : ""}>保存编辑</button>
+      <button type="button" class="mini-btn ok" data-act="submit-upload" title="标记已审核定稿" ${disabled}>标记定稿</button>
     </div>
   `;
 }
 
 function renderWorkspace() {
-  refreshLogistics?.();
+  shopControllers?.refreshLogistics?.();
   renderAgentBadge();
   $("mobileNotes").disabled = !state.workspace;
   $("workspaceGrid").classList.toggle("no-product", !state.workspace);
@@ -403,13 +404,13 @@ async function clearAllProducts() {
 
 async function saveOnly() {
   const id = activeIdentity();
-  if (!id || !state.dirty || state.saving) return;
+  if (!id || !state.dirty || state.saving) return !state.dirty;
   const key = state.activeKey;
   state.saving = true;
   renderSideFooter();
   try {
     const data = await api.saveProduct(id.platform, id.platformId, buildSavePayload(state));
-    if (key !== state.activeKey) return;
+    if (key !== state.activeKey) return false;
     state.workspace = data;
     state.draft = cloneProductToDraft(data.product);
     state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
@@ -417,11 +418,145 @@ async function saveOnly() {
     renderWorkspace();
     loadQueue().catch(() => {});
     showToast(`草稿已保存 (v${data.product.version})`, "ok");
+    return true;
   } catch (err) {
     showToast(err.message || "保存失败", "err");
+    return false;
   } finally {
     state.saving = false;
     renderSideFooter();
+  }
+}
+
+async function resolveActiveShopId() {
+  const cached = shopControllers?.getShopId?.();
+  if (cached) return cached;
+  const { shops } = await api.list1688Shops();
+  return shops?.[0]?.id || null;
+}
+
+async function applyCategoryAttrTemplate() {
+  const catId = String(state.draft?.category_id || "").trim();
+  if (!catId) return showToast("请先选择商品类目", "warn");
+  try {
+    const shopId = await resolveActiveShopId();
+    if (!shopId) return showToast("请先在多店管理中绑定 1688 店铺", "warn");
+    const modules = await api.getListingModules({ shop_id: shopId, cat_id: catId });
+    const tplAttrs = modules?.category?.attributes || {};
+    const entries = Object.entries(tplAttrs).filter(([k, v]) => k && String(v || "").trim() && k !== "货号" && k !== "包装重量");
+    if (!entries.length) {
+      return showToast("当前类目暂无默认模板，填好属性后点「存为类目默认」即可下次复用", "warn");
+    }
+    let filled = 0;
+    for (const [rawKey, rawVal] of entries) {
+      const key = rawKey === "工艺" ? "处理工艺" : rawKey;
+      const val = String(rawVal).trim();
+      const existing = state.draft.attributes_json.find(a => (a.name === key || (key === "处理工艺" && a.name === "工艺")));
+      if (existing) {
+        if (!String(existing.value || "").trim()) {
+          existing.name = key;
+          existing.value = val;
+          filled += 1;
+        }
+      } else {
+        state.draft.attributes_json.push({ name: key, value: val });
+        filled += 1;
+      }
+    }
+    if (!filled) return showToast("模板中的所有属性当前商品均已填写", "ok");
+    markDirty();
+    renderListingAndAttributes($("sec-listing"), state);
+    showToast(`已从类目默认模板补齐 ${filled} 项属性`, "ok");
+  } catch (err) {
+    showToast(err.message || "读取类目模板失败", "err");
+  }
+}
+
+async function saveCategoryAttrTemplate() {
+  const catId = String(state.draft?.category_id || "").trim();
+  if (!catId) return showToast("请先选择商品类目", "warn");
+  const map = {};
+  for (const row of state.draft?.attributes_json || []) {
+    const k = String(row?.name || "").trim();
+    const v = String(row?.value || "").trim();
+    if (!k || !v || k === "货号" || k === "包装重量") continue;
+    map[k] = v;
+  }
+  const keys = Object.keys(map);
+  if (!keys.length) return showToast("请先填写至少一项商品属性", "warn");
+  try {
+    const shopId = await resolveActiveShopId();
+    if (!shopId) return showToast("请先在多店管理中绑定 1688 店铺", "warn");
+    const modules = await api.getListingModules({ shop_id: shopId, cat_id: catId });
+    await api.saveListingModule({
+      kind: "category",
+      cat_id: catId,
+      expected_version: modules?.category?.version ?? null,
+      content_id: modules?.category?.content_id || "default",
+      attributes: map,
+      required: modules?.category?.required || []
+    });
+    showToast(`已将 ${keys.length} 项属性存为本类目默认模板`, "ok");
+  } catch (err) {
+    showToast(err.message || "保存类目默认模板失败", "err");
+  }
+}
+
+async function autoFillProductAttributes(btn) {
+  const id = activeIdentity();
+  const catId = String(state.draft?.category_id || "").trim();
+  if (!id || !catId) return showToast("请先选择商品类目", "warn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "AI 识别中…";
+  }
+  try {
+    if (state.dirty) {
+      const ok = await saveOnly();
+      if (!ok) return;
+    }
+    const shopId = await resolveActiveShopId().catch(() => null);
+    const reqPayload = {
+      platform: id.platform,
+      platform_id: id.platformId,
+      cat_id: catId,
+      ...(shopId ? { shop_id: shopId } : {}),
+      apply: false
+    };
+    let res;
+    try {
+      res = await api.autoFillAttributes(reqPayload);
+    } catch (firstErr) {
+      const needSync = shopId && (firstErr?.code === "CATEGORY_RULES_MISSING" || /尚未同步属性选项/.test(String(firstErr?.message || "")));
+      if (!needSync) throw firstErr;
+      if (btn && btn.isConnected) btn.textContent = "同步类目中…";
+      showToast("正在自动同步本类目 1688 属性选项，随后继续 AI 识图…", "ok");
+      await api.syncListingModules({ shop_id: shopId, cat_id: catId });
+      if (btn && btn.isConnected) btn.textContent = "AI 识别中…";
+      res = await api.autoFillAttributes(reqPayload);
+    }
+    const entries = Object.entries(res?.suggested || {});
+    if (!entries.length) {
+      showToast(res?.visual_summary ? `AI 已分析（${res.visual_summary}），无新增待填项` : "当前必填属性已完整或未识别到可补齐项", "ok");
+      return;
+    }
+    for (const [k, v] of entries) {
+      const key = k === "工艺" ? "处理工艺" : k;
+      const idx = state.draft.attributes_json.findIndex(a => a.name === key || (key === "处理工艺" && a.name === "工艺"));
+      if (idx >= 0) state.draft.attributes_json[idx] = { name: key, value: String(v) };
+      else state.draft.attributes_json.push({ name: key, value: String(v) });
+    }
+    markDirty();
+    renderListingAndAttributes($("sec-listing"), state);
+    const summary = res?.visual_summary ? `（${res.visual_summary.slice(0, 36)}）` : "";
+    showToast(`AI 已自动选好 ${entries.length} 项属性${summary}，检查无误后可保存`, "ok");
+  } catch (err) {
+    showToast(err.message || "AI 自动选属性失败", "err");
+  } finally {
+    if (btn && btn.isConnected) {
+      btn.disabled = false;
+      btn.textContent = "AI 自动选属性";
+    }
   }
 }
 
@@ -1090,6 +1225,12 @@ function bindEvents() {
       renderListingAndAttributes($("sec-listing"), state);
     } else if (act === "attr-paste-modal") {
       openPasteAttrsModal();
+    } else if (act === "attr-ai-fill") {
+      await autoFillProductAttributes(btn);
+    } else if (act === "attr-apply-tpl") {
+      await applyCategoryAttrTemplate();
+    } else if (act === "attr-save-tpl") {
+      await saveCategoryAttrTemplate();
     } else if (act === "apply-listing-candidate") {
       const cand = state.workspace?.pipeline?.stages?.listing?.candidates?.[Number(btn.dataset.index)];
       if (!cand) return;
@@ -1166,7 +1307,7 @@ function bindEvents() {
       state.draft.category_id=el.value;
       state.draft.product_category=categoryPath(el.value);
       renderSkuSection($("sec-sku"),state);
-      refreshLogistics?.();
+      shopControllers?.refreshLogistics?.();
       renderHeaderSection($("sec-listing-head"),state);
       markDirty();
       renderListingAndAttributes($("sec-listing"),state);
@@ -1233,7 +1374,7 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
-    if (document.querySelector("#listing[open], #ops[open], #matrix[open]")) return;
+    if (document.querySelector("#listing[open], #ops[open], #matrix[open], #quickPublishDialog[open]")) return;
     if (e.key === "Escape") {
       if ($("stModal").classList.contains("open")) { closeModal(); return; }
       if (state.lightbox.open) { closeLightbox(); return; }
@@ -1380,7 +1521,7 @@ async function bootstrap() {
 
   $("stBoot").hidden = true;
   $("stApp").hidden = false;
-  refreshLogistics=installShopPanels({state,notes,showToast});
+  shopControllers=installShopPanels({state,notes,showToast,saveBeforePublish:saveOnly,reloadProduct:(p,id)=>openProduct(p,id)});
   if (matchMedia("(max-width: 960px)").matches) setMobilePane();
 }
 

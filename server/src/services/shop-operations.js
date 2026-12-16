@@ -442,6 +442,31 @@ class ShopOperations {
       const data = await this.ali.syncShopTraffic(s, Number(i.days) || 7, t, ctx.requestId);
       return { count: data.count };
     }
+    if (i.source === "data") {
+      const out = { seller: null, traffic: null };
+      let firstErr = null;
+      try {
+        out.seller = await this.ali.syncSeller(s, t, ctx.requestId);
+      } catch (e) {
+        if (/LOGIN|SESSION|AUTH|VERIFICATION/.test(String(e.code || "")) || e.statusCode === 403) throw e;
+        firstErr = e;
+      }
+      try {
+        const traffic = await this.ali.syncShopTraffic(s, Number(i.days) || 7, t, ctx.requestId);
+        out.traffic = { count: traffic.count };
+      } catch (e) {
+        if (/LOGIN|SESSION|AUTH|VERIFICATION/.test(String(e.code || "")) || e.statusCode === 403) throw e;
+        if (firstErr) throw firstErr;
+        firstErr = e;
+      }
+      if (!out.seller && !out.traffic && firstErr) throw firstErr;
+      return out;
+    }
+    if (i.source === "template") {
+      const shop = this.ali.sellerShop(s, t);
+      const status = await this.ali.listing.modules.afterLogin(shop);
+      return { logistics_status: status };
+    }
     ensure(store.get("watch", i.template_id), "请先关注该竞对。");
     const tpl = this.ali.repository.findScrapeTemplateById(i.template_id, t);
     ensure(tpl?.shop_id === s && !tpl.ingest_to_pool, "采集模板已变化，请重新核对。");
@@ -551,9 +576,23 @@ class ShopOperations {
           require("../kernel/execution-context").createExecutionContext(ctx)
         )
       );
+      const latest = store.get("schedule", job.source);
+      if (latest && latest.hours > 0) {
+        store.put("schedule", job.source, {
+          ...latest,
+          last_at: new Date().toISOString(),
+          last_error: ""
+        });
+      }
     } catch (e) {
       store.audit(job.actor.user, "schedule", job.source, e.code || "暂停");
-      if (e.statusCode === 403 || e.statusCode === 409) store.put("schedule", job.source, { ...job, next: null });
+      const latest = store.get("schedule", job.source) || job;
+      const pause = e.statusCode === 403 || e.statusCode === 409 || /LOGIN|SESSION|AUTH|VERIFICATION/.test(String(e.code || ""));
+      store.put("schedule", job.source, {
+        ...latest,
+        next: pause ? null : latest.next,
+        last_error: String(e.message || e.code || "同步失败").slice(0, 160)
+      });
     }
   }
 }

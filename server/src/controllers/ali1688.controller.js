@@ -120,6 +120,26 @@ class Ali1688Controller {
     }
   }
 
+  configureShopPolling(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const result = this.service.configureShopPolling(Number(request.params.shopId), request.validatedBody, tenantId);
+      response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async autoFillAttributes(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const result = await this.service.autoFillAttributes(request.validatedBody, tenantId, request.requestId);
+      response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   listPublishTasks(request, response, next) {
     try {
       const tenantId = requireTenantId();

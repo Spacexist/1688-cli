@@ -43,6 +43,9 @@ const { StudioService } = require("./services/studio.service");
 const { createStudioRouter } = require("./routes/studio.routes");
 const { DerivationService } = require("./services/derivation.service");
 const { createDerivationsModule } = require("./modules/derivations/manifest");
+const { SceneSwapService } = require("./services/scene-swap.service");
+const { createSceneSwapModule } = require("./modules/scene-swap/manifest");
+const { ListingAutoAttrService } = require("./services/listing-auto-attr.service");
 const { getDistribution } = require("./services/cli-distribution");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
@@ -299,6 +302,14 @@ function createApp(appOptions) {
     categoryTemplates:ali1688Service.listing.modules
   });
   const derivationService = new DerivationService({ db, toolbox, images, events });
+  const sceneSwapService = new SceneSwapService({ db, toolbox, images, studio: studioService, events });
+  ali1688Service.autoAttr = new ListingAutoAttrService({
+    toolbox,
+    products,
+    studio: studioService,
+    listingModules: ali1688Service.listing.modules,
+    ali1688: ali1688Service
+  });
 
   const app = express();
   app.disable("x-powered-by");
@@ -325,6 +336,7 @@ function createApp(appOptions) {
   app.locals.imageProduction = imageProduction;
   app.locals.studio = studioService;
   app.locals.derivations = derivationService;
+  app.locals.sceneSwap = sceneSwapService;
   app.locals.ali1688 = ali1688Service;
   app.locals.ali1688ProcessManager = ali1688ProcessManager;
 
@@ -406,6 +418,10 @@ function createApp(appOptions) {
     }))
     .register(createDerivationsModule({
       derivations: derivationService,
+      authMiddleware
+    }))
+    .register(createSceneSwapModule({
+      sceneSwap: sceneSwapService,
       authMiddleware
     }));
 

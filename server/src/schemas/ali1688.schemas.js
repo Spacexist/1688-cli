@@ -156,7 +156,8 @@ const competitorQuerySchema = z.object({
 const scrapeTemplateSchema = z.object({
   share_new: z.boolean().optional()
     .describe("新品发布轻量模式：为 true 时仅抓 listing/price/image（不抓详情页、不入商品池），后端默认翻页 max_pages=1 拿今天及昨天上新并写入全站新品雷达。"),
-  interval_hours: z.union([z.literal(0), z.literal(1), z.literal(6), z.literal(12), z.literal(24)]).optional(),
+  interval_hours: z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(6), z.literal(12), z.literal(24)]).optional()
+    .describe("竞品抓取轮询间隔（小时，0 关闭，新品轻量模式默认 3 小时）。"),
   name: z.string().trim().min(1, "请输入模板名称").max(80),
   category: z.string().trim().max(40).optional(),
   company_url: z.string().trim().min(4, "请输入 1688 竞对店铺 URL").max(1000),
@@ -194,6 +195,22 @@ const orderImportSchema = z.strictObject({
     status: z.enum(["unpaid", "shipping", "shipped", "completed", "cancelled", "refund"]) })).min(1).max(500)
 });
 const reconcileSchema = z.strictObject({ shop_id: z.number().int().positive().optional(), existing_draft_id: existingDraftId });
+const shopPollingSchema = z.strictObject({
+  data_hours: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(4), z.literal(6), z.literal(12), z.literal(24)]).optional()
+    .describe("店铺经营数据（卖家工作台+生意参谋）轮询周期（小时，0 关闭，推荐 1）。"),
+  template_hours: z.union([z.literal(0), z.literal(12), z.literal(24), z.literal(48), z.literal(72)]).optional()
+    .describe("店铺模板底座（发货地址/运费模板/类目规则/不公开相册）轮询周期（小时，0 关闭，推荐 24）。")
+});
+
+const autoFillAttributesSchema = z.strictObject({
+  platform: z.enum(["1688", "temu", "tiktok", "shein"]).default("1688"),
+  platform_id: z.string().trim().min(1).max(120),
+  cat_id: z.string().trim().max(40).optional(),
+  shop_id: z.number().int().positive().optional(),
+  overwrite: z.boolean().optional(),
+  apply: z.boolean().optional().describe("为 true 时直接写回保存商品属性（供 CLI 自动化一步补全）；false 时仅返回建议值供 UI 预览。")
+});
+
 const sellerShopSchema = z.object({ shopId: z.coerce.number().int().positive() });
 const sellerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -214,7 +231,7 @@ module.exports = {
   minOrderSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
-  arrivalsQuery, operationsOverviewQuerySchema, competitorQuerySchema, scrapeTemplateSchema,
+  arrivalsQuery, operationsOverviewQuerySchema, shopPollingSchema, autoFillAttributesSchema, competitorQuerySchema, scrapeTemplateSchema,
   updateScrapeTemplateSchema,
   runBatchTemplatesSchema
 };

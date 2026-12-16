@@ -1,7 +1,7 @@
 /** Product header and category-specific attribute editor. */
 import { esc } from "../shared-app/bootstrap.js";
 import { categoryId,categoryLabel } from "../ali1688/categories.js";
-import { renderAttributeFields } from "./attribute-choices.js";
+import { fieldsFor, renderAttributeFields } from "./attribute-choices.js";
 import { categoryPicker,bindCategory } from "./field-picker.js";
 
 export function renderHeaderSection(container, state) {
@@ -36,11 +36,17 @@ export function renderListingAndAttributes(container, state) {
   const conflictIssue = (validation?.issues || []).find(i => i.code === "MATERIAL_GRADE_CONFLICT");
   const conflictGrades = conflictIssue?.grades || [];
   const candidates = state.workspace?.pipeline?.stages?.listing?.candidates || [];
+  const { fields } = fieldsFor(state);
+  const reqFields = fields.filter(f => f.required);
+  const reqFilled = reqFields.filter(f => String(f.value || "").trim()).length;
+  const catId = String(state.draft?.category_id || categoryId(String(state.draft?.product_category || "").split(/[>›/]/).pop().trim()) || "");
+  const is1688 = state.draft?.platform === "1688";
 
   container.innerHTML = `
     <div class="sec-head">
       <div class="sec-title">
         商品属性
+        ${reqFields.length ? `<span class="attr-req-pill ${reqFilled >= reqFields.length ? "is-ok" : "is-warn"}">必填 ${reqFilled}/${reqFields.length}</span>` : ""}
         ${candidates.length > 1
           ? `<div class="hud-seg" style="margin-left:4px;background:var(--bg-input);padding:2px;border-radius:99px;border:1px solid var(--border);">
               ${candidates.map((c, idx) => `<button type="button" data-act="apply-listing-candidate" data-index="${idx}">${esc(c.label || `候选 v${idx + 1}`)}</button>`).join("")}
@@ -48,6 +54,9 @@ export function renderListingAndAttributes(container, state) {
           : ""}
       </div>
       <div class="sec-actions">
+        ${is1688 && catId ? `<button class="mini-btn accent" type="button" data-act="attr-ai-fill" title="调用后端 AI 识图 + DeepSeek，自动按 1688 类目合法选项填齐必填属性">AI 自动选属性</button>
+        <button class="mini-btn" type="button" data-act="attr-apply-tpl" title="用已保存的类目公用属性补齐当前空缺项">套用类目默认</button>
+        <button class="mini-btn" type="button" data-act="attr-save-tpl" title="将当前已填属性存为本类目默认模板，下次一键复用">存为类目默认</button>` : ""}
         <button class="mini-btn" type="button" data-act="attr-paste-modal">批量粘贴</button>
       </div>
     </div>

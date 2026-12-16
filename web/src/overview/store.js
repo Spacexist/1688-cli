@@ -84,6 +84,13 @@ export const store = {
 
   // Standalone Hot-Product Derivations
   derivations: { rows: [], total: 0, pickedOnly: false, q: "", loading: false, summary: { rows: 0, items: 0, picked: 0 } },
+
+  // Dual-Folder Product × Scene Batch Swap
+  sceneSwap: {
+    batches: [], activeBatchId: null, defaultPrompt: "",
+    draftProducts: [], draftScenes: [], draftMode: "matrix", draftPrompt: "",
+    uploading: false, submitting: false
+  },
 };
 
 export function on(type, fn) {

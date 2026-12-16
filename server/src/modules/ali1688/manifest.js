@@ -1,6 +1,6 @@
 const { registerShopTools, mountShopRoutes } = require("./shop-operations");
 const z = require("zod");
-const { sellerQuerySchema, offerIdSchema, batchIdSchema } = require("../../schemas/ali1688.schemas");
+const { sellerQuerySchema, offerIdSchema, batchIdSchema, shopPollingSchema, autoFillAttributesSchema } = require("../../schemas/ali1688.schemas");
 const { registerOperations } = require("./operations");
 const { createAli1688Router } = require("../../routes/ali1688.routes");
 const { registerCompetitors } = require("./competitors");
@@ -203,6 +203,33 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
           days: input.days || 7,
           shop_id: input.shop_id || null
         }, ctx.tenantId)
+      });
+
+      registry.register({
+        name: "ali1688.auto_fill_attributes",
+        module: "ali1688",
+        title: "AI 识图自动选择 1688 商品属性",
+        description: "Analyze product images and title via Vision + DeepSeek against synced 1688 category legal attribute rules and suggest (or apply=true to save) compliant attribute values.",
+        scope: "products:write",
+        risk: "write",
+        idempotent: false,
+        inputSchema: autoFillAttributesSchema,
+        handler: async (input, ctx) => ali1688Service.autoFillAttributes(input, ctx.tenantId, ctx.requestId)
+      });
+
+      registry.register({
+        name: "ali1688.configure_shop_polling",
+        module: "ali1688",
+        title: "Configure 1688 Shop 3-Tier Polling",
+        description: "Enable or disable per-shop 1h operations data polling (seller + traffic) and 24h template/logistics/private-album polling. Set hours to 0 to disable.",
+        scope: "ali1688:traffic",
+        feature: "allow_1688",
+        risk: "write",
+        idempotent: true,
+        inputSchema: shopPollingSchema.extend({
+          shop_id: z.number().int().positive()
+        }),
+        handler: async ({ shop_id, ...body }, ctx) => ali1688Service.configureShopPolling(shop_id, body, ctx.tenantId)
       });
 
       registry.register({
