@@ -125,7 +125,7 @@ function registerOperations(registry, service) {
       mode: z.enum(["draft", "publish"]).optional(),
       confirm: z.boolean().optional(),
       request_key: z.string().trim().min(1).max(120).optional(),
-      wait_seconds: z.number().int().min(0).max(90).optional().describe("Wait for this batch and include its delivery snapshot. A timeout does not cancel or resend."),
+      wait_seconds: z.number().int().min(0).max(900).optional().describe("Wait up to 900 seconds for delivery. CLI --wait polls the same batch without resending."),
       verify_after_submit: z.boolean().optional().describe("Sync after live receipt. Requires ali1688:read and ali1688:traffic.")
     }),
     handler: (input, ctx) => {

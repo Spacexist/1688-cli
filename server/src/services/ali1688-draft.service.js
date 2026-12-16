@@ -60,8 +60,8 @@ class DraftService {
 
   async inspect(task, shop, id) {
     this.assertBinding(task, shop);
-    if (id && !draftUrl(id)) throw incomplete();
-    this.seller.flow?.(id?"reopen_draft":"search_drafts",{task_id:task.id,shop_id:shop.id,tenant_id:task.tenant_id,draft_id:id});
+    if (!draftUrl(id)) throw incomplete();
+    this.seller.flow?.("reopen_draft",{task_id:task.id,shop_id:shop.id,tenant_id:task.tenant_id,draft_id:id});
     const client = this.seller.clientFor(shop);
     if (!client.checkDraft) throw appError("请升级店铺适配器后核对草稿。", 409, "DRAFT_CHECK_UNAVAILABLE");
     const result = await client.checkDraft(shop, {
@@ -70,13 +70,8 @@ class DraftService {
     });
     this.assertBinding(task, shop);
     if (result?.task_id !== task.id || result.shop_id !== shop.id || result.error || result.error_code) throw incomplete();
-    // This is the only result that permits a new draft. A lookup by number can never do so.
-    const empty = value => value === undefined || (Array.isArray(value) && !value.length);
-    if (!id && result.found === false && result.complete === true && !result.draft_id &&
-        (result.reopened === undefined || result.reopened === false) &&
-        empty(result.missing) && empty(result.differences)) return null;
-    if (result.found !== true || typeof result.draft_id !== "string" || !draftUrl(result.draft_id) ||
-        (id && id !== result.draft_id) || result.reopened !== true ||
+    if (result.complete === false || result.found !== true || typeof result.draft_id !== "string" || !draftUrl(result.draft_id) ||
+        id !== result.draft_id || result.reopened !== true ||
         !Array.isArray(result.differences) || !Array.isArray(result.missing) ||
         result.differences.some(d => !d || typeof d.field !== "string" || !d.field) ||
         result.missing.some(field => typeof field !== "string" || !field)) throw incomplete();
@@ -137,6 +132,8 @@ class DraftService {
       if (!task || task.mode !== "draft" || !["draft", "unconfirmed"].includes(task.status)) return;
       const known = task.draft_id || task.payload.existing_draft_id;
       if (existingDraftId && known && known !== existingDraftId) throw incomplete();
+      if (!known && !existingDraftId)
+        return {task_id:task.id,shop_id:task.shop_id,stage:task.stage,code:"MANUAL_RECEIPT_REQUIRED"};
       const shop = this.seller.sellerShop(task.shop_id, tenant);
       const updated = await this.recheck(task, shop, { existingDraftId });
       this.seller._publish({ resource: "ali1688", action: "publish_updated", ids: [task.id],

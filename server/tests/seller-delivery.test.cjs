@@ -396,7 +396,7 @@ test("Company scrape → stored ID → product edit → multipart draft → conf
   assert.equal((await cli("ali1688_publish_batch", live, true)).code, "EXTERNAL_ACTION_CONFIRMATION_REQUIRED");
   const items = [{ product_platform: "1688", product_platform_id: pid, shop_ids: [shop] }];
   await api("1688/publish/batch", { mode: "live", items }, 403);
-  await api("1688/publish/batch", { mode: "draft", items }, 202);
+  await api("1688/publish/batch", { mode: "draft", items:[{...items[0],existing_draft_id:checked.draft_id}] }, 202);
   await wait();
   assert.equal((await last()).draft_check.source, "existing");
   assert.equal(calls.filter(c => c.path === "/api/v1/offer/publish").length, 1);
@@ -893,7 +893,10 @@ test("shared category and content, explicit shop freight and rate changes bind t
   assert.deepEqual(row.blockers,[]);
   assert.equal(row.title,"新款饰品1");
   assert.equal(row.listing_modules.address,"21");
+  // The cached snapshot is sufficient, even if the refresh endpoint is unavailable.
+  broken=true;
   await submit("draft",[{...item,final_digest:row.final_digest}]);
+  broken=false;
   assert.equal(sent.length,1);
   assert.equal(sent[0].product.shop_config.freight_template,"31");
   assert.deepEqual(sent[0].product.sku.map(r=>r.sku_price),["4.24","4.60"]);

@@ -304,6 +304,8 @@ class StudioService {
 
   _validation(product, open, pipeline, previous) {
     const issues = validateMedia(this.images, product);
+    const limitIssue=this._galleryIssue(product);
+    if(limitIssue)issues.push(limitIssue);
     if(product.platform==="1688" && product.category_id==="1037271" && this.categoryTemplates){
       const {styleGroups,styleIssue}=require("./listing-style");
       const groups=styleGroups(this.categoryTemplates.store.categoryTemplate(product.category_id));
@@ -317,6 +319,24 @@ class StudioService {
       message: `仍有 ${open.length} 条退回意见待处理`
     });
     return evaluateValidation(product, issues);
+  }
+
+  _galleryIssue(product) {
+    if(product.platform!=="1688" || !product.category_id)return;
+    const rules=this.categoryTemplates?.attributes({cat_id:product.category_id},requireTenantId()).rules;
+    const limit=rules?.image_limit ?? (String(product.category_id)==="1037271"?5:null);
+    if(!limit)return;
+    const gallery=product.gallery_image_urls || [product.main_image_url].filter(Boolean);
+    const white=product.white_image_url && mediaKey(product.white_image_url);
+    const count=white ? gallery.filter(url=>mediaKey(url)!==white).length+1 : gallery.length;
+    if(count>limit)return {severity:"error",scope:"images",field:"gallery_image_urls",code:"IMAGE_LIMIT",
+      message:"主图含白底图最多 "+limit+" 张，当前 "+count+" 张。请减少 "+(count-limit)+" 张普通主图。"};
+  }
+
+  _checkGallery(fields,existing) {
+    if(!["gallery_image_urls","white_image_url","category_id"].some(k=>Object.hasOwn(fields,k)))return;
+    const issue=this._galleryIssue({...existing,...fields});
+    if(issue)throw appError(issue.message,409,issue.code,{issues:[issue]});
   }
 
   _checkMedia(draft) {
@@ -660,6 +680,7 @@ class StudioService {
     this._assertVersion(existing, input.version, !!existing);
     const draft = { ...productFields(input), platform, platform_id: platformId, version: input.version ?? 0 };
     this._checkMedia(draft);
+    this._checkGallery(draft,existing);
     if (!existing) draft.product_name ||= platformId;
     const gallery = draft.gallery_image_urls || (draft.main_image_url ? [draft.main_image_url] : []);
     const details = draft.detail_image_urls || [];
@@ -703,6 +724,7 @@ class StudioService {
     if (!Object.keys(fields).length && !input.compose_options) invalid("没有可保存的商品字段。");
     this._checkMedia(fields);
     const draft = { ...fields, platform, platform_id: platformId, version: input.version };
+    this._checkGallery(draft,existing);
 
     const saved = await this.products.upsertCanvasProduct(draft, requestId, {
       validateBeforeSave: finalizing ? (product, previous) => this._requireReady(product, tenantId, previous) : undefined
@@ -799,6 +821,7 @@ class StudioService {
 
     if (!Object.keys(draft).length) invalid("没有提交有效的步骤产物。", "STUDIO_EMPTY_STAGE");
     this._checkMedia(draft);
+    this._checkGallery({...draft,platform},existing);
     const saved = await this.products.upsertCanvasProduct({
       ...draft, platform, platform_id: platformId, version: currentVersion
     }, requestId, { validateBeforeSave });

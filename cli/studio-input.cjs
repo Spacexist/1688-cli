@@ -5,6 +5,12 @@ function invalid(message) {
   throw Object.assign(new Error(message), { code: "CLI_ARGUMENTS" });
 }
 
+function checkGallery(cat,gallery,white) {
+  if(String(cat)!=="1037271" || !Array.isArray(gallery))return;
+  const count=white?gallery.filter(ref=>ref!==white).length+1:gallery.length;
+  if(count>5)throw Object.assign(new Error("耳钉主图含白底图最多 5 张，当前 "+count+" 张。请保留 4 张普通主图和 1 张白底图。"),{code:"IMAGE_LIMIT"});
+}
+
 function objectValue(value, field) {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid(field + " 须为 JSON 对象。");
   return value;
@@ -169,5 +175,5 @@ function applyVersion(body, value, allowZero = false) {
 }
 
 module.exports = {
-  invalid, objectValue, numberOption, parseJson, parseSkuCsv, normalizeSku, rename, listingFields, applyVersion
+  invalid, checkGallery, objectValue, numberOption, parseJson, parseSkuCsv, normalizeSku, rename, listingFields, applyVersion
 };

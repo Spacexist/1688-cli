@@ -317,10 +317,10 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   identity="seller-b";
   await assert.rejects(client.publishOffer(shop,draft,assets,()=>{}),{code:"LOGIN_REQUIRED"});
   identity="seller-a";
-  assert.equal((await client.checkDraft(shop,draft)).found,false);
+  await assert.rejects(client.checkDraft(shop,draft),{code:"DRAFT_CHECK_INCOMPLETE"});
   assert.equal((await client.publishOffer(shop,draft,assets,()=>{})).draft_id,"345");
   draftFound=true;
-  const check=await client.checkDraft(shop,draft);
+  const check=await client.checkDraft(shop,{...draft,draft_id:"345"});
   assert.equal(check.draft_id,"345");
   assert.deepEqual(check.differences,[]);
   assert.deepEqual(check.missing,[]);

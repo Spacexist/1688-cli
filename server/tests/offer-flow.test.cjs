@@ -5,6 +5,30 @@ const fs=require("node:fs"),path=require("node:path"),os=require("node:os");
 const {createFlowLog}=require("../src/services/ali1688-flow-log");
 const {formFields}=require("../src/services/ali1688-popular-draft");
 
+test("image progress counts album cache hits without including URLs or opening a picker",async t=>{
+  const {cacheFile,uploadImages}=require("../src/services/ali1688-private-images");
+  const prior=process.env.STORAGE_ROOT;
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"offer-progress-"));
+  process.env.STORAGE_ROOT=dir;
+  t.after(()=>{
+    if(prior===undefined)delete process.env.STORAGE_ROOT;else process.env.STORAGE_ROOT=prior;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const Data="iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJklEQVR4nO3NMQ0AAAwDoPo33arYsQQMkB6LQCAQCAQCgUAg+BIMi1X0pjxKe0gAAAAASUVORK5CYII=";
+  const {sha256}=require("../src/services/image-content").inspectImage(Buffer.from(Data,"base64"));
+  const target=cacheFile("shop","private",sha256);
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  fs.writeFileSync(target,"https://cbu01.alicdn.com/secret.jpg");
+  const events=[];
+  const result=await uploadImages(null,{key:{Mime:"image/png",Data}},"private","shop",assert.fail,(stage,meta)=>events.push({stage,...meta}));
+  assert.equal(result.count,0);
+  assert.equal(events[1].stage,"image_cached");
+  assert.equal(events[1].cached,1);
+  assert.equal(events[1].uploaded,0);
+  assert.ok(events[1].item_ms>=0);
+  assert.doesNotMatch(JSON.stringify(events),/secret|private/);
+});
+
 test("offer flow logs correlate tasks but do not accept secrets, page text, or raw products",t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"flow-"));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -103,29 +127,13 @@ test("readback compares colour images, detail HTML, SKU price and dispatch from 
   assert.deepEqual(Array.from(diff.differences,d=>d.field),["gallery[0]","sku[0].sku_price"]);
 });
 
-test("draft index checks all pages, tolerates legacy IDs and rejects incomplete pages",async()=>{
-  const {draftIndex,checkIndex}=require("../src/services/ali1688-draft-index");
-  const id="aa0011223344556677889911";
-  let href,missing=false;
-  const reply=i=>{
-    page.onNetwork("Network.responseReceived",{requestId:i,type:"XHR",response:{status:200,
-      url:"https://h5api.m.1688.com/h5/mtop.1688.offermanagedetailqueryservice.querydraftoffers/1.0/"}});
-    page.onNetwork("Network.loadingFinished",{requestId:i});
-  };
-  const page={navigate:async target=>{href=target;if(target.includes("manage-home"))reply(1);},
-    check:async()=>({url:new URL(href)}),
-    send:async(_,p)=>({body:JSON.stringify({data:{total:2,index:p.requestId,pageSize:1,
-      datas:p.requestId===1?[{_id:id,categoryId:1}]:missing?[]:[{_id:"123",categoryId:1}]}})}),
-    run:async(_,key)=>{
-      if(typeof key==="string")return key==="123"?"A":"";
-      if(key===1)reply(2);
-      return true;
-    }};
-  const rows=await draftIndex(page,"1");
-  assert.equal(rows.length,2);
-  assert.equal(await checkIndex(page,"1","A",rows),"123");
-  missing=true;
-  await assert.rejects(draftIndex(page,"1"),{code:"DRAFT_CHECK_INCOMPLETE"});
+test("only a specific draft ID can open the seller page, never a cargo search",async()=>{
+  const {DraftService}=require("../src/services/ali1688-draft.service");
+  const shop={id:1,login_username:"fixture"};
+  let calls=0;
+  const service=new DraftService({sellerShop:()=>shop,clientFor:()=>{calls++;}});
+  await assert.rejects(service.inspect({shop_id:1,payload:{}},shop),{code:"DRAFT_CHECK_INCOMPLETE"});
+  assert.equal(calls,0);
 });
 
 test("stud draft reserves the fifth slot, keeps SKU images and maps the conditional style",()=>{

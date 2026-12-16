@@ -206,7 +206,7 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
 				differences:[{field:"sku_stock",expected:1,actual:0},{field:"detail_image_urls[1]",expected:"a".repeat(64),actual:"<img src=x>"}]}},
 			{...draft,id:"blocked",stage:"draft_check_pending",error_message:"请核对登录账号",draft_check:{...received,source:"reconciled"}},
 			{...draft,id:"opening",stage:"draft_received",draft_check:received},
-			{...task,id:"lookup",status:"running",stage:"checking_drafts"},
+			{...task,id:"lookup",status:"running",stage:"reading_draft"},
 			{...task,id:"known",goal:"preflight",status:"completed",existing_draft_id:"123",can_queue_draft:false},
 			{...draft,id:"legacy",shop_id:2,status:"draft",draft_url:"https://example.invalid/"},
 			{...draft,id:"stale",stage:"draft_check_pending",draft_check:{...read,verified:true}},
@@ -222,7 +222,7 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
 				if(document.querySelector(".ov-run")!==row("changed") || !has("changed","草稿有差异","详情图第 2 张","包装重量","处理工艺","<img src=x>")) return "mismatch";
 				if(row("changed").querySelector("img") || row("changed").querySelector("td:last-child").textContent!=="0") return "unsafe / missing zero";
 				if(!has("blocked","回查受阻","请核对登录账号","尚未重新打开") || !has("opening","正在回查","收到草稿号")) return "receipt";
-				if(!has("lookup","查找草稿中") || !has("known","仅回查","原草稿号 123") || row("known").querySelector("a")) return "lookup";
+				if(!has("lookup","读取指定草稿") || !has("known","仅回查","原草稿号 123") || row("known").querySelector("a")) return "lookup";
 				if(!has("verified","草稿已核验","已重新打开","回查时间") || document.querySelectorAll(".ov-run .ok").length!==1) return "verification";
 				if(!has("stale","回查受阻","上次回查时间")) return "stale receipt";
 				if(!has("legacy","待回查") || row("legacy").querySelector("a") || !row("verified").querySelector("a")) return "link";

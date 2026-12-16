@@ -76,8 +76,11 @@ async function upload(page, file, album, sha) {
 async function uploadImages(page,images,album,binding,verify,log,white){
   if(!album||!binding)throw fail();
   const mapped={};
-  let count=0;
+  let count=0,cached=0;
+  const total=Object.keys(images).length;
+  log("image_plan",{total});
   for(const [key,file] of Object.entries(images)){
+    const start=Date.now();
     const {width,height,sha256,bytes}=inspectImage(Buffer.from(file.Data,"base64"));
     if(bytes>5*1024*1024 || !["image/png","image/jpeg"].includes(file.Mime))throw fail();
     if(key===white && (bytes>=5*1024*1024 || width!==height || width<800))
@@ -88,6 +91,7 @@ async function uploadImages(page,images,album,binding,verify,log,white){
       const saved=fs.readFileSync(filePath,"utf8");
       if(/^https:\/\/cbu\d+\.alicdn\.com\/[A-Za-z0-9/_.!-]+$/.test(saved))url=saved;
     }
+    const hit=Boolean(url);
     if(!url){
       if(!count)await openPicker(page);
       await verify();
@@ -99,6 +103,8 @@ async function uploadImages(page,images,album,binding,verify,log,white){
         fs.writeFileSync(filePath,url,{mode:0o600});
       }
     }
+    if(hit)cached++;
+    log(hit?"image_cached":"image_uploaded",{total,cached,uploaded:count,item_ms:Date.now()-start});
     mapped[key]={url,imageWidth:width,imageHeight:height,scale:1};
   }
   return {mapped,count};

@@ -302,7 +302,8 @@ class Ali1688Service {
       if (data?.is_logged_in === true && updated?.login_status === "online") {
         this.operations?.guard?.verified?.(tenantId, shop.id);
         if (hold) this.repository.matrix.releasePublish(tenantId, shop.id, hold.revision);
-        data.logistics_status = await this.listing.modules.afterLogin(this.sellerShop(shop.id,tenantId));
+        if (changing || !shop.login_username)
+          data.logistics_status = await this.listing.modules.afterLogin(this.sellerShop(shop.id,tenantId));
       }
       assertCurrent();
       this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: nextStatus }, requestId, tenantId);
@@ -546,7 +547,7 @@ class Ali1688Service {
         this._assertPublishVersion(item.product_platform, item.product_platform_id, p.product_version);
         await check(live, () => this._checkMinimumOrder(p, "live"));
         if (!p.gallery_image_urls.length) live.push({ code: "NO_MAIN_IMAGE", message: "缺少主图" });
-        if ((production || matrix) && !p.cargo_number) blockers.push({ code: "NO_CARGO_NUMBER", message: "请补充完整货号以查找已有草稿" });
+        if ((production || matrix) && !p.cargo_number) blockers.push({code:"NO_CARGO_NUMBER",message:"请补充商品货号"});
         blockers.push(...skuIssues(p.sku));
         if (!p.sku.some(s => Number(s.sku_stock) > 0)) live.push({ code: "NO_STOCK", message: "缺少可售库存" });
         if (p.unverified?.length) live.push({ code: "UNVERIFIED_FACTS", message: "请核实商品资料" });
@@ -558,7 +559,7 @@ class Ali1688Service {
           message: shop ? "归档店铺只能查看" : "当前工作区找不到目标店铺" });
         else await check(errors, () => {
           this._availablePublishSlot(tenantId, target, shop_id);
-          existing_draft_id = this.repository.production.knownDraft(target, shop_id, tenantId);
+          existing_draft_id = item.existing_draft_id;
         });
         const cat_id = p.cat_id || (production ? this.repository.production.shopCategory(shop_id, tenantId)
           : shop?.publish_config?.default_cat_id || "");
@@ -692,16 +693,9 @@ class Ali1688Service {
       const platformId = String(item.product_platform_id || "").trim();
       const product = this._publishProduct(platform, platformId, item);
       this._checkMinimumOrder(product, mode);
-      const known = new Map();
-      if (mode === "draft") {
-        for (const shopId of item.shop_ids) {
-          const id = this.repository.production.knownDraft({ ...item, cargo_number: product.cargo_number }, shopId, tenantId);
-          if (id) known.set(shopId, id);
-        }
-      }
       if (mode === "live") inputRefs(product);
-      else if (known.size !== item.shop_ids.length) await publishAssets(product, this.images);
-      checked.push({ item, platform, platformId, product, known });
+      else if (!item.existing_draft_id) await publishAssets(product, this.images);
+      checked.push({ item, platform, platformId, product });
     }
     // Recheck versions and shop bindings synchronously before committing the batch.
     const shopsById = new Map();
@@ -714,7 +708,7 @@ class Ali1688Service {
     const pending = [];
     const groupedByShop = new Map();
 
-    for (const { item, platform, platformId, product: base, known } of checked) {
+    for (const { item, platform, platformId, product: base } of checked) {
       this._assertPublishVersion(platform, platformId, base.product_version);
       for (const sid of item.shop_ids) {
         const product = shopProduct(base, item, sid);
@@ -771,7 +765,7 @@ class Ali1688Service {
           stage: "queued",
           payload: {
             ...payload, ...link, operator:getTenantContext()?.userId, request_key:productionRun?.request_key || input.request_key || batchId,
-            ...(mode === "draft" ? { existing_draft_id: known.get(shop.id), shop_binding: bindings.get(shop.id) } : {}),
+            ...(mode === "draft" ? { existing_draft_id: item.existing_draft_id, shop_binding: bindings.get(shop.id) } : {}),
             ...(matrixActor && { matrix: this.matrix.snapshot(source, payload, input.request_key, matrixActor) }),
             request_signature: signature, confirmed: mode === "live" && input.confirm === true
           }
@@ -932,9 +926,22 @@ class Ali1688Service {
   async _executeSinglePublishTask(taskId, shop, tenantId, requestId, productionRun, actor) {
     this.runningJobs.add(taskId);
     const started=Date.now();
-    const log=(stage,meta={})=>this.flow(stage,{tenant_id:tenantId,shop_id:shop.id,task_id:taskId,
-      request_id:requestId,batch_id:current?.batch_id,mode:current?.mode,platform_id:current?.product_platform_id,
-      elapsed_ms:Date.now()-started,...meta});
+    const progress={stages:{},images:{total:0,cached:0,uploaded:0,items:[]}};
+    const log=(stage,meta={})=>{
+      const elapsed_ms=Date.now()-started;
+      this.flow(stage,{tenant_id:tenantId,shop_id:shop.id,task_id:taskId,request_id:requestId,
+        batch_id:current?.batch_id,mode:current?.mode,platform_id:current?.product_platform_id,elapsed_ms,...meta});
+      progress.stages[stage]??=elapsed_ms;
+      if(stage==="image_plan")progress.images.total=meta.total;
+      if(stage==="image_cached" || stage==="image_uploaded"){
+        const {cached,uploaded,item_ms}=meta;
+        Object.assign(progress.images,{cached,uploaded});
+        progress.images.items.push({cached:stage==="image_cached",elapsed_ms:item_ms});
+      }
+      // A telemetry failure must never turn a saved draft into a retry.
+      try { this.repository.savePublishProgress(taskId,tenantId,progress); }
+      catch { this.flow("progress_unavailable",{tenant_id:tenantId,task_id:taskId}); }
+    };
     let sent = false;
     let returned = false;
     let held = [];
@@ -954,9 +961,7 @@ class Ali1688Service {
       const matrix = current.payload.matrix;
       if (matrix) this.matrix.validate(current, shop);
       else if (!draft) this.matrix.guardLegacy(current, tenantId);
-      const existing = draft && this.repository.production.knownDraft({
-        ...current, existing_draft_id: current.payload.existing_draft_id
-      }, shop.id, tenantId);
+      const existing = draft && current.payload.existing_draft_id;
       log("assets",{images:current.payload.gallery_image_urls?.length,skus:current.payload.sku?.length});
       const assets = !draft || existing ? null : await publishAssets(current.payload, this.images);
       this.repository.updatePublishTask(taskId, { status: "running", stage: "connecting" }, tenantId);
@@ -966,11 +971,11 @@ class Ali1688Service {
       if (draft) {
         this._assertPublishVersion(current.product_platform, current.product_platform_id, current.payload.product_version);
         authorize();
-        this.repository.updatePublishTask(taskId, { status: "running", stage: "checking_drafts" }, tenantId);
         if (matrix) this.matrix.validate(current, shop);
-        const match = await this.drafts.inspect(current, shop, existing);
-        log(match?"existing_draft":"no_duplicate",{draft_id:match?.draft_id});
-        if (match) {
+        if (existing) {
+          this.repository.updatePublishTask(taskId,{status:"running",stage:"reading_draft"},tenantId);
+          const match=await this.drafts.inspect(current,shop,existing);
+          log("existing_draft",{draft_id:existing});
           const task = this.drafts.record(current, match, "existing");
           this._publish({ resource: "ali1688", action: "publish_updated", ids: [taskId], task_id: taskId,
             shop_id: shop.id, status: task.status }, requestId, tenantId);
@@ -1000,11 +1005,8 @@ class Ali1688Service {
         this.operations?.guard.publish(tenantId, shop.id, current.mode, current.payload);
       };
       reauthorize();
-      if (current.payload.listing_modules?.freight_id || current.payload.listing_modules?.freight_type==="F") {
-        log("logistics_check");
-        await this.listing.modules.verify(shop,current.payload);
-        reauthorize();
-      }
+      // reauthorize() binds to the current local template snapshot. Only login
+      // and an explicit sync refresh external logistics and category data.
       this.repository.updatePublishTask(taskId, { status: "running", stage: "uploading_images" }, tenantId);
       sent = true;
       log("submit_start");
@@ -1041,6 +1043,7 @@ class Ali1688Service {
       if (!updated) return null;
       if (needsCheck) {
         updated = await this.drafts.recheck(updated, shop, { connected: true });
+        log("check_finished",{missing:updated.draft_check?.missing?.length,differences:updated.draft_check?.differences?.length});
         this.repository.matrix?.holdPublish(tenantId, shop.id, updated.error_code);
       }
       this._publish({

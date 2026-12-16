@@ -164,7 +164,8 @@ class ListingModules {
     };
     let remote;
     try {
-      remote=await this.read(this.seller,shop,cat_id);
+      remote=await this.read(this.seller,shop,cat_id,null,parent?{includeParent:parent}:undefined);
+      if (parent && !remote.linked_rules)throw unavailable();
     } catch (e) {
       assertSame();
       const {version,updated_at,...prior}=old || {freight:[]};
@@ -192,21 +193,21 @@ class ListingModules {
     if (parent && (refresh_rules || !rules || signature===rules.signature)) {
       const key=digest([cat_id,signature,parent]);
       const prior=this.store.module(tenant,null,"rules",key);
-      const linked=await this.read(this.seller,shop,cat_id,null,{parent});
-      assertSame();
-      const value=digest(linked.rules);
+      const value=digest(remote.linked_rules);
       if (prior?.signature!==value)
-        this.store.saveModule(tenant,null,"rules",key,{...linked.rules,signature:value},prior?.version ?? null);
+        this.store.saveModule(tenant,null,"rules",key,{...remote.linked_rules,signature:value},prior?.version ?? null);
     }
     const result=this.get({shop_id:shop.id,cat_id},tenant);
     return {...result,rules_changed:result.rules.signature!==signature};
   }
 
   async afterLogin(shop) {
-    const cat_id=this.seller.repository.production?.shopCategory(shop.id,shop.tenant_id);
+    const repo=this.seller.repository.production;
+    const preferred=repo?.shopCategory(shop.id,shop.tenant_id) || "";
+    const {cat_id,parent}=repo?.loginCategory?.(shop.id,shop.tenant_id,shopBinding(shop),preferred) || {cat_id:preferred};
     if (!cat_id) return "category_required";
     try {
-      const result=await this.sync({shop_id:shop.id,cat_id},shop.tenant_id);
+      const result=await this.sync({shop_id:shop.id,cat_id,parent,refresh_rules:true},shop.tenant_id);
       return result.rules_changed?"rules_changed":"ready";
     } catch (error) {
       if (["LOGIN_REQUIRED","VERIFICATION_REQUIRED","RATE_LIMIT"].includes(error.code)) throw error;
@@ -214,19 +215,5 @@ class ListingModules {
     }
   }
 
-  async verify(shop,payload) {
-    const expected=payload.listing_modules;
-    if (!expected?.freight_id && expected?.freight_type!=="F") return;
-    const remote=await this.read(this.seller,shop,payload.cat_id,expected.freight_id);
-    const row=remote.freight.find(f=>f.id===expected.freight_id);
-    if ((expected.freight_type==="F" ? !remote.modes?.includes("F") : !row || row.rate_digest!==expected.rate_digest ||
-          (row.mode || "T")!==(expected.freight_type || "T") || row.origin && row.origin!==expected.address) ||
-        (payload.listing_choice?.address_id ? !remote.addresses.includes(expected.address) : remote.address!==expected.address) ||
-        digest(remote.rules)!==expected.rules_digest) throw changed();
-    if (expected.parent) {
-      const linked=await this.read(this.seller,shop,payload.cat_id,null,{parent:expected.parent});
-      if (digest(linked.rules)!==expected.linked_digest) throw changed();
-    }
-  }
 }
 module.exports={ListingModules};

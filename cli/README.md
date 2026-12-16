@@ -31,6 +31,18 @@ starspace matrix --action summary --json
 
 四个命令组使用固定的 HTTP 路径。用 `--help` 查看动作。工具发现与通用工具调用使用HTTP 命令清单和直接请求，需 `cli:invoke`。共享的草稿、单店正式提交和重试也先查清单，防止旧版服务忽略审批字段。当前账号查不到能力或收到 404 时检查服务版本与权限，勿改走旧版发布接口。不同服务的字段名可能不同，`tool show` 返回该工具的输入定义。下面的示例均为 HTTP 命令组格式。
 
+### 单店草稿
+
+运行 `node tools/starspace.cjs listing --action draft --file draft.json --apply --wait --json`。支持下面的单店请求，也保留原有的 `items` 格式。
+
+```json
+{"shop_ids":[1],"products":[{"platform":"1688","platform_id":"A1","version":1}],"mode":"draft","request_key":"A1-v1-draft"}
+```
+
+每个新请求直接建草稿，同款号也可以重复。网络重试请保持请求键不变。明确提供 `existing_draft_id` 时只读取指定的草稿。Cookie 登录时同步类目与物流，店铺模板调整后使用 `listing --action sync-modules` 刷新。耳钉主图含白底图最多 5 张。
+
+`--wait` 默认等 300 秒，`--timeout` 最长 900 秒。进度写在 stderr，stdout 保持 JSON。交付结果的 `progress.images` 包含图片总数、缓存命中数、新上传数和逐张耗时，`progress.stages` 是各阶段开始时距任务启动的毫秒数。收到草稿号后会继续等后台回读，`draft_mismatch` 表示已保存但存在差异。超时后将 `batch_id` 写入 batch.json，运行 `listing --action delivery --file batch.json --wait --json`。
+
 | 命令组 | 操作与输入 |
 |---|---|
 | `shop` | 使用 `cookies` 导入本店 Cookie，`clear-cookies` 清除本店独立浏览器全部 Cookie。两者需 `--apply`。仅从受限的本机 JSON 文件读取 shop_id 和 cookies。 `list` 列店，`cdp` 读路由，`tasks` 读任务。其余动作带 `shop_id`，创建仅用 `name`。`status` 主动检查账号，`login` 请求在适配器所在电脑打开登录窗口，完成原生验证后重新检查。`configure` 配置本机回环地址和端口，`config` 修改店铺设置，`sync` 同步卖家数据。后三项、登录、创建和移除都要 `--apply`。 |

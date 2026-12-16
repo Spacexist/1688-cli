@@ -12,8 +12,6 @@ const {dispatchCode}=require("../../../shared/ali1688-trade.mjs");
 
 const offer = "https://offer.1688.com";
 const origins = [offer, "https://offer-new.1688.com"];
-const listPaths = new Set(["/app/pages-group/draft-list/index.html", "/app/pages-group/draft-manage/index.html",
-  "/offer/manage/draftList.htm", "/offer/manage/offerDraftList.htm"]);
 const validId = value => typeof value === "string" && /^[1-9]\d{0,23}$/.test(value);
 const invalid = msg => appError(msg,409,"PUBLISH_FORM_INVALID");
 const incomplete = () => appError("无法完整核对原草稿，请检查草稿箱和商品字段。",409,"DRAFT_CHECK_INCOMPLETE");
@@ -28,7 +26,7 @@ function controls() {
   const read = name => fs.readFileSync(path.join(dir,name + ".js"),"utf8");
   const fields = read("offer_fields");
   const bind = name => `(...args) => (${read(name)})((${fields})(), ...args)`;
-  scripts = {list:bind("draft_list"), read:bind("draft_read"), fill:bind("offer_form"), receipt:read("offer_receipt")};
+  scripts = {read:bind("draft_read"), fill:bind("offer_form"), receipt:read("offer_receipt")};
   return scripts;
 }
 
@@ -109,18 +107,6 @@ async function verifyOriginals(result) {
   }
 }
 
-async function findDraft(page, cargo) {
-  let target = offer + "/app/pages-group/manage-home/index.html";
-  for (let i=0;i<2;i++) {
-    await page.navigate(target);
-    const value = await page.run(controls().list, String(cargo || "").trim());
-    await page.check();
-    if (value?.complete && (value.draftID === "" || validId(value.draftID))) return value.draftID;
-    if (!listPaths.has(value?.listPath)) break;
-    target = offer + value.listPath;
-  }
-  throw incomplete();
-}
 
 function usePopularDraft(req,p) {
   return req.cat_id==="1037271" && p.listing_modules?.freight_type==="T" &&
@@ -130,16 +116,10 @@ function usePopularDraft(req,p) {
 
 async function inspectDraft(page, shop, input) {
   const req = pageRequest(shop,input);
-  if (req.mode !== "draft") throw incomplete();
+  const id=req.draft_id;
+  if(req.mode!=="draft" || !validId(id))throw incomplete();
   const modern=usePopularDraft(req,input.product);
-  let id=req.draft_id;
-  if(!id && modern){
-    const {draftIndex,checkIndex}=require("./ali1688-draft-index");
-    const ids=await draftIndex(page,req.cat_id);
-    id=await checkIndex(page,req.cat_id,req.cargo_number,ids,input.product.shop_binding);
-  } else if(!id)id=await findDraft(page,req.cargo_number);
-  const receipt = {shop_id:shop.id,task_id:req.task_id,complete:true,found:Boolean(id),reopened:Boolean(id),missing:[],differences:[]};
-  if (!id) return {receipt};
+  const receipt={shop_id:shop.id,task_id:req.task_id,complete:true,found:true,reopened:true};
   await page.navigate(draftUrl(id), origins);
   const {readSaved,expectedPictures}=require("./ali1688-popular-read");
   const result = modern ? await page.run(readSaved,{...req,draft_id:id},input.product.listing_modules,

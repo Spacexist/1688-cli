@@ -7,7 +7,7 @@ const statuses = {
   draft: ["已收草稿号", "info"]
 };
 const stages = {
-  preflight: "预检中", connecting: "连接店铺", checking_drafts: "查找草稿中",
+  preflight: "预检中", connecting: "连接店铺", reading_draft: "读取指定草稿",
   uploading_images: "上传图片", draft: "保存草稿中"
 };
 const draftStages = {

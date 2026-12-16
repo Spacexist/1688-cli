@@ -32,6 +32,7 @@ async function prepareProduct(dir, input, attach, invoke) {
     throw Error("invalid product");
   }
   const id = "local-" + createHash("sha256").update(cargo).digest("hex").slice(0, 32);
+  require("./studio-input.cjs").checkGallery(d.category_id,d.gallery,d.white_image);
   const uploads = new Map();
   async function image(file) {
     if (!uploads.has(file)) uploads.set(file, (await attach(file)).image_url);

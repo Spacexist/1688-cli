@@ -17,7 +17,8 @@ function createFlowLog(directory) {
       const row={ts:new Date().toISOString(),stage};
       const request=d.request_id || getCurrentRequestContext()?.requestId;
       if (/^[a-z0-9]{5,15}-[a-z0-9]{1,8}$/.test(request)) row.request_id=request;
-      for(const key of ["tenant_id","shop_id","version","images","skus","missing","differences","elapsed_ms","count"])
+      for(const key of ["tenant_id","shop_id","version","images","skus","missing","differences","elapsed_ms","count",
+        "total","cached","read","uploaded","item_ms"])
         if(Number.isSafeInteger(d[key]) && d[key]>=0) row[key]=d[key];
       if(/^pt1688_[a-f0-9]{16}$/.test(d.task_id)) row.task_id=d.task_id;
       if(/^pub1688_[a-f0-9]{16}$/.test(d.batch_id)) row.batch_id=d.batch_id;

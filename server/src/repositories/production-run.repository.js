@@ -86,21 +86,12 @@ class ProductionRunRepository {
     return String(row?.category || "").trim();
   }
 
-  knownDraft(item, shopId, tenant) {
-    const ids = this.db.prepare(`SELECT DISTINCT draft_id FROM ali1688_publish_tasks
-      WHERE tenant_id=? AND shop_id=? AND ((product_platform=? AND product_platform_id=?)
-        OR (cargo_number<>'' AND cargo_number=?)) AND status='draft' AND draft_id<>'' LIMIT 2`)
-      .all(requireTenantId(tenant), shopId, item.product_platform, item.product_platform_id, item.cargo_number || "");
-    if (ids.length > 1 || (ids.length && item.existing_draft_id && ids[0].draft_id !== item.existing_draft_id)) {
-      throw appError("该店的草稿号有冲突，请先核对草稿箱。", 409, "ALI1688_DRAFT_CONFLICT");
-    }
-    if (ids.length || item.existing_draft_id) return ids[0]?.draft_id || item.existing_draft_id;
-    // An unmatched candidate is evidence against creating a new draft, never a confirmed binding.
-    const rejected = this.db.prepare(`SELECT 1 FROM ali1688_publish_tasks
-      WHERE tenant_id=? AND shop_id=? AND ((product_platform=? AND product_platform_id=?)
-        OR (cargo_number<>'' AND cargo_number=?)) AND error_code='DRAFT_IDENTITY_MISMATCH' LIMIT 1`)
-      .get(requireTenantId(tenant), shopId, item.product_platform, item.product_platform_id, item.cargo_number || "");
-    if (rejected) throw appError("草稿与货号不符，请提供正确的草稿号回查。", 409, "DRAFT_IDENTITY_MISMATCH");
+  loginCategory(shopId,tenant,binding,preferred) {
+    const last=this.db.prepare(`SELECT cat_id, json_extract(payload_json,'$.listing_modules.parent') AS parent
+      FROM ali1688_publish_tasks WHERE tenant_id=? AND shop_id=? AND cat_id<>''
+      AND json_extract(payload_json,'$.shop_binding')=? AND (?='' OR cat_id=?)
+      ORDER BY rowid DESC LIMIT 1`).get(requireTenantId(tenant),shopId,binding,preferred,preferred);
+    return {cat_id:preferred || last?.cat_id,parent:last?.parent || undefined};
   }
 
   // Called inside the publish-batch transaction, before a shop worker can start.

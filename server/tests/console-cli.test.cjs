@@ -64,6 +64,39 @@ async function fixture(t) {
   return f;
 }
 
+test("single-shop CLI accepts batch input, waits past receipt, reports progress and never repeats POST",async t=>{
+  const f=await fixture(t);
+  const body={mode:"draft",shop_ids:[3],products:[{platform:"1688",platform_id:"A",version:1}],request_key:"new"};
+  const row={task_id,status:"draft",stage:"draft_received",draft_id:"123"};
+  const end={...row,stage:"draft_mismatch",progress:{images:{total:2,cached:1,uploaded:1}}};
+  f.reply=res=>{
+    const data=f.calls.at(-1).method==="POST"?{batch_id,tasks:[{id:task_id}],delivery:{batch_id,items:[row]}}:
+      {batch_id,items:[end]};
+    res.end(JSON.stringify({ok:true,data}));
+  };
+  const result=await f.run("listing draft",body,"--apply","--wait","--timeout","300");
+  assert.equal(result.tasks[0].stage,"draft_mismatch");
+  assert.deepEqual(result.delivery.items[0].progress,end.progress);
+  assert.equal(result.timed_out,false);
+  assert.deepEqual(f.calls.filter(c=>c.method==="POST").map(c=>c.body),[{...body,wait_seconds:1}]);
+  assert.ok(f.calls.at(-1).path.endsWith(batch_id+"/delivery"));
+  await assert.rejects(f.run("listing draft",{...body,mode:"publish"},"--apply"),invalid);
+  await assert.rejects(f.run("listing draft",{...body,shop_ids:[3,4]},"--apply"),invalid);
+  assert.equal(f.calls.filter(c=>c.method==="POST").length,1);
+  f.reply=res=>res.end(JSON.stringify({ok:true,data:{batch_id,items:[row]}}));
+  const timeout=await f.run("listing delivery",{batch_id},"--timeout","1");
+  assert.equal(timeout.timed_out,true);
+  assert.equal(timeout.batch_id,batch_id);
+});
+
+test("earring import reports an extra white slot before touching any images",async t=>{
+  const f=await fixture(t);
+  const file=path.join(f.dir,"gallery.json");
+  await fs.writeFile(file,JSON.stringify({category_id:"1037271",gallery_image_urls:["a","b","c","d","e"],white_image_url:"white"}));
+  await assert.rejects(execute(["init","--id","A","--file",file,"--url",f.url,"--token","mock"]),{code:"IMAGE_LIMIT"});
+  assert.equal(f.calls.length,0);
+});
+
 test("all four console groups preserve HTTP method, route, target, version and approved payload", async t => {
   const f = await fixture(t);
   for (const [command, input, method, route, expected = input, apply = false] of [

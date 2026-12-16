@@ -358,6 +358,10 @@ async function prepareInput(client, values, step) {
       if (step === "update" || err.code !== "SCOPE_INSUFFICIENT") throw err;
     }
   }
+  if (step==="init" && body.platform==="1688") {
+    require("./studio-input.cjs").checkGallery(body.category_id,
+      [...(Array.isArray(body.gallery_image_urls)?body.gallery_image_urls:[]),...files],body.white_image_url);
+  }
   await resolveMedia(client, input, step);
   if (files.length) {
     const key = step === "detail" ? "detail_image_urls" : "gallery_image_urls";
@@ -443,7 +447,10 @@ async function runStage(client, conn, values, step) {
     out.image_storage = { mode, label };
   }
   if (step !== "init") out.step = step;
-  if (stage === "images") out.gallery_count = p.gallery_image_urls?.length || 0;
+  if (stage === "images") {
+    out.gallery_count = p.gallery_image_urls?.length || 0;
+    if (p.white_image_url) out.has_white_image = true;
+  }
   if (step === "init" || step === "sku") out.sku_count = p.sku?.length || 0;
   if (step === "init" || step === "detail") out.detail_count = p.detail_image_urls?.length || 0;
   if (step === "listing") {

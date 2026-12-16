@@ -1088,6 +1088,7 @@ function migrateSchemaColumns(db) {
   ensureColumn("ali1688_product_freight","address_id","address_id TEXT");
   ensureColumn("ali1688_product_freight","freight_type","freight_type TEXT NOT NULL DEFAULT 'T'");
   ensureColumn("ali1688_publish_tasks", "draft_check_json", "draft_check_json TEXT");
+  ensureColumn("ali1688_publish_tasks", "flow_progress_json", "flow_progress_json TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_cdp_endpoint ON ali1688_shops(json_extract(cdp_json,'$.ip'),json_extract(cdp_json,'$.port')) WHERE cdp_json IS NOT NULL");
   ensureColumn("ali1688_traffic_snapshots", "reveal_cnt", "reveal_cnt INTEGER NOT NULL DEFAULT 0");
   ensureColumn("ali1688_traffic_snapshots", "meta_json", "meta_json TEXT NOT NULL DEFAULT '{}'");

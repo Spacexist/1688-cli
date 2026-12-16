@@ -142,8 +142,8 @@ test("F-00221 从实际导入到后台预检、CLI 回读、重启恢复和请�
   assert.deepEqual(calls, []);
 });
 
-test("同款草稿单独授权，重复提交只发一次，已知草稿先核对", async t => {
-  const { actor, calls, restart, locals } = await setup(t);
+test("同一请求仅写一次，新请求同款同货号直接新建", async t => {
+  const { actor, calls, restart, locals, client } = await setup(t);
   const a = await actor("draft_owner");
   const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
@@ -166,6 +166,9 @@ test("同款草稿单独授权，重复提交只发一次，已知草稿先核�
   assert.ok(!calls[1].body.product.gallery_image_urls[0].includes("?"));
   const receipt = await a.api("1688/publish-batches/" + draft.batch_id + "/delivery");
   assert.equal(receipt.items[0].draft_url, draft.draft_url);
+  assert.ok(receipt.items[0].progress.stages.receipt>=receipt.items[0].progress.stages.submit_start);
+  assert.ok(receipt.items[0].progress.stages.check_finished>=receipt.items[0].progress.stages.receipt);
+  assert.equal(receipt.items[0].progress.stages.logistics_check,undefined);
   assert.equal(receipt.items[0].verified, false);
   assert.equal(receipt.counts.verified_drafts, 1);
   assert.equal(draft.stage, "draft_verified");
@@ -174,16 +177,18 @@ test("同款草稿单独授权，重复提交只发一次，已知草稿先核�
   assert.ok(Date.parse(draft.draft_check.checked_at) >= Date.parse(draft.draft_check.received_at));
   assert.ok(!JSON.stringify(draft).includes("payload"));
   assert.deepEqual((await a.api("1688/seller/overview")).production_runs, [draft]);
+  const publish=client.publishOffer;
+  client.publishOffer=async(...args)=>({...await publish(...args),draft_id:"7824"});
   const next = await a.wait((await a.submit({ ...input, request_key: "different-key" })).id);
   assert.equal(next.status, "draft");
-  assert.equal(next.existing_draft_id, "7823");
-  assert.equal(next.draft_check.source, "existing");
+  assert.equal(next.draft_id, "7824");
+  assert.equal(next.draft_check.source, "created");
   assert.ok(next.draft_check.verified);
   await restart();
   assert.deepEqual(await a.submit(input), draft);
-  assert.equal(locals().db.prepare("SELECT COUNT(DISTINCT draft_id) n FROM ali1688_publish_tasks").get().n, 1);
-  assert.equal(calls.filter(c => c.body).length, 1);
-  assert.equal(calls.length, 3);
+  assert.equal(locals().db.prepare("SELECT COUNT(DISTINCT draft_id) n FROM ali1688_publish_tasks").get().n, 2);
+  assert.equal(calls.filter(c => c.body).length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test("禁止额外路由、越权草稿、越租户查询和过期版本，店铺和商品权限分别生效", async t => {
@@ -400,8 +405,6 @@ test("指定草稿号只回查，错号不绑定，可更正，旧 HTTP 接口�
   assert.equal(wrong.error_code, "DRAFT_IDENTITY_MISMATCH");
   await a.api(endpoint, { ...input, existing_draft_id: "222" }, 409);
   await a.api(endpoint, { ...input, existing_draft_id: "11&live=1" }, 400);
-  const blocked = await a.wait((await a.submit({ goal: "draft", request_key: "blocked" })).id);
-  assert.ok(blocked.blockers.some(b => b.code === "DRAFT_IDENTITY_MISMATCH"));
   const fixed = await a.wait((await a.cli("ali1688_create_production_run",
     { ...input, existing_draft_id: "222", request_key: "fixed" })).run.id);
   assert.equal(fixed.stage, "draft_verified");
@@ -421,7 +424,7 @@ test("指定草稿号只回查，错号不绑定，可更正，旧 HTTP 接口�
   assert.equal(calls.filter(c => c.body).length, 0);
 });
 
-test("同店完整货号在草稿箱命中后仅按该版本核对，交付单保留字段差异、缺项和时间", async t => {
+test("显式提供草稿号后仅按该版本核对，交付单保留字段差异、缺项和时间", async t => {
   const { actor, client, calls, restart } = await setup(t);
   const a = await actor("compare_seller");
   await a.api("canvas/products/save", { ...product, process: "电镀", packed_weight_g: 18,
@@ -438,7 +441,7 @@ test("同店完整货号在草稿箱命中后仅按该版本核对，交付单�
     assert.deepEqual(["weight","length","width","height"].map(k => Number(body.product.sku[0]["sku_" + k])), [2,4,3,1]);
     return { ...await read(shop, { ...body, draft_id: "853" }), differences, missing: ["sku_image_urls[0]"] };
   };
-  const draft = await a.wait((await a.submit({ goal: "draft" })).id);
+  const draft = await a.wait((await a.submit({ goal: "draft", existing_draft_id:"853" })).id);
   assert.equal(draft.stage, "draft_mismatch", JSON.stringify(draft));
   assert.equal(draft.draft_id, "853");
   assert.equal(draft.draft_check.verified, false);
@@ -455,14 +458,14 @@ test("同店完整货号在草稿箱命中后仅按该版本核对，交付单�
   assert.equal(calls.filter(c => c.body).length, 0);
 });
 
-test("查重缺少证据、返回错店错任务、账号漂移或商品被编辑，均不能写店铺", async t => {
+test("指定草稿号缺少证据、返回错店错任务、账号漂移或商品被编辑，均不能写店铺", async t => {
   const { actor, client, calls, locals } = await setup(t);
   const a = await actor("check_guard");
   await a.api("canvas/products/save", product, 201);
   const read = client.checkDraft;
   let index = 0;
-  const submit = async () => a.wait((await a.submit({ goal: "draft", request_key: "guard-" + ++index })).id);
-  for (const partial of [{ complete: false }, { missing: ["cargo_number"] }, { shop_id: 999 },
+  const submit = async () => a.wait((await a.submit({ goal: "draft", existing_draft_id:"7823", request_key: "guard-" + ++index })).id);
+  for (const partial of [{ reopened: false }, { missing: null }, { shop_id: 999 },
     { task_id: "other" }, { error: "partial" }, { found: true, draft_id: "555", reopened: true }]) {
     client.checkDraft = async (shop, body) => ({ ...await read(shop, body), ...partial });
     assert.equal((await submit()).error_code, "DRAFT_CHECK_INCOMPLETE");
@@ -478,9 +481,10 @@ test("查重缺少证据、返回错店错任务、账号漂移或商品被编�
   assert.equal((await submit()).error_code, "LOGIN_REQUIRED");
   locals().ali1688.repository.updateShopStatus(a.shop.id, { login_username: "fixture" }, a.shop.tenant_id);
   await a.api("1688/shops/" + a.shop.id + "/status");
-  client.checkDraft = async (shop, body) => {
+  const login=client.checkLoginStatus;
+  client.checkLoginStatus = async shop => {
     await a.api("canvas/products/save", { ...product, version: 1, product_name: "人工编辑" });
-    return read(shop, body);
+    return login(shop);
   };
   assert.equal((await submit()).error_code, "PRODUCT_VERSION_CONFLICT");
   assert.equal(calls.filter(c => c.body).length, 0);
@@ -528,7 +532,7 @@ test("收到草稿号后遇验证或重启，保留编辑链接，人工恢复�
   assert.equal(calls.filter(c => c.body).length, 1);
 });
 
-test("丢失提交回执后不能重试或换键重发，按完整货号找回唯一草稿", async t => {
+test("丢失提交回执后不能重试或换键重发，手动指定原草稿号才回查", async t => {
   const { actor, client, calls } = await setup(t);
   const a = await actor("lost_receipt");
   await a.api("canvas/products/save", product, 201);
@@ -550,10 +554,11 @@ test("丢失提交回执后不能重试或换键重发，按完整货号找回�
   assert.equal(wrong.items[0].draft_check.candidate_id, "123");
   client.checkDraft = async (shop, body) => {
     assert.equal(body.cargo_number, cargo);
-    assert.ok(!body.draft_id);
+    assert.equal(body.draft_id,"612");
     return read(shop, { ...body, draft_id: "612" });
   };
-  const recovered = await reconcile();
+  assert.equal((await reconcile()).checks[0].code,"MANUAL_RECEIPT_REQUIRED");
+  const recovered = await a.cli("ali1688_reconcile_publish_batch",{batch_id:lost.batch_id,existing_draft_id:"612"});
   assert.equal(recovered.items[0].draft_id, "612");
   assert.equal(recovered.items[0].draft_check.source, "reconciled");
   assert.ok(recovered.items[0].draft_check.received_at);
@@ -614,11 +619,11 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
   const replay = await a.cli("ali1688_create_production_run", input);
   assert.equal(replay.replayed, true);
   assert.equal(replay.run.id, first.id);
-  const second = await a.wait((await a.submit({ ...input, request_key: "clover-recheck" })).id);
+  const second = await a.wait((await a.submit({ ...input, existing_draft_id:first.draft_id, request_key: "clover-recheck" })).id);
   assert.equal(second.draft_id, first.draft_id);
   assert.equal(second.stage, "draft_verified");
   assert.equal(second.draft_check.source, "existing");
-  assert.deepEqual(calls, ["lookup", "save", "open", "open"]);
+  assert.deepEqual(calls, ["save", "open", "open"]);
 });
 
 test("生产任务接单时已绑定账号，异步读图期间换号不能改写目标", async t => {
@@ -748,7 +753,7 @@ test("双店两款按店恢复、重放与逐店审批，原批次只统计最�
   assert.equal(writes.length,5);
 });
 
-test("同号订单按店和租户隔离，导入去重，模板变化和草稿箱不完整不写入", async t => {
+test("同号订单按店和租户隔离，导入去重，登录错误暂停，回执不完整保留原号", async t => {
   const { a,b,ids,targets,actor,repo,tenant,writes,client } = await matrixFixture(t);
   const other = await actor("other_matrix");
   for (const shop_id of ids) {
@@ -765,12 +770,12 @@ test("同号订单按店和租户隔离，导入去重，模板变化和草稿�
   const login = client.checkLoginStatus;
   client.checkLoginStatus = async shop => shop.id===b.id ? {is_logged_in:true,username:"shop-a"} : login(shop);
   const batch = await a.cli("ali1688_publish_batch",{...targets,request_key:"test2",wait_seconds:3});
-  assert.equal(batch.tasks[0].status,"unconfirmed");
+  assert.equal(batch.tasks[0].stage,"draft_check_pending");
   assert.equal(batch.tasks[1].status,"paused_human");
   await a.api("1688/publish-tasks/"+batch.tasks[0].id+"/retry",{version:1},409);
   repo.updateShopPublishConfig(b.id,{freight_template:"changed"},tenant);
   await a.api("1688/publish-tasks/"+batch.tasks[1].id+"/retry",{version:1},409);
-  assert.equal(writes.length,0);
+  assert.deepEqual(writes.map(w=>w[0]),[a.shop.id,a.shop.id]);
 });
 
 test("多店重启只恢复提交前的任务，提交临界点以后只读核对", async t => {
@@ -780,7 +785,7 @@ test("多店重启只恢复提交前的任务，提交临界点以后只读核�
   const batch = await a.cli("ali1688_publish_batch", input);
   const [first,second] = batch.tasks;
   assert.ok(batch.tasks.every(t => t.status === "paused_human"));
-  repo.updatePublishTask(first.id, {status:"running",stage:"checking_drafts"}, tenant);
+  repo.updatePublishTask(first.id, {status:"running",stage:"connecting"}, tenant);
   repo.updatePublishTask(second.id, {status:"running",stage:"uploading_images"}, tenant);
   client.checkLoginStatus = async shop => ({is_logged_in:true,username:shop.id===b.id ? "shop-b" : "shop-a"});
   await a.api("1688/shops/" + a.shop.id + "/status");
@@ -859,9 +864,9 @@ test("多店连接未绑定、端口冲突与只读身份均不能借用其他�
 
 test("多店待提交期间令牌撤销，后续各行不得再写店", async t => {
   const {a, targets, client, locals, writes, tenant} = await matrixFixture(t);
-  const check = client.checkDraft;
+  const check = client.checkLoginStatus;
   let revoked = false;
-  client.checkDraft = async (shop, body) => {
+  client.checkLoginStatus = async (shop, body) => {
     if (!revoked) {
       revoked = true;
       const service = locals().authService;
@@ -887,10 +892,9 @@ test("同店验证跨批暂停草稿和已审批原稿，重启和重试都不�
   const verified = (await publish({ ...singleMatrix(a, one, "first"), wait_seconds: 3 })).tasks[0];
   const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, platform_id: "three", cargo_number: "F-three", gallery_image_urls: [image_url] }, 201);
-  const check = client.checkDraft;
-  client.checkDraft = async (shop, body) => {
-    if (body.cargo_number === "F-two") throw Object.assign(new Error("verify"), { code: "VERIFICATION_REQUIRED" });
-    return check(shop, body);
+  const check = client.checkLoginStatus;
+  client.checkLoginStatus = async () => {
+    throw Object.assign(new Error("verify"), { code: "VERIFICATION_REQUIRED" });
   };
   const gate = Promise.withResolvers();
   const tasks = [];
@@ -907,7 +911,7 @@ test("同店验证跨批暂停草稿和已审批原稿，重启和重试都不�
     assert.equal(saved.error_code, "VERIFICATION_REQUIRED");
   }
   assert.equal(writes.length, 1);
-  client.checkDraft = check;
+  client.checkLoginStatus = check;
   // Independent collection can mark a shop online without resolving its publishing challenge.
   locals().ali1688.repository.updateShopStatus(a.shop.id, { login_status: "online" }, tenant);
   await restart();
@@ -943,7 +947,7 @@ test("正式任务提交前版本失效可重新核验新版，丢失回执仍�
   client.checkDraft = inspect;
   const updated = await draft(2, "v2");
   assert.equal(updated.stage, "draft_verified");
-  assert.equal(updated.draft_id, first.draft_id);
+  assert.notEqual(updated.draft_id, first.draft_id);
   let attempts = 0;
   client.publishOffer = async () => { attempts++; throw Object.assign(new Error("unknown"), { code: "ALI1688_CLI_UNREACHABLE" }); };
   const live = (await a.api("1688/publish/approve", approveRow(updated))).task;

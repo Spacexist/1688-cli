@@ -152,6 +152,14 @@ async function execute(args, {studioOnly = false} = {}) {
   const {kind,values,offline,studio}=parse(args, {studioOnly});
   if(kind==="help") {
     const help = studioOnly ? "星绘空间 · 精编版    starspace <命令> [--json]\n\n" + studioUsage : usage;
+    if(args[0]==="listing")return {kind,data:{help:consoleCli.help+"\n"+[
+      '  listing --action draft --file draft.json --apply --wait --timeout 300 --json',
+      '  draft.json 示例 {"shop_ids":[1],"products":[{"platform":"1688","platform_id":"A1","version":1}],"mode":"draft","request_key":"A1-v1-draft"}',
+      '  也可传旧格式 items，逐款提供 shop_ids、product_platform、product_platform_id、version、final_digest。',
+      '  listing --action delivery --file batch.json --wait --json',
+      '  batch.json 示例 {"batch_id":"pub1688_0123456789abcdef"}',
+      '  等待最多 900 秒。超时只查询原批次，draft_received 表示已存待核验，draft_verified 表示核验通过。'
+    ].join("\n")}};
     return {kind,data:{help}};
   }
   // An offline command must never load a provider credential or touch the active workbench.

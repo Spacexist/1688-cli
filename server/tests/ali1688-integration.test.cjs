@@ -201,6 +201,8 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
     const shop = service.upsertShop({ shop_key: "hg", name: "恒光", port: 18071 }, 1);
     repo.saveBrowserRoute(shop.id,{ip:"127.0.0.1",port:9222},1);
     const ctx={tenantId:1,userId:10,features:{allow_1688:true}};
+    let refreshes=0;
+    service.listing.modules.afterLogin=async()=>{refreshes++;return "ready";};
     const out = await runWithTenantContext(ctx, () =>
       service.importShopCookies(shop.id, { cookies: "cookie2=secret-v; lid=恒光饰品旗舰", verify: true }, 1, "req-ck")
     );
@@ -208,6 +210,9 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
     assert.equal(out.shop.login_status, "online");
     assert.equal(out.shop.login_username, "恒光饰品旗舰");
     assert.equal(out.import_result.imported_count, 2);
+    assert.equal(out.import_result.logistics_status,"ready");
+    await service.checkShopStatus(shop.id,1);
+    assert.equal(refreshes,1);
     assert.ok(published.some((p) => p.tid === 1 && p.evt.action === "shop_status" && p.evt.login_status === "online"));
 
     const rowJson = JSON.stringify(db.prepare("SELECT * FROM ali1688_shops WHERE id = ?").get(shop.id));

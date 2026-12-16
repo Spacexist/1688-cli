@@ -89,6 +89,7 @@ function toPublishTaskRecord(row) {
     offer_id: String(row.offer_id || ""),
     draft_id: String(row.draft_id || ""),
     draft_check: safeJsonParse(row.draft_check_json, null),
+    progress: safeJsonParse(row.flow_progress_json, null),
     error_code: String(row.error_code || ""),
     error_message: String(row.error_message || ""),
     payload: safeJsonParse(row.payload_json, {}),
@@ -295,6 +296,11 @@ class Ali1688Repository {
     };
   }
 
+  savePublishProgress(taskId, tenantId, progress) {
+    this.db.prepare("UPDATE ali1688_publish_tasks SET flow_progress_json=? WHERE tenant_id=? AND id=?")
+      .run(JSON.stringify(progress),requireTenantId(tenantId),taskId);
+  }
+
   deliveryRows(batchId, tenantId) {
     return this.db.prepare(`SELECT t.id AS task_id, t.shop_id, s.name AS shop_name,
       t.product_platform, t.product_platform_id, t.product_name, t.cargo_number, t.mode,
@@ -302,12 +308,13 @@ class Ali1688Repository {
       json_extract(t.payload_json, '$.source_draft_id') AS source_draft_id,
       json_extract(t.payload_json, '$.first_verified_at') AS first_verified_at,
       json_extract(t.payload_json, '$.conflicting_offer_id') AS conflicting_offer_id,
-      t.status, t.stage, t.offer_id, t.draft_id, t.draft_check_json, t.error_code, t.error_message, t.updated_at,
+      t.status, t.stage, t.offer_id, t.draft_id, t.draft_check_json, t.error_code, t.error_message, t.updated_at, t.flow_progress_json,
       json_extract(t.payload_json, '$.product_version') AS product_version,
       json_extract(t.payload_json, '$.matrix') AS matrix_json
       FROM ali1688_publish_tasks t JOIN ali1688_shops s ON s.tenant_id=t.tenant_id AND s.id=t.shop_id
       WHERE t.tenant_id=? AND t.batch_id=? ORDER BY t.shop_id, t.id`).all(requireTenantId(tenantId), batchId)
-      .map(({ draft_check_json, matrix_json, ...row }) => ({ ...row, draft_check: safeJsonParse(draft_check_json, null),
+      .map(({ draft_check_json, matrix_json, flow_progress_json, ...row }) => ({ ...row, draft_check: safeJsonParse(draft_check_json, null),
+        progress: safeJsonParse(flow_progress_json,null),
         ...(matrix_json && { matrix: JSON.parse(matrix_json) }) }));
   }
 

@@ -25,13 +25,15 @@ const flags = {
   "tool list":common, "tool show":[...common,"name"], "tool call":[...common,"name","file","apply","max-credits"]
 };
 flags.shop.push("id","name","clipboard","stdin","create");
+for(const kind of ["listing","matrix","tool call"])flags[kind].push("wait","timeout");
 const help = [
   "  shop --action cookies (--id 编号 | --name 店名 [--create]) (--clipboard | --stdin) --apply",
   "店铺控制台    <组> --action <动作> [--file 请求.json] [--apply] [--json]",
   ...Object.entries(groups).map(([k,v]) => "  " + k.padEnd(10) + v.join(" | ")),
   "  先预检再建草稿。单店 publish 与多店 approve 均为正式提交，须逐款授权、--apply 和请求内 confirm=true。",
   "  tool list | tool show --name <工具> | tool call --name <工具> [--file 请求.json]",
-  "  工具按当前服务端授权发现。非只读 tool call 须 --apply，计费另加 --max-credits。"
+  "  工具按当前服务端授权发现。非只读 tool call 须 --apply，计费另加 --max-credits。",
+  "  草稿与交付查询可用 --wait，默认 300 秒，--timeout 最多 900 秒。查看 listing --help。"
 ].join("\n");
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -178,7 +180,7 @@ async function importCookies(client,values) {
     const result=await client.request("POST",base+"shops/"+shop.id+"/cookies",{cookies,verify:true});
     if (!result.import_result?.verified) throw {code:"LOGIN_REQUIRED"};
     return {shop_id:shop.id,name:shop.name,verified:true,imported_count:result.import_result.imported_count,
-      login_status:result.shop?.login_status};
+      login_status:result.shop?.login_status,logistics_status:result.import_result.logistics_status};
   } catch (err) {
     const code=/^[A-Z][A-Z0-9_]{1,59}$/.test(err.code)?err.code:"COOKIE_IMPORT_FAILED";
     throw Object.assign(new Error("店铺 "+shop.id+" 未能核验登录，请检查店铺浏览器和服务日志。"),{code});
@@ -225,6 +227,68 @@ function shopAction(client, values, input) {
 function matrixSupported(caps) {
   return caps.some(c => c.name === "ali1688.approve_shop_draft" ||
     (c.name === "ali1688.publish_batch" && c.input_schema?.properties?.multi_shop));
+}
+
+// POST exactly once. Waiting, resuming and timeouts only use delivery reads.
+async function waitDelivery(client, initial, seconds, shopId) {
+  const batch=initial.batch_id;
+  if(!/^pub1688_[a-f0-9]{16}$/.test(batch))invalid("没有收到有效批次号，请查原任务，勿重发。");
+  const started=Date.now(), deadline=started+seconds*1000;
+  const path=base+"publish-batches/"+batch+"/delivery"+(shopId?"?shop_id="+shopId:"");
+  let delivery=initial.items?initial:initial.delivery;
+  let last="";
+  const result=(timed_out,wait_error)=>{
+    const summary={timed_out,wait_ms:Date.now()-started,...(wait_error?{wait_error}:{})};
+    if(initial.items)return {...delivery,...summary};
+    const tasks=initial.tasks?.map(t=>{
+      const item=delivery?.items?.find(i=>i.task_id===t.id);
+      return item?{...t,...item}:t;
+    });
+    return {...initial,tasks,delivery,...summary};
+  };
+  while(true){
+    if(delivery?.items?.length){
+      const line=delivery.items.map(row=>{
+        const images=row.progress?.images;
+        const extra=images?.total?" 图片 "+(images.uploaded+images.cached)+"/"+images.total+"，新传 "+images.uploaded+"，复用 "+images.cached:"";
+        return row.task_id+" "+row.stage+extra;
+      }).join(" | ");
+      if(last!==line)console.error(batch+" "+line);
+      last=line;
+      if(!delivery.items.some(i=>["running","queued"].includes(i.status)||i.stage==="draft_received"))return result(false);
+      await new Promise(r=>setTimeout(r,Math.max(0,Math.min(1250,deadline-Date.now()))));
+    }
+    const remaining=deadline-Date.now();
+    if(remaining<=0)return result(true);
+    try {
+      delivery=await client.request("GET",path,undefined,{timeoutMs:remaining});
+      if(delivery?.batch_id!==batch || !delivery.items?.length)throw Error("invalid delivery");
+    } catch(err){
+      return result(Date.now()>=deadline,{code:err.code||"DELIVERY_READ_FAILED",message:"请用原批次号继续查询，勿重新提交。"});
+    }
+  }
+}
+
+async function runBatch(client,kind,values,input) {
+  const tool=kind==="tool call";
+  const delivery=values.action==="delivery";
+  const seconds=numberOption(values.timeout??input.wait_seconds??(values.wait?300:0),"等待秒数",values.timeout!==undefined?1:0,900);
+  if(values.timeout!==undefined && input.wait_seconds!==undefined)invalid("只选 --timeout 或 wait_seconds 其中一个。");
+  const body={...input};
+  delete body.wait_seconds;
+  const single=kind==="listing" && values.action==="draft" && ("shop_ids" in body || "products" in body);
+  if(single){
+    if(!Array.isArray(body.shop_ids)||body.shop_ids.length!==1||body.multi_shop||body.confirm||
+        (body.mode!==undefined&&body.mode!=="draft")||"items" in body)invalid("单店草稿请指定一家店铺、products 和草稿模式。");
+    body.mode="draft";
+  }
+  let initial;
+  if(tool||single){
+    // The short server wait enforces the read scope before a write.
+    if(seconds)body.wait_seconds=1;
+    initial=await tools(client,"tool call",single?{...values,name:"ali1688_publish_batch"}:values,body);
+  } else initial=await batch(client,kind,values,body);
+  return seconds?waitDelivery(client,initial,seconds,delivery?body.shop_id:undefined):initial;
 }
 
 async function batch(client, kind, values, input) {
@@ -285,6 +349,10 @@ async function execute(kind, values) {
   }
   const body = await readBody(values.file);
   const client = require("./studio.cjs").studioClient(values);
+  const publishTool=kind==="tool call" && ["ali1688_publish_batch","ali1688.publish_batch"].includes(values.name);
+  const supportsWait=publishTool || (["listing","matrix"].includes(kind) && ["draft","delivery"].includes(action));
+  if(supportsWait)return runBatch(client,kind,values,body);
+  if(values.timeout!==undefined || values.wait)invalid("--wait 和 --timeout 仅支持草稿、交付查询和 ali1688_publish_batch。");
   if (kind.startsWith("tool ")) return tools(client,kind,values,body);
   if (kind === "shop") return shopAction(client,values,body);
   if (kind === "ops") {

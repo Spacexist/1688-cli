@@ -95,9 +95,14 @@ async function readPage(cat, selected, options) {
 async function readListingPage(page, cat, selected, options) {
   const {url} = await page.navigate("https://offer-new.1688.com/popular/publish.htm?catId="+cat+"&operator=new");
   if (!newDraftPage(url,cat)) throw unavailable();
-  const data = await page.run(readPage,cat,selected,options);
+  const linked=options?.includeParent;
+  const data = await page.run(readPage,cat,selected,linked?null:options);
   if ((await page.check()).url.href!==url.href || !data) throw unavailable();
-  if (options) return data;
+  if (linked) {
+    const extra=await page.run(readPage,cat,null,{parent:linked});
+    if ((await page.check()).url.href!==url.href || !extra?.rules) throw unavailable();
+    data.linked_rules=extra.rules;
+  } else if (options) return data;
   data.freight = data.freight.map(row=>({id:row.id,name:row.name,weight:row.weight,
     mode:row.mode || "T",origin:row.origin,
     units:[...new Set(row.rates.map(r=>r.unit).filter(Boolean))], rate_digest:digest(row),
