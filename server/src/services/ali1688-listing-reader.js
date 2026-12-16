@@ -1,7 +1,6 @@
 "use strict";
 
-const { connectCdp, readActiveCdpUrl, resolveShopProfileDir } = require("./ali1688-cdp");
-const { withPage, loginRequired, unavailable } = require("./ali1688-page");
+const { loginRequired, unavailable } = require("./ali1688-page");
 const { newDraftPage } = require("./ali1688-popular-receipt");
 const { digest } = require("./listing-preview");
 
@@ -116,13 +115,7 @@ async function readListing(seller, shop, cat, selected, options) {
   };
   await verify();
   const read = page=>readListingPage(page,cat,selected,options);
-  let result;
-  if (client.page) result = await client.page(shop,read);
-  else {
-    const url = await readActiveCdpUrl(resolveShopProfileDir(shop,seller.processManager?.runtimeDirectory));
-    if (!url) throw unavailable();
-    result = await withPage(await connectCdp(url),read);
-  }
+  const result=await client.page(shop,read);
   await verify();
   return result;
 }

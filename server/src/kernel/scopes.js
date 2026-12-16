@@ -1,8 +1,8 @@
-/** Canonical capability scopes and preset definitions for RBAC + Agent/MCP Scoped Tokens. */
+/** Canonical capability scopes and preset definitions for RBAC + Agent/CLI Scoped Tokens. */
 
 const VALID_SCOPES = Object.freeze([
   "*",
-  "mcp:invoke",
+  "cli:invoke",
   "account:read",
   "products:*",
   "products:read",
@@ -31,25 +31,21 @@ const VALID_SCOPES = Object.freeze([
   "ali1688:approve",
   "ali1688:orders",
   "ali1688:traffic",
-  "dev3d:*",
-  "dev3d:read",
-  "dev3d:write"
 ]);
 
 const VALID_SCOPE_SET = new Set(VALID_SCOPES);
 
 const SCOPE_PRESETS = Object.freeze({
   all: ["*"],
-  readonly_mcp: [
-    "mcp:invoke",
+  readonly_cli: [
+    "cli:invoke",
     "account:read",
     "products:read",
     "canvas:read",
     "ali1688:read",
-    "dev3d:read"
   ],
   canvas_products: [
-    "mcp:invoke",
+    "cli:invoke",
     "account:read",
     "products:read",
     "products:write",
@@ -58,7 +54,7 @@ const SCOPE_PRESETS = Object.freeze({
     "canvas:run"
   ],
   ali1688_ops: [
-    "mcp:invoke",
+    "cli:invoke",
     "account:read",
     "products:read",
     "products:write",
@@ -69,30 +65,37 @@ const SCOPE_PRESETS = Object.freeze({
   ]
 });
 
-/** Normalize user/DB scope input into a clean deduplicated array (defaults to ["*"] for backward compatibility). */
-function normalizeScopes(raw, fallback = ["*"]) {
-  if (raw === undefined || raw === null || raw === "") return fallback.slice();
+/** Only missing legacy values inherit the fallback. Stored empty lists grant nothing. */
+function normalizeScopes(raw, fallback = ["*"], strict = false) {
+  if (raw == null) return fallback.slice();
   let list = raw;
   if (typeof raw === "string") {
     const trimmed = raw.trim();
-    if (!trimmed) return fallback.slice();
-    if (SCOPE_PRESETS[trimmed]) return SCOPE_PRESETS[trimmed].slice();
+    if (!trimmed) return [];
+    const preset = trimmed === "readonly_mcp" ? "readonly_cli" : trimmed;
+    if (Object.hasOwn(SCOPE_PRESETS, preset)) return SCOPE_PRESETS[preset].slice();
     if (trimmed.startsWith("[")) {
-      try { list = JSON.parse(trimmed); } catch (_) { list = trimmed.split(/[\s,]+/); }
+      try { list = JSON.parse(trimmed); } catch (_) { return []; }
     } else {
       list = trimmed.split(/[\s,]+/);
     }
   }
-  if (!Array.isArray(list)) return fallback.slice();
+  if (!Array.isArray(list)) return [];
   const out = [];
   const seen = new Set();
   for (const item of list) {
-    const scope = String(item || "").trim().toLowerCase();
-    if (!scope || !VALID_SCOPE_SET.has(scope) || seen.has(scope)) continue;
+    // Existing scoped tokens keep their previous command permissions during upgrade.
+    const saved = typeof item === "string" ? item.trim().toLowerCase() : "";
+    const scope = saved==="mcp:invoke" ? "cli:invoke" : saved;
+    if (!VALID_SCOPE_SET.has(scope)) {
+      if (strict) return [];
+      continue;
+    }
+    if (seen.has(scope)) continue;
     seen.add(scope);
     out.push(scope);
   }
-  return out.length ? out : fallback.slice();
+  return out;
 }
 
 /** Test whether grantedScopes satisfies requiredScope (supports "*" and "<domain>:*"). */

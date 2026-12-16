@@ -82,11 +82,11 @@ function createSpacexistRouter(options) {
   router.get("/spacexist/auth/me", adminOnly, c.adminMe.bind(c));
   router.post("/spacexist/events/ticket", adminOnly, c.createAdminSseTicket.bind(c));
 
-  // Overview, 1688 Fleet, MCP Governance, Audit Logs, Traffic Security & IP Blocklist
+  // Overview, 1688 Fleet, CLI Governance, Audit Logs, Traffic Security & IP Blocklist
   router.get("/spacexist/overview", adminOnly, c.getOverview.bind(c));
   router.get("/spacexist/ali1688/overview", adminOnly, c.getAli1688Overview.bind(c));
-  router.get("/spacexist/mcp/overview", adminOnly, c.getMcpOverview.bind(c));
-  router.post("/spacexist/mcp/tokens/:tokenId/revoke", adminOnly, c.revokeApiToken.bind(c));
+  router.get("/spacexist/cli/overview", adminOnly, c.getCliOverview.bind(c));
+  router.post("/spacexist/cli/tokens/:tokenId/revoke", adminOnly, c.revokeApiToken.bind(c));
   router.get("/spacexist/audit-logs", adminOnly, c.listAuditLogs.bind(c));
   router.get("/spacexist/audit-logs/export", adminOnly, c.exportAuditLogs.bind(c));
   router.get("/spacexist/traffic-logs", adminOnly, c.getTrafficLogs.bind(c));

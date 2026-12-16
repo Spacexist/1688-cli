@@ -53,13 +53,13 @@ jobs:
             exec /usr/bin/setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups \
               /usr/bin/env -i PATH="$runner_path" HOME="$runner_home" USER="$SUDO_USER" \
               CI=true LANG=C.UTF-8 npm_config_offline=true npm_config_update_notifier=false \
-              GOTOOLCHAIN=local GOPROXY=off "$@"
+              "$@"
           ' loopback "$PATH" "$HOME" "$@"
           SCRIPT
           chmod 700 "$RUNNER_TEMP/loopback"
-      - name: Check MCP tools, module boundaries and shared contracts
+      - name: Check CLI commands, module boundaries and shared contracts
         run: |
-          "$RUNNER_TEMP/loopback" node scripts/mcp-catalog.cjs
+          "$RUNNER_TEMP/loopback" node scripts/cli-catalog.cjs
           "$RUNNER_TEMP/loopback" node scripts/check-architecture.cjs
           "$RUNNER_TEMP/loopback" node scripts/sync-shared.cjs --check
       - name: Check deployment scripts and reject unsafe archives
@@ -108,59 +108,10 @@ jobs:
       - name: Test isolated 100-way concurrency
         run: '"$RUNNER_TEMP/loopback" node --test scripts/stress-studio.test.cjs'
 
-  adapter:
-    name: Go adapter and isolated Chrome
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - *checkout
-      - *node
-      - *dependencies
-      - *isolation
-      - *fonts
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: tools/1688-mcp/go.mod
-          cache: false
-      - name: Fetch and verify Go dependencies
-        working-directory: tools/1688-mcp
-        env:
-          GOTOOLCHAIN: local
-          GOPROXY: https://proxy.golang.org
-          GOSUMDB: sum.golang.org
-        run: |
-          go mod download
-          go mod verify
-          git diff --exit-code -- go.mod go.sum
-      - name: Test the adapter with mock merchant pages and temporary Chrome profiles
-        working-directory: tools/1688-mcp
-        shell: bash
-        run: |
-          chrome=$(command -v google-chrome || command -v google-chrome-stable)
-          test -x "$chrome"
-          report="$RUNNER_TEMP/go-tests.jsonl"
-          status=0
-          "$RUNNER_TEMP/loopback" env TEST_CHROME_BIN="$chrome" GOMODCACHE="$(go env GOMODCACHE)" \
-            go test -count=1 -mod=readonly -timeout=8m -json ./... >"$report" || status=$?
-          jq -r 'select(.Action == "fail" or .Action == "skip" or (.Action == "pass" and .Test == null))
-            | [.Action, .Package, .Test] | @tsv' "$report"
-          if [[ $status -ne 0 ]]; then
-            # Print test locations and assertion types only. Raw traces stay on the disposable runner.
-            jq -r 'select(.Action == "output" and .Test) | .Output' "$report" \
-              | grep -Eo '[a-zA-Z0-9_.-]+\.(go|cjs|js):[0-9]+(:[0-9]+)?|[A-Z][A-Z_]{5,}|[a-zA-Z]+Error|exit status [0-9]+|signal: [a-z]+|[0-9]+ != [0-9]+' \
-              | tail -50 || true
-          fi
-          # A green package with skipped browser tests does not satisfy the release gate.
-          jq -es '
-            [.[] | select(.Action == "pass") | .Test] as $passed |
-            ["TestDraftCheckInBrowser", "TestNodeToShop", "TestOverviewDraftReceipt", "TestMerchantForm", "TestListingConsole", "TestTwoSKUs"]
-            - $passed | if length > 0 then error("Missing browser tests: " + join(", ")) else true end
-          ' "$report"
-          exit "$status"
 
   verify:
     name: Verify
-    needs: [checks, server, adapter]
+    needs: [checks, server]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -170,7 +121,6 @@ jobs:
         run: |
           test "${{ needs.checks.result }}" = success
           test "${{ needs.server.result }}" = success
-          test "${{ needs.adapter.result }}" = success
 
   deploy:
     name: Release Studio

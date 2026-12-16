@@ -41,7 +41,7 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
         name: "ali1688.get_shop_status",
         module: "ali1688",
         title: "Check 1688 Shop Login Status",
-        description: "Query live login session health of one bound 1688 shop via downstream 1688-mcp.",
+        description: "Query live login session health of one bound 1688 shop via the shop's local Chrome session.",
         scope: "ali1688:read",
         risk: "read",
         idempotent: true,
@@ -204,25 +204,6 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
       });
     },
 
-    registerResources(registry) {
-      registry.registerResource({
-        uri: "starspace://ali1688/shops",
-        module: "ali1688",
-        name: "1688 Bound Shops Matrix",
-        description: "Bound 1688 shop list and live status metadata for the authenticated tenant.",
-        scope: "ali1688:read",
-        read: async (ctx) => ({ shops: ali1688Service.listShops(ctx.tenantId) })
-      });
-
-      registry.registerResource({
-        uri: "starspace://ali1688/traffic/7d",
-        module: "ali1688",
-        name: "1688 7-Day Traffic Overview",
-        description: "Aggregated 7-day GMV, visitors, conversion & anomaly alerts across 1688 shops.",
-        scope: "ali1688:read",
-        read: async (ctx) => ali1688Service.getTrafficOverview({ days: 7 }, ctx.tenantId)
-      });
-    },
 
     hasActiveWork() {
       return Boolean(ali1688Service && typeof ali1688Service.hasActiveWork === "function" && ali1688Service.hasActiveWork());

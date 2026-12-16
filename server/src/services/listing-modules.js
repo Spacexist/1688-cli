@@ -6,7 +6,7 @@ const {digest} = require("./listing-preview");
 const {readListing} = require("./ali1688-listing-reader");
 
 const changed = () => appError("店铺、类目或运费规则已变化，请同步模板并重新预检。",409,"LISTING_MODULE_CHANGED");
-const connection = shop => digest([shopBinding(shop),shop.cdp,shop.mcp_url,shop.login_status]);
+const connection = shop => digest([shopBinding(shop),shop.cdp,shop.login_status]);
 const unavailable = () => appError("未能核验默认发货地址和运费，请检查账号和普通发品类目后重新同步。",409,"LOGISTICS_UNVERIFIED");
 
 class ListingModules {

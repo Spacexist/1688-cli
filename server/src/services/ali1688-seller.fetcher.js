@@ -68,14 +68,14 @@ async function readSellerPage(cdp, url, snapshot) {
   }
 }
 
-async function fetchSeller({ shop, runtimeDirectory, mcpClient }) {
-  const status = await mcpClient.checkLoginStatus(shop);
+async function fetchSeller({ shop, runtimeDirectory, shopClient }) {
+  const status = await shopClient.checkLoginStatus(shop);
   if (!status?.is_logged_in || (shop.login_username && shop.login_username !== status.username)) {
     throw Object.assign(new Error("店铺登录已失效或账号不匹配，请先在多店矩阵核对。"), { statusCode: 409, code: "SELLER_LOGIN_REQUIRED" });
   }
   const endpoint = await readActiveCdpUrl(resolveShopProfileDir(shop, runtimeDirectory));
   if (!endpoint) throw Object.assign(new Error("未找到店铺浏览器，请先在多店矩阵登录。"), { statusCode: 503 });
-  const cdp = mcpClient.openCdp ? await mcpClient.openCdp(shop, endpoint) : await connectCdp(endpoint);
+  const cdp = shopClient.openCdp ? await shopClient.openCdp(shop, endpoint) : await connectCdp(endpoint);
   const snapshot = new SellerSnapshot();
   try {
     for (const url of PAGES) {
@@ -86,7 +86,7 @@ async function fetchSeller({ shop, runtimeDirectory, mcpClient }) {
       }
     }
     const result = snapshot.finish();
-    const end = await mcpClient.checkLoginStatus(shop);
+    const end = await shopClient.checkLoginStatus(shop);
     if (!end?.is_logged_in || end.username !== status.username) {
       throw Object.assign(new Error("同步期间店铺会话已变化，未保存本次结果。"), { statusCode: 409, code: "SELLER_SESSION_CHANGED" });
     }

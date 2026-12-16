@@ -44,22 +44,15 @@ const { createStudioRouter } = require("./routes/studio.routes");
 const { getDistribution } = require("./services/cli-distribution");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
-const { Ali1688McpClient } = require("./services/ali1688-mcp.client");
 const { Ali1688ProcessManager } = require("./services/ali1688-process.manager");
 const { Ali1688Service } = require("./services/ali1688.service");
 const { Ali1688Controller } = require("./controllers/ali1688.controller");
-const { Dev3dRepository } = require("./repositories/dev3d.repository");
-const { Dev3dService } = require("./services/dev3d.service");
-const { Dev3dController } = require("./controllers/dev3d.controller");
 const { CapabilityRegistry } = require("./kernel/capability-registry");
 const { ModuleLoader } = require("./kernel/module-loader");
 const { createIdentityModule } = require("./modules/identity/manifest");
 const { createProductsModule } = require("./modules/products/manifest");
 const { createCanvasModule } = require("./modules/canvas/manifest");
 const { createAli1688Module } = require("./modules/ali1688/manifest");
-const { createDev3dModule } = require("./modules/dev3d/manifest");
-const { McpClientHub } = require("./mcp/mcp-client-hub");
-const { createMcpRouter } = require("./mcp/mcp-server");
 const requestContextModule = require("./middleware/request-context");
 const errorModule = require("./middleware/error-handler");
 
@@ -74,7 +67,7 @@ function isAllowedOrigin(origin, configuredOrigins) {
   return false;
 }
 
-/** Create the unified Express server with clean modular domains (Canvas, Overview/1688, Dev3D, Products, Accounts & Admin). */
+/** Create the unified Express server with clean modular domains (Canvas, Overview/1688, Products, Accounts & Admin). */
 function createApp(appOptions) {
   const opts = appOptions || {};
   const config = opts.config || configModule.readServerConfig();
@@ -244,18 +237,16 @@ function createApp(appOptions) {
     readDefaultPromptConfig: () => readDefaultPromptConfig()
   });
 
-  const ali1688McpClient = opts.ali1688McpClient || new Ali1688McpClient();
   const ali1688ProcessManager = opts.ali1688ProcessManager !== undefined
     ? opts.ali1688ProcessManager
     : new Ali1688ProcessManager({
-        runtimeDirectory: config.storage.runtimeDirectory,
-        mcpClient: ali1688McpClient
+        runtimeDirectory: config.storage.runtimeDirectory
       });
   const ali1688Service = new Ali1688Service({
     operationsReader: opts.operationsReader,
     repository: new Ali1688Repository({ db, encryptionMasterKey: config.security.encryptionMasterKey }),
     authService,
-    mcpClient: ali1688McpClient,
+    shopClient: opts.ali1688ShopClient || ali1688ProcessManager?.nativeClient,
     processManager: ali1688ProcessManager,
     images,
     collection,
@@ -301,11 +292,6 @@ function createApp(appOptions) {
     categoryTemplates:ali1688Service.listing.modules
   });
 
-  const dev3dService = new Dev3dService({
-    repository: new Dev3dRepository({ db })
-  });
-  const dev3dController = new Dev3dController(dev3dService);
-
   const app = express();
   app.disable("x-powered-by");
   attachLifecycleTracking(app);
@@ -330,7 +316,6 @@ function createApp(appOptions) {
   app.locals.canvasBoard = canvasBoardService;
   app.locals.imageProduction = imageProduction;
   app.locals.studio = studioService;
-  app.locals.dev3d = dev3dService;
   app.locals.ali1688 = ali1688Service;
   app.locals.ali1688ProcessManager = ali1688ProcessManager;
 
@@ -409,40 +394,18 @@ function createApp(appOptions) {
       ali1688Controller,
       ali1688ProcessManager,
       authMiddleware
-    }))
-    .register(createDev3dModule({
-      dev3dService,
-      dev3dController,
-      authMiddleware
     }));
-
-  const mcpClientHub = new McpClientHub();
-  mcpClientHub.registerProvider({
-    id: "ali1688",
-    name: "1688 Local Playwright MCP Sidecar",
-    transport: "streamable_http",
-    description: "Per-shop isolated 1688 browser automation sidecar (QR login, cookie import, company scrape).",
-    client: ali1688McpClient
-  });
 
   app.locals.capabilityRegistry = capabilityRegistry;
   app.locals.moduleLoader = moduleLoader;
-  app.locals.mcpClientHub = mcpClientHub;
 
   // Mount all modular domains (HTTP routers + declarative capability/resource registry)
-  moduleLoader.mountAll(app, { authService, authMiddleware, capabilityRegistry, mcpClientHub });
+  moduleLoader.mountAll(app, { authService, authMiddleware, capabilityRegistry });
 
   // Mount Studio 6-step pipeline & revision APIs (pure-HTTP CLI + Dark Studio UI)
   app.use("/api/v1/studio", createStudioRouter({ studio: studioService, authMiddleware }));
 
-  // Mount unified outbound StarSpace MCP Server (POST /mcp & GET /api/v1/mcp/manifest)
-  app.use(createMcpRouter({
-    capabilityRegistry,
-    moduleLoader,
-    authService,
-    authMiddleware,
-    mcpClientHub
-  }));
+  app.use("/api/v1/cli", require("./routes/cli.routes").createCliRouter({capabilityRegistry, authService, authMiddleware}));
 
   const noCacheStaticHeaders = function setStaticNoCache(res, filePath) {
     if (/\.(html|js|css)$/i.test(String(filePath || ""))) {
@@ -467,7 +430,7 @@ function createApp(appOptions) {
   });
   app.use("/spacexist", blockInternalStaticMeta, express.static(adminWebRoot, { index: "index.html", setHeaders: noCacheStaticHeaders }));
 
-  // 5. One user workspace. Keep canvas APIs for product saves and MCP.
+  // 5. One user workspace. Legacy canvas stays hidden. Studio still uses its product and template services.
   app.use("/shared", express.static(path.resolve(__dirname, "..", "..", "shared"), { setHeaders: noCacheStaticHeaders }));
   const webRoot = path.resolve(__dirname, "..", "..", "web");
   const serveSaasOverview = function serveSaasOverview(request, response, next) {

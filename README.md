@@ -2,13 +2,30 @@
 
 通过 `starspace` 命令行检查制图方案、跟踪生图任务、套用模板、组装多规格商品并导出预览。网页可用于核对图片和编辑商品。
 
-第二步支持[在服务器磁盘保存原图和成图](docs/1688-mcp-operator.md#服务器磁盘保存原图)。在后端设置 `STARSPACE_IMAGE_DIR` 指向私有持久目录。未配置时商品库显示“仅本机可用”。
+第二步支持[在服务器磁盘保存原图和成图](docs/1688-operator.md#服务器磁盘保存原图)。在后端设置 `STARSPACE_IMAGE_DIR` 指向私有持久目录。未配置时商品库显示“仅本机可用”。
 
-**[产品与工程规则](rule.md)** · [离线控制台原型](design/StarSpace.html) · [MCP 工具索引](docs/mcp-tools.md) · [1688 接入](docs/1688-mcp-operator.md) · [验证方式](AGENTS.md)
+**[产品与工程规则](rule.md)** · [离线控制台原型](design/StarSpace.html) · [CLI 工具索引](docs/cli-commands.md) · [1688 接入](docs/1688-operator.md) · [验证方式](AGENTS.md)
+
+## CLI 与店铺登录
+
+日常命令使用 HTTP。通用命令清单为 `GET /api/v1/cli/commands`，单次调用为 `POST /api/v1/cli/commands/:name`。请求体直接传业务字段，响应使用 `ok`、`data`、`error` 和 `meta`。通用命令需要 `cli:invoke` 和各自业务权限。已签发的旧命令权限会按原范围识别。正式提交仍需版本核对、审批和明确确认。
+
+```powershell
+node tools/starspace.cjs tool list --json
+node tools/starspace.cjs shop --action list --json
+node tools/starspace.cjs shop --action login --file shop.json --apply
+node tools/starspace.cjs shop --action status --file shop.json
+```
+
+`shop.json` 只需包含数字 `shop_id`。浏览器运行在后端所在主机。首次登录由工作区管理员或独立主账号绑定本机 Chrome。每家店的资料目录和 WebSocket 连接相互隔离。手动完成平台验证后再检查账号。
+
+也可以在「多店管理 → Cookie」中导入，或用 `shop --action cookies --file <私有请求文件> --apply`。文件包含 `shop_id` 和 `cookies`，支持 1688 的 Cookie 请求头或 JSON 数组。请限制文件权限，切勿提交至 Git。导入默认立即核验，`verify: false` 时保持待登录。首次导入会打开专用 Chrome 窗口。账号不匹配时停止操作。清除时使用 `shop --action clear-cookies --file shop.json --apply`，会清除该店独立浏览器内的所有 Cookie，保留账号绑定，不会清除其他店的资料。
+
+旧画布作为 Legacy 保留，公开页面入口跳转到经营总览。商品保存、套版及制图仍使用共享服务。旧 3D 数据不参与新流程，不清理历史数据库。
 
 ## 项目起点
 
-独立仓库，迁入原项目 `feature/1688-competitor-watch` 的 `b64ddf1` 基线和后续本机 MCP 改动，包含卖家工作台、竞对跟踪、画布、商品、权限、计费和回执模块。保留原项目 Apache 2.0 许可。未迁移历史数据库、用户凭据、店铺会话或部署配置。旧的技术标识保留用于接口兼容。
+独立仓库，迁入原项目 `feature/1688-competitor-watch` 的 `b64ddf1` 基线和后续本机 CLI 改动，包含卖家工作台、竞对跟踪、画布、商品、权限、计费和回执模块。保留原项目 Apache 2.0 许可。未迁移历史数据库、用户凭据、店铺会话或部署配置。旧的技术标识保留用于接口兼容。
 
 ## 本机使用
 
@@ -30,8 +47,7 @@ node server/src/server.js
 |---|---|
 | `/` 或 `/cli` | 下载精编版 CLI，复制给 AI 安装，或按系统手动安装 |
 | `/cli/agent.md` · `/cli/manifest.json` | Agent 安装说明、同源下载路径和 SHA-256。精编版只需 Node.js 20+ 和 npm，不含本机离线制图。每次调用的简介写入 stderr，脚本从 stdout 读取 JSON |
-| `POST /mcp` | 需授权的 HTTP MCP 服务 |
-| `node tools/starspace-mcp.cjs` | 配置本机工作台和受限令牌后使用的 stdio 服务 |
+| `GET /api/v1/cli/commands` | 当前令牌可见的 HTTP 命令清单 |
 | `/overview` | 经营总览。在商品档案或商品库点「精编」，打开对应商品 |
 | `/studio` | 商品精编。成图对照、素材与套版、商品组装共用商品队列和笔记，顶部可切回经营总览 |
 | [商品制图与选图](docs/production-images.md) | 不打开画布即可套版、生图、采用候选或单张重做 |

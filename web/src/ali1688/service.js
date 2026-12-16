@@ -7,7 +7,6 @@ export function createAli1688Client(api) {
     updateShopConfig: (shopId, payload) => api.patch(`/1688/shops/${Number(shopId)}/config`, payload),
     deleteShop: (shopId) => api.delete(`/1688/shops/${Number(shopId)}`),
     checkShopStatus: (shopId) => api.get(`/1688/shops/${Number(shopId)}/status`),
-    getShopQrcode: (shopId) => api.post(`/1688/shops/${Number(shopId)}/qrcode`, {}),
     importShopCookies: (shopId, payload) => api.post(`/1688/shops/${Number(shopId)}/cookies`, payload),
     resetShopCookies: (shopId) => api.delete(`/1688/shops/${Number(shopId)}/cookies`),
 

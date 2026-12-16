@@ -13,7 +13,7 @@
 
 ## 接口与示例
 
-HTTP 使用 POST /api/v1/1688/operations/{action}。MCP 使用 ali1688_ops_{action}，见[工具清单](mcp-tools.md)。控制台账号管理仅允许管理员登录会话。CLI 使用当前登录配置，命令为 `node tools/starspace.cjs ops --action shops --json` 或 `node tools/starspace.cjs ops --action preview --file preview.json --json`。三种调用使用[同一服务](../server/src/services/shop-operations.js)和[参数定义](../server/src/schemas/shop-operations.js)。
+HTTP 使用 POST /api/v1/1688/operations/{action}。CLI 使用 ali1688_ops_{action}，见[工具清单](cli-commands.md)。控制台账号管理仅允许管理员登录会话。CLI 使用当前登录配置，命令为 `node tools/starspace.cjs ops --action shops --json` 或 `node tools/starspace.cjs ops --action preview --file preview.json --json`。三种调用使用[同一服务](../server/src/services/shop-operations.js)和[参数定义](../server/src/schemas/shop-operations.js)。
 
 ```json
 {

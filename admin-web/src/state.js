@@ -13,7 +13,7 @@ export const adminState = {
     billing: "customers",
     commerce: "plans",
     assets: "saved",
-    mcp: "tokens",
+    cli: "tokens",
     channels: "pool",
     security: "traffic",
     databases: "data"
@@ -21,7 +21,7 @@ export const adminState = {
   overviewDays: 14,
   overviewData: null,
   ali1688FleetData: null,
-  mcpGovData: null,
+  cliGovData: null,
   allUsers: [],
   allPlans: [],
   billingData: null,

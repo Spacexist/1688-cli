@@ -37,4 +37,3 @@ test-results/
 *.db-wal
 *.pt
 *.pth
-tools/1688-mcp/bin/

@@ -362,16 +362,8 @@ export function installListing(shared) {
     }
     if (op==="login") {
       close();
-      if (shop.cdp) {
-        await post("cdp/cdp-"+shop.id+"/login",{});
-        return notify("请在店铺窗口登录，完成后点击检查账号。");
-      }
-      const login=await post("shops/"+shop.id+"/qrcode",{});
-      if (/^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(login.img)) {
-        get("Drawer").innerHTML=btn("close","关闭")+`<p>请扫码登录，完成后点击检查账号。</p><img class="ls-qr" src="${esc(login.img)}">`;
-        return get("Drawer").showModal();
-      }
-      return notify("请点击检查账号确认登录状态。");
+      await post("cdp/cdp-"+shop.id+"/login",{});
+      return notify("请在独立 Chrome 中登录，再点击检查账号。");
     }
     const list=selected();
     if (!list.length || list.length>50) return notify("请选择 1 至 50 款商品。");

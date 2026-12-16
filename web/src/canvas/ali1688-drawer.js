@@ -1379,7 +1379,7 @@ export function installAli1688Interactions() {
       }
       aliState.trafficSyncing = false;
       await refreshAli1688Traffic();
-      toast(okCnt ? `已同步 ${okCnt}/${targets.length} 家店流量` : (lastErr || "暂无可同步的 MCP 流量接口，可用「录入」写入数据"), okCnt ? "ok" : "warn");
+      toast(okCnt ? `已同步 ${okCnt}/${targets.length} 家店流量` : (lastErr || "暂无可同步的 CLI 流量接口，可用「录入」写入数据"), okCnt ? "ok" : "warn");
       return;
     }
     const rem = e.target.closest("[data-ali-tr-remake]");

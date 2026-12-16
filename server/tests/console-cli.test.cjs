@@ -12,7 +12,7 @@ const { execute } = require("../../cli/commands.cjs");
 const { getDistribution } = require("../src/services/cli-distribution");
 
 const invalid = { code: "CLI_ARGUMENTS" };
-const manifestPath = "/api/v1/mcp/manifest";
+const manifestPath = "/api/v1/cli/commands";
 const task_id = "pt1688_" + "1".repeat(16), batch_id = "pub1688_" + "2".repeat(16);
 const hash = "a".repeat(64);
 const item = { product_platform: "1688", product_platform_id: "sample", version: 7, shop_ids: [3] };
@@ -20,7 +20,7 @@ const listing = { items: [{ ...item, final_digest: hash }], request_key: "single
 const matrix = { items: [{ ...item, shop_ids: [3, 4], config_versions: { 3: hash, 4: hash } }], request_key: "both" };
 const approval = { task_id, shop_id: 3, draft_id: "673", version: 7, request_key: "approve", confirm: true };
 const retry = { task_id, expectedMode: "live", version: 7, confirm: true };
-const capability = (name, risk = "read") => ({ name, mcp_name: name.replaceAll(".", "_"), risk,
+const capability = (name, risk = "read") => ({ name, command_name: name.replaceAll(".", "_"), risk,
   scope: "ali1688:read", title: "测试", input_schema: { type: "object", properties: {} } });
 
 async function fixture(t) {
@@ -40,8 +40,7 @@ async function fixture(t) {
     if (req.url === manifestPath) return res.end(JSON.stringify({ ok: true, data: { capabilities: f.caps } }));
     if (f.reply) return f.reply(res);
     const data = { received: true };
-    res.end(JSON.stringify(req.url === "/mcp" ? { jsonrpc: "2.0", id: body.id,
-      result: { isError: false, structuredContent: data } } : { ok: true, data }));
+    res.end(JSON.stringify({ok:true,data}));
   });
   t.after(async () => {
     if (prior === undefined) delete process.env.STARSPACE_CLI_CONFIG;
@@ -123,7 +122,7 @@ test("older services cannot receive a batch, retry or approved listing through e
 test("tool discovery uses authorized names and paid calls require matching explicit limits", async t => {
   const f = await fixture(t);
   const spec = f.caps[0];
-  assert.deepEqual((await f.run("tool list"))[0], { name: spec.mcp_name, title: spec.title, risk: spec.risk, scope: spec.scope });
+  assert.deepEqual((await f.run("tool list"))[0], { name: spec.command_name, title: spec.title, risk: spec.risk, scope: spec.scope });
   assert.deepEqual(await f.run("tool show", undefined, "--name", spec.name), spec);
   await assert.rejects(f.tool("unknown", {}), invalid);
   await assert.rejects(f.tool("ali1688_approve_shop_draft", approval), invalid);
@@ -135,59 +134,45 @@ test("tool discovery uses authorized names and paid calls require matching expli
   }
   assert.equal(f.calls.filter(c => c.method === "POST").length, 0);
   assert.deepEqual(await f.tool(spec.name, { shop_id: 3 }), { received: true });
-  assert.deepEqual(f.calls.at(-1).body, { jsonrpc: "2.0", id: 1, method: "tools/call",
-    params: { name: spec.mcp_name, arguments: { shop_id: 3 } } });
+  assert.deepEqual(f.calls.at(-1).body,{shop_id:3});
+  assert.equal(f.calls.at(-1).path,manifestPath+"/"+spec.command_name);
   await f.tool("production_images_generate", paid, "--apply", "--max-credits", "7");
-  assert.deepEqual(f.calls.at(-1).body.params, { name: "production_images_generate", arguments: paid });
+  assert.deepEqual(f.calls.at(-1).body,paid);
 });
 
 test("tool and HTTP failures preserve details and never replay writes", async t => {
   const f = await fixture(t);
   const error = { code: "PRODUCT_VERSION_CONFLICT", message: "商品已变化", details: { current_version: 8 } };
-  for (const [reply, match] of [
-    [{ result: { isError: true, structuredContent: error } }, error],
-    [{ error: { code: -32602, message: "invalid", data: error.details } }, { code: -32602, details: error.details }],
-    [{ id: 2, result: { isError: false, structuredContent: {} } }, invalid]
-  ]) {
-    f.reply = res => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...reply }));
-    await assert.rejects(f.tool("ali1688_approve_shop_draft", approval, "--apply"), match);
-  }
+  f.reply = res=>res.writeHead(409).end(JSON.stringify({ok:false,error}));
+  await assert.rejects(f.tool("ali1688_approve_shop_draft",approval,"--apply"),{code:error.code});
   f.reply = res => res.writeHead(429).end(JSON.stringify({ ok: false, error: { code: "IMAGE_CPU_BUSY" } }));
   await assert.rejects(f.run("matrix approve", approval, "--apply"), { code: "IMAGE_CPU_BUSY" });
   f.reply = res => res.destroy();
   await assert.rejects(f.run("listing publish", listing, "--apply"));
   assert.deepEqual(f.calls.filter(c => c.method === "POST").map(c => c.path), [
-    "/mcp", "/mcp", "/mcp", "/api/v1/1688/publish/approve", "/api/v1/1688/publish/batch"
+    manifestPath+"/ali1688_approve_shop_draft", "/api/v1/1688/publish/approve", "/api/v1/1688/publish/batch"
   ]);
 });
 
-test("interactive QR stays out of JSON, cannot clobber files and requires explicit private output", async t => {
-  const f = await fixture(t);
-  const name = "ali1688.get_login_qr";
-  f.caps.push(capability(name,"write"));
-  const output = path.join(f.dir,"temp.png");
-  const image = "iVBORw0KGgo=";
-  f.reply = res => res.end(JSON.stringify({jsonrpc:"2.0",id:1,result:{
-    isError:false,structuredContent:{is_logged_in:false},content:[{type:"image",mimeType:"image/png",data:image}]
-  }}));
-  await assert.rejects(f.tool(name,{shop_id:1},"--apply"),invalid);
-  const run = () => f.tool(name,{shop_id:1},"--apply","--out",output);
-  assert.deepEqual(await run(), {is_logged_in:false,qr_file:output});
-  assert.deepEqual(await fs.readFile(output),Buffer.from(image,"base64"));
-  await assert.rejects(run(),invalid);
-  assert.equal(f.calls.filter(r=>r.method==="POST").length,1);
+test("shop Cookie login and reset require explicit apply and use the selected shop",async t=>{
+  const f=await fixture(t);
+  const input={shop_id:3,cookies:"sid=fixture"};
+  await assert.rejects(f.run("shop cookies",input),invalid);
+  await assert.rejects(f.run("shop clear-cookies",{shop_id:3}),invalid);
+  await f.run("shop cookies",input,"--apply");
+  await f.run("shop clear-cookies",{shop_id:3},"--apply");
+  assert.deepEqual(f.calls.map(c=>[c.method,c.path]),[
+    ["POST","/api/v1/1688/shops/3/cookies"],["DELETE","/api/v1/1688/shops/3/cookies"]]);
 });
 
 test("copywriting refuses variable or excessive estimates before the paid call", async t => {
   const f = await fixture(t);
   f.caps.push(capability("canvas.generate_copywriting","paid"),capability("account.estimate_credits"));
   for (const [billing_mode, estimated_credits] of [["token",1],["fixed",10]]) {
-    f.reply = res => res.end(JSON.stringify({jsonrpc:"2.0",id:1,result:{
-      isError:false,structuredContent:{billing_mode,estimated_credits,sufficient:true}
-    }}));
+    f.reply=res=>res.end(JSON.stringify({ok:true,data:{billing_mode,estimated_credits,sufficient:true}}));
     await assert.rejects(f.tool("canvas.generate_copywriting",{client_operation_id:"demo"},"--apply","--max-credits","7"),invalid);
   }
-  assert.deepEqual(f.calls.filter(r=>r.method==="POST").map(r=>r.body.params.name),
+  assert.deepEqual(f.calls.filter(r=>r.method==="POST").map(r=>r.path.split('/').pop()),
     ["account_estimate_credits","account_estimate_credits"]);
 });
 
@@ -205,5 +190,5 @@ test("the standalone archive runs console and tool commands outside the checkout
     return JSON.parse(stdout);
   }
   assert.deepEqual(await run("shop", "--action", "list"), { ok: true, data: { received: true } });
-  assert.deepEqual((await run("tool", "show", "--name", f.caps[0].mcp_name)).data, f.caps[0]);
+  assert.deepEqual((await run("tool", "show", "--name", f.caps[0].command_name)).data, f.caps[0]);
 });

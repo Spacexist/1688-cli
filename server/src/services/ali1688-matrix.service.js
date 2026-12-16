@@ -10,7 +10,7 @@ const configVersion = shop => {
   const { album_used, accent_color, ...settings } = shop.publish_config;
   return digest(settings);
 };
-const routeVersion = shop => shop.cdp && digest([shop.tenant_id, shop.id, shop.mcp_url, shop.cdp]);
+const routeVersion = shop => shop.cdp && digest([shop.tenant_id, shop.id, shop.cdp]);
 const approvalRequired = () => appError("请按店铺逐行批准已核验的草稿。", 409, "SHOP_APPROVAL_REQUIRED");
 
 function shopProduct(product, item, shopId) {

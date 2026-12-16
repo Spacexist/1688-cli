@@ -119,7 +119,6 @@ class PolicyService {
       allow_image_edit: true,
       allow_toolbox: true,
       allow_canvas: true,
-      allow_dev3d: true
     }, planFeatures, parentOverrideFeatures);
 
     const rpmLimit = Math.max(0, Number(parentOverrides.rpm_limit !== undefined ? parentOverrides.rpm_limit : (sub && sub.rpm_limit !== undefined ? sub.rpm_limit : 120)));

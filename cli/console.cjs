@@ -17,12 +17,12 @@ const groups = {
   listing:[...Object.keys(listing), ...after, "publish"],
   ops,
   matrix:[...Object.keys(matrix), ...after],
-  shop:["list","status","create","config","cdp","configure","login","tasks","sync","remove"]
+  shop:["list","status","create","config","cdp","configure","login","cookies","clear-cookies","tasks","sync","remove"]
 };
 const common = ["url","token"];
 const flags = {
   ...Object.fromEntries(Object.keys(groups).map(group => [group,[...common,"action","file","apply"]])),
-  "tool list":common, "tool show":[...common,"name"], "tool call":[...common,"name","file","apply","max-credits","out"]
+  "tool list":common, "tool show":[...common,"name"], "tool call":[...common,"name","file","apply","max-credits"]
 };
 const help = [
   "店铺控制台    <组> --action <动作> [--file 请求.json] [--apply] [--json]",
@@ -56,52 +56,49 @@ async function readBody(file) {
 }
 
 async function catalog(client) {
-  const data = await client.request("GET","/api/v1/mcp/manifest");
+  const data = await client.request("GET","/api/v1/cli/commands");
   if (!Array.isArray(data?.capabilities)) invalid("服务未返回可用的工具清单。");
   return data.capabilities;
 }
-async function invoke(client, name, args, qrFile) {
-  const rpc = {jsonrpc:"2.0", id:1, method:"tools/call", params:{name, arguments:args}};
-  const response = await client.request("POST","/mcp",rpc,{rpc:true});
-  const result = response.result;
-  if (response.error || result?.isError) {
-    const error = response.error || result.structuredContent || {};
-    throw Object.assign(new Error(error.message || "工具调用失败。"), {
-      code:error.code || "TOOL_ERROR", details:error.details ?? error.data
-    });
-  }
-  if (response.id !== rpc.id || !result || result.isError !== false) invalid("工具回执不完整，请回查原任务。");
-  if (qrFile && result.structuredContent?.is_logged_in === false) {
-    const png = result.content?.find(c => c.type === "image" && c.mimeType === "image/png");
-    if (!png || typeof png.data !== "string" || !png.data.startsWith("iVBORw0KGgo")) invalid("没有获得可用的登录二维码。");
-    await fs.writeFile(qrFile, Buffer.from(png.data,"base64"), {flag:"wx",mode:0o600});
-    return {...result.structuredContent, qr_file:qrFile};
-  }
-  return result.structuredContent;
+function invoke(client,name,args) {
+  return client.request("POST","/api/v1/cli/commands/"+encodeURIComponent(name),args);
 }
 
 async function tools(client, kind, values, input) {
   if (kind !== "tool list" && !values.name) invalid("请指定 --name 工具名。");
+  if (kind !== "tool list" && values.name?.startsWith("local_")) {
+    const call=client.localCommands();
+    const found=(await call("list")).find(t=>t.name===values.name);
+    if (!found) invalid("本机命令未配置或当前账号无权限。");
+    if (kind==="tool show") return found;
+    if (values.name!=="local_list_publish_templates") needApply(values);
+    const result=await call(values.name,input);
+    if (result.isError) invalid(result.structuredContent?.message || result.structuredContent?.code || "本机命令失败。");
+    return result.structuredContent;
+  }
   const caps = await catalog(client);
-  if (kind === "tool list") return caps.map(({mcp_name:name,title,scope,risk}) => ({name,title,scope,risk}));
-  const spec = caps.find(c => c.mcp_name === values.name || c.name === values.name);
+  if (kind === "tool list") {
+    const list=caps.map(({command_name:name,title,scope,risk})=>({name,title,scope,risk}));
+    if (process.env.STARSPACE_ASSET_DIR || process.env.STARSPACE_TEMPLATE_FILE) {
+      for (const item of await client.localCommands()("list")) if (item.name.startsWith("local_"))
+        list.push({name:item.name,title:item.annotations.title,risk:item.name==="local_list_publish_templates"?"read":"write"});
+    }
+    return list;
+  }
+  const spec = caps.find(c => c.command_name === values.name || c.name === values.name);
   if (!spec) invalid("当前身份或服务版本未提供此工具，请用 tool list 核对。");
   if (kind === "tool show") return spec;
   if (spec.risk !== "read") needApply(values);
-  if (spec.name === "ali1688.get_login_qr") {
-    if (!/\.png$/i.test(values.out || "")) invalid("登录二维码须用 --out 指定私有目录中的新 PNG，扫码后请删除。");
-    if (await fs.stat(values.out).catch(err => { if (err.code !== "ENOENT") throw err; })) invalid("输出文件已存在。");
-  } else if (values.out !== undefined) invalid("只有临时登录二维码可指定 --out。");
   if (spec.risk === "paid") {
     const cap = numberOption(values["max-credits"],"--max-credits",0);
-    if (spec.name === "production.images.generate" || spec.mcp_name === "production_images_generate") {
+    if (spec.name === "production.images.generate" || spec.command_name === "production_images_generate") {
       needKey(input);
       if (input.max_credits !== cap) invalid("请求中的 max_credits 须与本次授权上限一致。");
     } else if (spec.name === "canvas.generate_copywriting") {
       if (typeof input.client_operation_id !== "string" || !input.client_operation_id.trim()) invalid("请提供 client_operation_id。");
       const estimate = caps.find(c => c.name === "account.estimate_credits" && c.risk === "read");
       if (!estimate) invalid("当前账号无估价能力，本次未提交。");
-      const quote = await invoke(client,estimate.mcp_name,{action:"kimi_listing",count:1});
+      const quote = await invoke(client,estimate.command_name,{action:"kimi_listing",count:1});
       if (quote?.billing_mode !== "fixed" || !Number.isFinite(quote.estimated_credits) ||
           quote.estimated_credits > cap || !quote.sufficient) invalid("请核对文案计费模式、报价和余额，本次未提交。");
     } else invalid("未知计费规则，未提交。");
@@ -133,7 +130,7 @@ async function tools(client, kind, values, input) {
       if (!matrixSupported(caps)) invalid("服务不支持多店审批，未提交。");
     }
   }
-  return invoke(client,spec.mcp_name,input,values.out);
+  return invoke(client,spec.command_name,input);
 }
 
 function shopAction(client, values, input) {
@@ -159,6 +156,11 @@ function shopAction(client, values, input) {
   }
   if (!positive(shop_id)) invalid("请在 --file 中指定整数 shop_id。");
   const path = "shops/"+shop_id;
+  if (action==="cookies" || action==="clear-cookies") {
+    needApply(values);
+    exact(body,action==="cookies"?["cookies","verify"]:[]);
+    return action==="cookies" ? send("POST",path+"/cookies",body) : send("DELETE",path+"/cookies");
+  }
   if (!["config","configure"].includes(action)) exact(body,[]);
   if (action === "status") return send("GET",path+"/status");
   needApply(values);

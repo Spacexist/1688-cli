@@ -5,7 +5,7 @@ import { registerAccountFeatures } from "./features/accounts.js";
 import { registerBillingFeatures } from "./features/billing.js";
 import { registerCommerceFeatures } from "./features/commerce.js";
 import { registerAssetsFeatures } from "./features/assets.js";
-import { registerMcpFeatures } from "./features/mcp.js";
+import { registerCliFeatures } from "./features/cli.js";
 import { registerChannelsFeatures } from "./features/channels.js";
 import { registerSecurityFeatures } from "./features/security.js";
 import { registerDatabaseFeatures } from "./features/databases.js";
@@ -20,7 +20,7 @@ export function createAdminPortal() {
     registerBillingFeatures,
     registerCommerceFeatures,
     registerAssetsFeatures,
-    registerMcpFeatures,
+    registerCliFeatures,
     registerChannelsFeatures,
     registerSecurityFeatures,
     registerDatabaseFeatures,

@@ -970,7 +970,7 @@ textarea {
 
 .sx-bar-seg.image { background: var(--accent); }
 .sx-bar-seg.copy { background: var(--cyan); }
-.sx-bar-seg.mcp { background: var(--purple); }
+.sx-bar-seg.cli { background: var(--purple); }
 .sx-bar-seg.product { background: var(--green); }
 
 .sx-bar-lbl {

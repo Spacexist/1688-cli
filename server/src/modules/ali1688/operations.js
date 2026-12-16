@@ -69,7 +69,7 @@ function registerOperations(registry, service) {
     handler:({id},ctx)=>service.browserRoute(id,"login",{},ctx.tenantId)});
   registry.register({
     ...write, name: "ali1688.create_shop", title: "新增本机店铺",
-    description: "Create a new local shop with a server-assigned port. Use get_login_qr next. No credentials or remote endpoints accepted.",
+    description: "Create a new local shop with a server-assigned port. Use login_cdp next. No credentials or remote endpoints accepted.",
     inputSchema: z.strictObject({ name: z.string().trim().min(1).max(60) }),
     handler: (input, ctx) => ({ shop: service.upsertShop(input, ctx.tenantId) })
   });
@@ -79,17 +79,6 @@ function registerOperations(registry, service) {
     inputSchema: z.strictObject({ shop_id, patch: publishConfigSchema.omit({ album_used: true }).strict()
       .refine(p => Object.keys(p).length > 0) }),
     handler: ({ shop_id, patch }, ctx) => ({ shop: service.updateShopConfig(shop_id, patch, ctx.tenantId) })
-  });
-  registry.register({
-    ...write, name: "ali1688.get_login_qr", title: "获取店铺登录二维码",
-    description: "Start a login for the specified shop. Display the temporary QR only to its operator and check get_shop_status after scanning.",
-    inputSchema: z.strictObject({ shop_id }),
-    handler: async ({ shop_id }, ctx) => {
-      ctx.assertScope("ali1688:read");
-      const data = await service.getShopQrcode(shop_id, ctx.tenantId, ctx.requestId);
-      const img = !data.is_logged_in && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data.img || "") ? data.img : undefined;
-      return { shop_id, is_logged_in: !!data.is_logged_in, timeout: data.timeout, img };
-    }
   });
   registry.register({
     ...read, name: "ali1688.get_scrape_job", title: "查询采集任务与入库商品",

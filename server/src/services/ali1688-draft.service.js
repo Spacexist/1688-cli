@@ -41,7 +41,7 @@ class DraftService {
     const current = this.seller.sellerShop(task.shop_id, task.tenant_id);
     if (task.payload.matrix && (!shop.cdp || !task.payload.shop_binding)) throw appError("请核对独立实例。",409,"CDP_UNBOUND");
     if (shop.id !== task.shop_id || !shop.login_username || shop.login_username !== current.login_username ||
-        shop.mcp_url !== current.mcp_url || JSON.stringify(shop.cdp) !== JSON.stringify(current.cdp) ||
+        JSON.stringify(shop.cdp) !== JSON.stringify(current.cdp) ||
         (task.payload.shop_binding && task.payload.shop_binding !== shopBinding(current))) {
       throw appError("请核对目标店铺与登录账号，再继续原任务。", 409, "LOGIN_REQUIRED");
     }
@@ -49,7 +49,7 @@ class DraftService {
 
   async login(task, shop) {
     this.assertBinding(task, shop);
-    await this.seller._ensureDaemonReady(shop);
+    await this.seller._ensureBrowserReady(shop);
     const login = await this.seller.clientFor(shop).checkLoginStatus(shop);
     if (login?.is_logged_in !== true || login.username !== shop.login_username) {
       throw appError("请先在该店铺登录原账号并检查登录状态。", 409, "LOGIN_REQUIRED");

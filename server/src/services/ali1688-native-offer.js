@@ -23,8 +23,7 @@ const limit = 48 * 1024 * 1024;
 let scripts;
 function controls() {
   if (scripts) return scripts;
-  const staged = path.join(__dirname,"ali1688-pages");
-  const dir = fs.existsSync(staged) ? staged : path.resolve(__dirname,"../../../tools/1688-mcp/ali1688");
+  const dir = path.join(__dirname,"ali1688-pages");
   const read = name => fs.readFileSync(path.join(dir,name + ".js"),"utf8");
   const fields = read("offer_fields");
   const bind = name => `(...args) => (${read(name)})((${fields})(), ...args)`;
@@ -36,7 +35,7 @@ const pick = (obj, keys) => Object.fromEntries(keys.map(k => [k,obj?.[k]]));
 const measure = (v, zero=false) => v == null || v === "" ||
   (/^\d+(?:\.\d+)?$/.test(String(v)) && Number.isFinite(+v) && (zero || +v>0));
 
-// Match the page contract of the original adapter. Never pass account, approval,
+// Match the page contract of the shop form. Never pass account, approval,
 // tenant or task metadata beyond the identifiers required by the form.
 function pageRequest(shop, input) {
   const live = input.mode === "live";

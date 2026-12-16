@@ -20,7 +20,7 @@ async function fixture(t) {
   const file = path.join(root, "assembled.json");
   const config = makeTestConfig(root);
   config.storage.privateImagesDirectory = path.join(root, "private");
-  const app = createApp({ config, ali1688McpClient: {}, ali1688ProcessManager: null });
+  const app = createApp({ config, ali1688ShopClient: {}, ali1688ProcessManager: null });
   const lifecycle = attachGracefulShutdown(http.createServer(app), app, { signals: new EventEmitter() });
   t.after(async () => {
     await lifecycle.shutdown();

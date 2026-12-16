@@ -8,7 +8,6 @@ const { openSqliteDatabase } = require("../src/db/sqlite");
 const { runWithTenantContext } = require("../src/db/tenant-context");
 const { EventHub } = require("../src/events/event-hub");
 const { Ali1688Repository } = require("../src/repositories/ali1688.repository");
-const { Ali1688McpClient, assertSafeMcpBaseUrl } = require("../src/services/ali1688-mcp.client");
 const { Ali1688Service, normalize1688CompanyUrl, toCanonical1688CollectSource } = require("../src/services/ali1688.service");
 
 function makeTempDb() {
@@ -44,12 +43,6 @@ test("normalize1688CompanyUrl enforces *.1688.com allowlist", () => {
   }
 });
 
-test("assertSafeMcpBaseUrl blocks non-loopback hosts by default", () => {
-  assert.equal(assertSafeMcpBaseUrl("http://127.0.0.1:18071/"), "http://127.0.0.1:18071");
-  assert.throws(() => assertSafeMcpBaseUrl("http://169.254.169.254:80"), { code: "ALI1688_MCP_HOST_FORBIDDEN" });
-  assert.throws(() => assertSafeMcpBaseUrl("ftp://127.0.0.1:18071"), { code: "ALI1688_MCP_URL_INVALID" });
-});
-
 test("Ali1688Repository enforces strict tenant isolation and context requirement", () => {
   const { db, cleanup } = makeTempDb();
   try {
@@ -57,9 +50,9 @@ test("Ali1688Repository enforces strict tenant isolation and context requirement
     assert.throws(() => repo.listShops(), /tenantId/);
 
     const s1 = repo.upsertShop({ shop_key: "main", name: "一店", port: 18071, auth_token: "sec-tok", proxy_url: "http://u:p@1.2.3.4:8080" }, 1);
-    assert.equal(s1.has_auth_token, true);
+    assert.equal(s1.has_auth_token, undefined);
     assert.equal(s1.auth_token, undefined);
-    assert.equal(s1.proxy_masked, "http://***:***@1.2.3.4:8080/");
+    assert.equal(s1.proxy_masked, undefined);
 
     repo.upsertShop({ shop_key: "main", name: "二店", port: 18072 }, 2);
     assert.equal(repo.listShops(1).length, 1);
@@ -89,7 +82,7 @@ test("Ali1688Service scrapes company URL, ingests canonical 1688 products, and p
         return { product: { platform: "1688", platform_id: String(collected.length) } };
       }
     };
-    const fakeMcp = {
+    const fakeCli = {
       async scrapeCompany(shop, payload) {
         assert.equal(payload.company_url, "https://hengguang.1688.com/");
         return {
@@ -119,7 +112,7 @@ test("Ali1688Service scrapes company URL, ingests canonical 1688 products, and p
 
     const service = new Ali1688Service({
       repository: repo,
-      mcpClient: fakeMcp,
+      shopClient: fakeCli,
       collection: fakeCollection,
       events
     });
@@ -158,7 +151,7 @@ test("Ali1688Service transitions scrape job to paused_human on VERIFICATION_REQU
     const events = new EventHub();
     const service = new Ali1688Service({
       repository: repo,
-      mcpClient: {
+      shopClient: {
         async scrapeCompany() {
           throw Object.assign(new Error("触发 1688 滑块"), { code: "VERIFICATION_REQUIRED", statusCode: 429 });
         }
@@ -181,28 +174,6 @@ test("Ali1688Service transitions scrape job to paused_human on VERIFICATION_REQU
   }
 });
 
-test("Ali1688McpClient maps VERIFICATION_REQUIRED response without leaking credentials", async () => {
-  const client = new Ali1688McpClient({
-    async fetchImpl(url, init) {
-      assert.equal(url, "http://127.0.0.1:18071/api/v1/company/scrape");
-      assert.equal(init.headers.Authorization, "Bearer my-tok");
-      return {
-        ok: false,
-        status: 429,
-        async json() {
-          return { code: "VERIFICATION_REQUIRED", error: "需要人工滑块" };
-        }
-      };
-    }
-  });
-  await assert.rejects(
-    () => client.scrapeCompany({ mcp_url: "http://127.0.0.1:18071", auth_token: "my-tok" }, { company_url: "https://a.1688.com" }),
-    (err) => err.code === "VERIFICATION_REQUIRED" && err.statusCode === 429
-  );
-  const src = toCanonical1688CollectSource({ offer_id: "123", title: "x", price: "5" }, { company_name: "c" }, "2026-12-14");
-  assert.equal(src.offerId, "123");
-});
-
 test("Ali1688Service imports shop cookies transiently, updates shop online status, and avoids sqlite plaintext persistence", async () => {
   const { db, cleanup } = makeTempDb();
   try {
@@ -215,29 +186,22 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
       return origPublish(evt, reqId, tid);
     };
 
-    const mcpClient = new Ali1688McpClient({
-      async fetchImpl(url, init) {
-        if (url.endsWith("/health")) return { ok: true, status: 200, async json() { return { success: true }; } };
-        assert.equal(url, "http://127.0.0.1:18071/api/v1/login/cookies");
-        const sent = JSON.parse(init.body);
-        assert.equal(sent.verify, true);
-        assert.ok(String(sent.cookies).includes("cookie2=secret-v"));
-        return {
-          ok: true,
-          status: 200,
-          async json() {
-            return {
-              success: true,
-              data: { imported_count: 2, verified: true, is_logged_in: true, username: "恒光饰品旗舰" }
-            };
-          }
-        };
-      }
-    });
-
-    const service = new Ali1688Service({ repository: repo, mcpClient, events });
+    let discarded=false;
+    const shopClient={
+      async verifyCookies(){return "恒光饰品旗舰";},
+      async updateCookies(shop,rows){
+        if (!rows.length) {discarded=true;return;}
+        assert.equal(rows.length,2);
+        assert.equal(rows[0].value,"secret-v");
+      },
+      async checkLoginStatus(){return {is_logged_in:true,username:"恒光饰品旗舰"};}
+    };
+    const processManager={nativeClient:shopClient,router:{connect:async()=>{}},ensureStarted:async()=>true};
+    const service=new Ali1688Service({repository:repo,processManager,events});
     const shop = service.upsertShop({ shop_key: "hg", name: "恒光", port: 18071 }, 1);
-    const out = await runWithTenantContext({ tenantId: 1, userId: 10 }, () =>
+    repo.saveBrowserRoute(shop.id,{ip:"127.0.0.1",port:9222},1);
+    const ctx={tenantId:1,userId:10,features:{allow_1688:true}};
+    const out = await runWithTenantContext(ctx, () =>
       service.importShopCookies(shop.id, { cookies: "cookie2=secret-v; lid=恒光饰品旗舰", verify: true }, 1, "req-ck")
     );
 
@@ -248,9 +212,73 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
 
     const rowJson = JSON.stringify(db.prepare("SELECT * FROM ali1688_shops WHERE id = ?").get(shop.id));
     assert.equal(rowJson.includes("secret-v"), false);
+    const login=()=>runWithTenantContext(ctx,()=>service.importShopCookies(shop.id,{cookies:"cookie2=secret-v; lid=test"},1));
+    const verified=out.shop.verified_at;
+    assert.ok(verified);
+    const verify=shopClient.verifyCookies;
+    shopClient.verifyCookies=async()=>{throw Object.assign(Error("invalid"),{code:"LOGIN_REQUIRED"});};
+    await assert.rejects(login(),{code:"LOGIN_REQUIRED"});
+    assert.equal(repo.findShopById(shop.id,1).verified_at,verified);
+    shopClient.verifyCookies=verify;
+    shopClient.checkLoginStatus=async()=>({is_logged_in:true,username:"other"});
+    await assert.rejects(login(),{code:"LOGIN_REQUIRED"});
+    assert.equal(discarded,true);
+    assert.equal(repo.findShopById(shop.id,1).login_username,"恒光饰品旗舰");
+    assert.equal(repo.findShopById(shop.id,1).login_status,"login_required");
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
+    shopClient.updateCookies=async (s,cookies)=>{assert.equal(s.id,shop.id);assert.equal(cookies,null);};
+    await runWithTenantContext(ctx,()=>service.resetShopCookies(shop.id,1));
+    assert.equal(repo.findShopById(shop.id,1).login_username,"恒光饰品旗舰");
+    assert.ok(!JSON.stringify(published).includes("secret-v"));
   } finally {
     cleanup();
   }
+});
+
+test("Cookie changes invalidate both delayed status results and errors without releasing publish holds",async()=>{
+  const {db,cleanup}=makeTempDb();
+  try {
+    const repo=new Ali1688Repository({db});
+    const shop=repo.upsertShop({shop_key:"a",name:"a"},1);
+    repo.saveBrowserRoute(shop.id,{ip:"127.0.0.1",port:9222},1);
+    let updates=0, releases=0;
+    const client={updateCookies:async()=>{updates++;},verifyCookies:async()=>"demo"};
+    const service=new Ali1688Service({repository:repo,processManager:{
+      nativeClient:client,router:{connect:async()=>{}},ensureStarted:async()=>true
+    }});
+    const denied={tenantId:1,userId:2,features:{allow_1688:false}};
+    const allowed=fn=>runWithTenantContext({...denied,features:{allow_1688:true}},fn);
+    await assert.rejects(runWithTenantContext(denied,()=>service.resetShopCookies(shop.id,1)),{code:"PLAN_UPGRADE_REQUIRED"});
+    assert.equal(updates,0);
+    const online={is_logged_in:true,username:"demo"};
+    repo.updateShopStatus(shop.id,{login_username:"demo",login_status:"online",verified_at:"old"},1);
+    repo.matrix.publishHold=()=>({revision:4});
+    repo.matrix.releasePublish=()=>{releases++;};
+    const startCheck=async()=>{
+      const started=Promise.withResolvers(), pending=Promise.withResolvers();
+      client.checkLoginStatus=()=>{started.resolve();return pending.promise;};
+      const checked=service.checkShopStatus(shop.id,1);
+      await started.promise;
+      return {pending,checked};
+    };
+    const first=await startCheck();
+    await allowed(()=>service.resetShopCookies(shop.id,1));
+    first.pending.resolve({...online});
+    await assert.rejects(first.checked,{code:"CDP_SESSION_CHANGED"});
+    assert.equal(repo.findShopById(shop.id,1).login_status,"login_required");
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
+    assert.equal(releases,0);
+    const second=await startCheck();
+    client.checkLoginStatus=async()=>({...online});
+    await allowed(()=>service.importShopCookies(shop.id,{cookies:"sid=fixture"},1));
+    second.pending.reject(Error("stale"));
+    await assert.rejects(second.checked,{code:"CDP_SESSION_CHANGED"});
+    assert.equal(repo.findShopById(shop.id,1).login_status,"online");
+    assert.equal(releases,1);
+    await allowed(()=>service.importShopCookies(shop.id,{cookies:"sid=new",verify:false},1));
+    assert.equal(repo.findShopById(shop.id,1).verified_at,null);
+    assert.equal(service.statusChecks.size,0);
+  } finally {cleanup();}
 });
 
 test("Ali1688Service runs multi-shop publish independently: one shop pause does not block another shop", async () => {
@@ -258,7 +286,7 @@ test("Ali1688Service runs multi-shop publish independently: one shop pause does 
   try {
     const repo = new Ali1688Repository({ db });
     const events = new EventHub();
-    const mcpClient = {
+    const shopClient = {
       ...require("./mock-draft-shop.cjs").mockDraftShop(),
       async publishOffer(shop, payload) {
         if (shop.shop_key === "zy") {
@@ -267,7 +295,7 @@ test("Ali1688Service runs multi-shop publish independently: one shop pause does 
         return { task_id: payload.task_id, draft_id: "9001", uploaded_images: 4, mode: payload.mode };
       }
     };
-    const service = new Ali1688Service({ repository: repo, mcpClient, events });
+    const service = new Ali1688Service({ repository: repo, shopClient, events });
     const shopA = service.upsertShop({ shop_key: "fn2", name: "芙宁娜饰品2店", port: 18071 }, 1);
     const shopB = service.upsertShop({ shop_key: "zy", name: "正樾3店", port: 18072 }, 1);
     for (const shop of [shopA, shopB]) repo.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
@@ -302,7 +330,7 @@ test("Ali1688Service aggregates multi-shop traffic overview with low-CTR diagnos
   const { db, cleanup } = makeTempDb();
   try {
     const repo = new Ali1688Repository({ db });
-    const service = new Ali1688Service({ repository: repo, mcpClient: {} });
+    const service = new Ali1688Service({ repository: repo, shopClient: {} });
     const s1 = service.upsertShop({ shop_key: "hg", name: "恒光旗舰", port: 18071 }, 1);
     const s2 = service.upsertShop({ shop_key: "yl", name: "夜兰工坊", port: 18072 }, 1);
     const today = new Date().toISOString().slice(0, 10);
@@ -337,15 +365,10 @@ test("Ali1688Service aggregates multi-shop traffic overview with low-CTR diagnos
     assert.equal(tenant2.summary.shop_count, 0);
     assert.equal(tenant2.summary.uv, 0);
 
-    // Fallback to native sycm trafficFetcher when sidecar returns ALI1688_MCP_NOT_IMPLEMENTED
     let fallbackCalled = 0;
     const syncSvc = new Ali1688Service({
       repository: repo,
-      mcpClient: {
-        async fetchRecentTraffic() {
-          throw Object.assign(new Error("not implemented"), { statusCode: 501, code: "ALI1688_MCP_NOT_IMPLEMENTED" });
-        }
-      },
+      shopClient:{},
       trafficFetcher: {
         async fetchShopTraffic({ shop }) {
           fallbackCalled++;
@@ -385,7 +408,7 @@ test("Ali1688Service manages tenant-isolated competitor scrape templates and run
     const repo = new Ali1688Repository({ db });
     const events = new EventHub();
     const calls = [];
-    const fakeMcp = {
+    const fakeCli = {
       async scrapeCompany(shop, payload) {
         calls.push({ shopId: shop.id, url: payload.company_url, maxProducts: payload.max_products, includeDetails: payload.include_details });
         return {
@@ -402,7 +425,7 @@ test("Ali1688Service manages tenant-isolated competitor scrape templates and run
         };
       }
     };
-    const service = new Ali1688Service({ repository: repo, mcpClient: fakeMcp, events });
+    const service = new Ali1688Service({ repository: repo, shopClient: fakeCli, events });
     const shop = service.upsertShop({ shop_key: "main", name: "主采店", port: 18071 }, 1);
 
     assert.throws(() => service.createScrapeTemplate({ name: "非法", company_url: "https://evil.com/x" }, 1), { code: "INVALID_TARGET_URL" });
@@ -473,9 +496,9 @@ test("Publish batches are atomic, skip unavailable products and never replay act
     const service = new Ali1688Service({
       repository, events: new EventHub(),
       products: { getProduct: (_, id) => id === "missing" ? null : { product_name: id } },
-      mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, { product, task_id }) {
+      shopClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, { product, task_id }) {
         calls++;
-        if (product.title === "timeout") throw Object.assign(new Error("timeout"), { code: "ALI1688_MCP_UNREACHABLE" });
+        if (product.title === "timeout") throw Object.assign(new Error("timeout"), { code: "ALI1688_CLI_UNREACHABLE" });
         if (product.title === "empty") return {};
         if (product.title === "draft") return { task_id, draft_id: "222" };
         return { task_id, draft_id: String(9000 + calls), uploaded_images: 4 };
@@ -519,7 +542,7 @@ test("Quantity pricing preserves the minimum for drafts and blocks short stock b
     const service = new Ali1688Service({
       repository, events: new EventHub(),
       products: { getProduct: () => ({ product_name: "stud", sku: [{ sku_price: "4.24", sku_stock: 1 }] }) },
-      mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, req) {
+      shopClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, req) {
         sent.push(req.product.min_order);
         return { task_id: req.task_id, draft_id: "222" };
       } }

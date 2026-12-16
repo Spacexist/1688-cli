@@ -44,6 +44,6 @@ node tools/starspace.cjs workflow finish --recipe $recipe --source $source --wor
 
 首次版本默认为 0。相同请求按规范化内容摘要复用同一回执，商品、图片关联和组装摘要同时保存。人工修改商品后，旧方案不得覆盖新版本。确认需要重新套版时传 `--version <当前版本>`，核对货号、款式和尺寸。重排会替换整组图片，保留已存标题、属性、价格和库存。请使用新输出目录。
 
-HTTP `POST /api/v1/production/images/assemble` 与 MCP `production_images_assemble` 复用同一服务。需要有效订阅、`allow_toolbox`、`products:read`、`products:write`、`canvas:read` 和 `canvas:run`，MCP 还需 `mcp:invoke`。后端使用本工作区已上传的素材摘要，拒绝外站链接、跨工作区取图和未持久化的临时缓冲。每个款式对应三个图位，分别携带 `asset_id` 与 `frame`。
+HTTP `POST /api/v1/production/images/assemble` 与 CLI `production_images_assemble` 复用同一服务。需要有效订阅、`allow_toolbox`、`products:read`、`products:write`、`canvas:read` 和 `canvas:run`，CLI 还需 `cli:invoke`。后端使用本工作区已上传的素材摘要，拒绝外站链接、跨工作区取图和未持久化的临时缓冲。每个款式对应三个图位，分别携带 `asset_id` 与 `frame`。
 
 批量付费生成、在线审核和店铺发布不在此命令内。测试执行 `node --test server/tests/cli-assembly.test.cjs server/tests/image-production.test.cjs server/tests/production-images-api.test.cjs`，使用临时工作区和模拟数据。

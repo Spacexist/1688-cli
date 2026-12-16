@@ -122,8 +122,6 @@ class AdminAnalyticsService {
     const canvasStats = this.db.prepare(
       "SELECT "
       + "SUM(CASE WHEN task_type = 'standalone_canvas_board' AND status != 'cancelled' THEN 1 ELSE 0 END) AS canvas_boards, "
-      + "SUM(CASE WHEN task_type = 'dev3d_scheme' AND status != 'cancelled' THEN 1 ELSE 0 END) AS dev3d_schemes, "
-      + "SUM(CASE WHEN task_type = 'dev3d_custom_part' AND status != 'cancelled' THEN 1 ELSE 0 END) AS dev3d_parts, "
       + "SUM(CASE WHEN task_type IN ('direct', 'direct-image', 'sku-blend', 'toolbox', 'toolbox_batch') AND status != 'cancelled' THEN 1 ELSE 0 END) AS total_ai_tasks, "
       + "SUM(CASE WHEN task_type IN ('direct', 'direct-image', 'sku-blend', 'toolbox', 'toolbox_batch') AND status IN ('queued', 'generating') THEN 1 ELSE 0 END) AS running_ai_tasks "
       + "FROM ai_tasks"
@@ -150,20 +148,20 @@ class AdminAnalyticsService {
     } catch (_) {}
 
     let tokenStats = { active_tokens: 0, total_tokens: 0 };
-    let mcpStats24h = { calls_24h: 0, blocked_24h: 0 };
+    let cliStats24h = { calls_24h: 0, blocked_24h: 0 };
     try {
       tokenStats = this.db.prepare(
         "SELECT COUNT(*) AS total_tokens, SUM(CASE WHEN is_active = 1 AND (expires_at IS NULL OR datetime(expires_at) > datetime(?)) THEN 1 ELSE 0 END) AS active_tokens FROM api_tokens"
       ).get(nowIso) || tokenStats;
-      const mcpRows24h = this.db.prepare(
-        "SELECT meta_json FROM audit_logs WHERE action = 'mcp_tool_call' AND created_at >= ?"
+      const cliRows24h = this.db.prepare(
+        "SELECT meta_json FROM audit_logs WHERE action = 'cli_command' AND created_at >= ?"
       ).all(since24hIso);
       let blockedCount = 0;
-      for (const r of mcpRows24h) {
+      for (const r of cliRows24h) {
         const meta = safeJsonParse(r.meta_json, {});
         if (meta.outcome === "blocked") blockedCount += 1;
       }
-      mcpStats24h = { calls_24h: mcpRows24h.length, blocked_24h: blockedCount };
+      cliStats24h = { calls_24h: cliRows24h.length, blocked_24h: blockedCount };
     } catch (_) {}
 
     let todayInv = { image_today: 0, copy_today: 0 };
@@ -198,16 +196,15 @@ class AdminAnalyticsService {
 
     const imageByBucket = new Map();
     const copyByBucket = new Map();
-    const mcpByBucket = new Map();
+    const cliByBucket = new Map();
     const productsByBucket = new Map();
     const inc = (m, k) => { if (k) m.set(k, (m.get(k) || 0) + 1); };
 
     let winImageGen = 0;
     let winCopyVlm = 0;
-    let winMcpCalls = 0;
+    let winCliCalls = 0;
     let winProductsAdded = 0;
     let winCanvasBoards = 0;
-    let winDev3dTasks = 0;
     let winAliScrapes = 0;
     let winAliPublishes = 0;
     let winCreditsSpent = 0;
@@ -228,10 +225,10 @@ class AdminAnalyticsService {
     } catch (_) {}
 
     try {
-      const mcpRows = this.db.prepare("SELECT created_at FROM audit_logs WHERE action = 'mcp_tool_call' AND created_at >= ?").all(windowStartIso);
-      for (const r of mcpRows) {
-        winMcpCalls += 1;
-        inc(mcpByBucket, bucketKeyFor(r.created_at));
+      const cliRows = this.db.prepare("SELECT created_at FROM audit_logs WHERE action = 'cli_command' AND created_at >= ?").all(windowStartIso);
+      for (const r of cliRows) {
+        winCliCalls += 1;
+        inc(cliByBucket, bucketKeyFor(r.created_at));
       }
     } catch (_) {}
 
@@ -246,12 +243,10 @@ class AdminAnalyticsService {
     try {
       const boardRow = this.db.prepare(
         "SELECT "
-        + "SUM(CASE WHEN task_type = 'standalone_canvas_board' AND status != 'cancelled' THEN 1 ELSE 0 END) AS boards, "
-        + "SUM(CASE WHEN task_type LIKE 'dev3d_%' AND status != 'cancelled' THEN 1 ELSE 0 END) AS dev3d "
+        + "SUM(CASE WHEN task_type = 'standalone_canvas_board' AND status != 'cancelled' THEN 1 ELSE 0 END) AS boards "
         + "FROM ai_tasks WHERE created_at >= ?"
       ).get(windowStartIso) || {};
       winCanvasBoards = Number(boardRow.boards || 0);
-      winDev3dTasks = Number(boardRow.dev3d || 0);
     } catch (_) {}
 
     try {
@@ -273,7 +268,7 @@ class AdminAnalyticsService {
           full_label: b.full_label,
           image_gen: imageByBucket.get(b.key) || 0,
           copy_vlm: copyByBucket.get(b.key) || 0,
-          mcp_calls: mcpByBucket.get(b.key) || 0,
+          cli_calls: cliByBucket.get(b.key) || 0,
           products_added: productsByBucket.get(b.key) || 0
         }))
       : dateList.map((d) => ({
@@ -282,7 +277,7 @@ class AdminAnalyticsService {
           full_label: d,
           image_gen: imageByBucket.get(d) || 0,
           copy_vlm: copyByBucket.get(d) || 0,
-          mcp_calls: mcpByBucket.get(d) || 0,
+          cli_calls: cliByBucket.get(d) || 0,
           products_added: productsByBucket.get(d) || 0
         }));
 
@@ -296,13 +291,13 @@ class AdminAnalyticsService {
       + "ORDER BY datetime(s.expires_at) ASC LIMIT 12"
     ).all(soonIso);
 
-    // Top active tenants today across credits spent, AI calls, and MCP tool calls
+    // Top active tenants today across credits spent, AI calls, and CLI tool calls
     const tenantActivity = new Map();
     const ensureTenantRow = (tid) => {
       const id = Number(tid || 0);
       if (!id) return null;
       if (!tenantActivity.has(id)) {
-        tenantActivity.set(id, { tenant_id: id, credits_spent: 0, image_calls: 0, copy_calls: 0, mcp_calls: 0 });
+        tenantActivity.set(id, { tenant_id: id, credits_spent: 0, image_calls: 0, copy_calls: 0, cli_calls: 0 });
       }
       return tenantActivity.get(id);
     };
@@ -323,10 +318,10 @@ class AdminAnalyticsService {
         else if (r.cat === "kimi") entry.copy_calls += Number(r.cnt || 0);
       }
       for (const r of this.db.prepare(
-        "SELECT tenant_id, COUNT(*) AS cnt FROM audit_logs WHERE action = 'mcp_tool_call' AND created_at >= ? GROUP BY tenant_id"
+        "SELECT tenant_id, COUNT(*) AS cnt FROM audit_logs WHERE action = 'cli_command' AND created_at >= ? GROUP BY tenant_id"
       ).all(todayStartIso)) {
         const entry = ensureTenantRow(r.tenant_id);
-        if (entry) entry.mcp_calls += Number(r.cnt || 0);
+        if (entry) entry.cli_calls += Number(r.cnt || 0);
       }
     } catch (_) {}
 
@@ -341,12 +336,12 @@ class AdminAnalyticsService {
     } catch (_) {}
 
     const topTenantsToday = Array.from(tenantActivity.values())
-      .filter((t) => tenantUserMap.has(t.tenant_id) && (t.credits_spent > 0 || t.image_calls > 0 || t.copy_calls > 0 || t.mcp_calls > 0))
+      .filter((t) => tenantUserMap.has(t.tenant_id) && (t.credits_spent > 0 || t.image_calls > 0 || t.copy_calls > 0 || t.cli_calls > 0))
       .map((t) => {
         const plan = planByTenant.get(t.tenant_id) || { plan_code: "trial", plan_name: "试用版" };
         return Object.assign({ username: tenantUserMap.get(t.tenant_id), plan_code: plan.plan_code, plan_name: plan.plan_name }, t);
       })
-      .sort((a, b) => (b.credits_spent - a.credits_spent) || ((b.image_calls + b.copy_calls + b.mcp_calls) - (a.image_calls + a.copy_calls + a.mcp_calls)))
+      .sort((a, b) => (b.credits_spent - a.credits_spent) || ((b.image_calls + b.copy_calls + b.cli_calls) - (a.image_calls + a.copy_calls + a.cli_calls)))
       .slice(0, 8);
 
     // AI image invocation reliability & auto-refund health
@@ -432,8 +427,6 @@ class AdminAnalyticsService {
         total_products: Number(productStats.total_products || 0),
         collected_today: Number(productsTodayRow.cnt || 0),
         canvas_boards: Number(canvasStats.canvas_boards || 0),
-        dev3d_schemes: Number(canvasStats.dev3d_schemes || 0),
-        dev3d_parts: Number(canvasStats.dev3d_parts || 0),
         ali1688_shops_total: Number(aliShopStats.total || 0),
         ali1688_shops_online: Number(aliShopStats.online || 0),
         ali1688_shops_warn: Number(aliShopStats.warn || 0),
@@ -442,8 +435,8 @@ class AdminAnalyticsService {
         ali1688_publish_active: aliJobStats.publish_active,
         active_api_tokens: Number(tokenStats.active_tokens || 0),
         total_api_tokens: Number(tokenStats.total_tokens || 0),
-        mcp_calls_24h: mcpStats24h.calls_24h,
-        mcp_blocked_24h: mcpStats24h.blocked_24h,
+        cli_calls_24h: cliStats24h.calls_24h,
+        cli_blocked_24h: cliStats24h.blocked_24h,
         image_calls_today: Number(todayInv.image_today || 0),
         copy_calls_today: Number(todayInv.copy_today || 0),
         credits_spent_today: Number(todaySpentRow.spent || 0),
@@ -473,8 +466,7 @@ class AdminAnalyticsService {
         products_added: winProductsAdded,
         ali1688_scrapes: winAliScrapes,
         ali1688_publishes: winAliPublishes,
-        dev3d_tasks: winDev3dTasks,
-        mcp_calls: winMcpCalls,
+        cli_calls: winCliCalls,
         credits_spent: winCreditsSpent
       },
       engineering: {
@@ -515,7 +507,7 @@ class AdminAnalyticsService {
 
     try {
       const rawShops = this.db.prepare(
-        "SELECT id, tenant_id, shop_key, name, port, login_status, login_username, last_checked_at, created_at, updated_at "
+        "SELECT id, tenant_id, shop_key, name, json_extract(cdp_json,'$.port') AS port, login_status, login_username, last_checked_at, created_at, updated_at "
         + "FROM ali1688_shops ORDER BY datetime(updated_at) DESC, id DESC LIMIT 120"
       ).all();
       const shopNameMap = new Map();
@@ -609,19 +601,18 @@ class AdminAnalyticsService {
     };
   }
 
-  /** Global MCP & Agent governance overview: capabilities, resources, downstream providers, scoped tokens, and invocation audits. */
-  getMcpGovernanceOverview(runtime) {
+  /** Global CLI & Agent governance overview: commands, scoped tokens, and invocation audits. */
+  getCliGovernanceOverview(runtime) {
     const opts = runtime && typeof runtime === "object" ? runtime : {};
     const capabilityRegistry = opts.capabilityRegistry || null;
-    const mcpClientHub = opts.mcpClientHub || null;
     const nowIso = new Date().toISOString();
     const since24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const tenantUserMap = this._buildTenantUsernameMap();
 
-    const capabilities = capabilityRegistry && typeof capabilityRegistry.list === "function"
-      ? capabilityRegistry.list().map((cap) => ({
+    const capabilities = capabilityRegistry && typeof capabilityRegistry.toManifest === "function"
+      ? capabilityRegistry.toManifest().capabilities.map((cap) => ({
           name: cap.name,
-          mcp_name: cap.mcpName,
+          command_name: cap.command_name,
           module: cap.module,
           title: cap.title,
           description: cap.description,
@@ -629,20 +620,6 @@ class AdminAnalyticsService {
           risk: cap.risk,
           idempotent: Boolean(cap.idempotent)
         }))
-      : [];
-
-    const resources = capabilityRegistry && typeof capabilityRegistry.listResources === "function"
-      ? capabilityRegistry.listResources().map((res) => ({
-          uri: res.uri,
-          module: res.module || "core",
-          name: res.name,
-          description: res.description,
-          mime_type: res.mimeType || "application/json"
-        }))
-      : [];
-
-    const downstreamProviders = mcpClientHub && typeof mcpClientHub.listProviders === "function"
-      ? mcpClientHub.listProviders()
       : [];
 
     const riskCounts = { read: 0, write: 0, paid: 0, external_action: 0 };
@@ -691,7 +668,7 @@ class AdminAnalyticsService {
       const rows = this.db.prepare(
         "SELECT al.id, al.tenant_id, al.user_id, al.resource, al.meta_json, al.ip, al.created_at, u.username "
         + "FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id "
-        + "WHERE al.action = 'mcp_tool_call' ORDER BY al.id DESC LIMIT 80"
+        + "WHERE al.action = 'cli_command' ORDER BY al.id DESC LIMIT 80"
       ).all();
       recentCalls = rows.map((r) => {
         const meta = safeJsonParse(r.meta_json, {});
@@ -705,7 +682,7 @@ class AdminAnalyticsService {
           tool: String(r.resource || ""),
           module: String(meta.module || "core"),
           risk: String(meta.risk || "read"),
-          actor_type: String(meta.actor_type || "mcp"),
+          actor_type: String(meta.actor_type || "cli"),
           api_token_id: meta.api_token_id ? Number(meta.api_token_id) : null,
           outcome,
           error_code: meta.error_code ? String(meta.error_code) : null,
@@ -715,7 +692,7 @@ class AdminAnalyticsService {
       });
 
       const rows24h = this.db.prepare(
-        "SELECT meta_json FROM audit_logs WHERE action = 'mcp_tool_call' AND created_at >= ?"
+        "SELECT meta_json FROM audit_logs WHERE action = 'cli_command' AND created_at >= ?"
       ).all(since24hIso);
       calls24h = rows24h.length;
       for (const r of rows24h) {
@@ -729,8 +706,6 @@ class AdminAnalyticsService {
       generated_at: nowIso,
       summary: {
         tools_total: capabilities.length,
-        resources_total: resources.length,
-        downstream_total: downstreamProviders.length,
         tokens_total: tokens.length,
         tokens_active: tokens.filter((t) => t.is_active).length,
         calls_24h: calls24h,
@@ -739,14 +714,12 @@ class AdminAnalyticsService {
         risk_counts: riskCounts
       },
       capabilities,
-      resources,
-      downstream_providers: downstreamProviders,
       tokens,
       recent_calls: recentCalls
     };
   }
 
-  /** Emergency admin revocation for any tenant API / MCP token, immediately terminating active access & SSE streams. */
+  /** Emergency admin revocation for any tenant API / CLI token, immediately terminating active access & SSE streams. */
   adminRevokeApiToken(tokenId, adminUserId) {
     const tid = Number(tokenId);
     if (!Number.isInteger(tid) || tid <= 0) {

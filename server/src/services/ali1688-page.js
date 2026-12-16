@@ -90,10 +90,14 @@ class ShopPage {
   }
 }
 
-async function withPage(client, action) {
-  let targetId;
+async function withPage(client, action, { isolated = false } = {}) {
+  let targetId, browserContextId;
   try {
-    ({targetId} = await client.send("Target.createTarget", {url:"about:blank",background:true}));
+    if (isolated) {
+      ({browserContextId} = await client.send("Target.createBrowserContext", {disposeOnDetach:true}));
+      if (!browserContextId) throw unavailable();
+    }
+    ({targetId} = await client.send("Target.createTarget", {url:"about:blank",background:true,browserContextId}));
     const {sessionId} = await client.send("Target.attachToTarget", {targetId,flatten:true});
     const page = new ShopPage(client,sessionId);
     await page.send("Page.enable");
@@ -102,6 +106,7 @@ async function withPage(client, action) {
   } finally {
     client.onEvent = null;
     if (targetId) await client.send("Target.closeTarget",{targetId},undefined,3000).catch(()=>{});
+    if (browserContextId) await client.send("Target.disposeBrowserContext",{browserContextId},undefined,3000).catch(()=>{});
     client.close();
   }
 }

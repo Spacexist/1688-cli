@@ -922,7 +922,7 @@
       + "<option value='all'>全部调用</option>"
       + "<option value='image'>图像生成 (画布/工具箱)</option>"
       + "<option value='text'>文本生成 (文案/VLM)</option>"
-      + "<option value='other'>工作台/1688/MCP</option>"
+      + "<option value='other'>工作台/1688/CLI</option>"
       + "</select>"
       + "<span id='fc-usg-sync-ts' style='font-size:11px;color:#64748b;'></span>"
       + "</div></div>"

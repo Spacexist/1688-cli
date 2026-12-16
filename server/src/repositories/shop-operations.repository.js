@@ -29,7 +29,7 @@ function access(db, tenant, user) {
 function accountScopes(db, tenant, user, granted) {
   const acl = access(db, tenant, user);
   if (!acl) return granted;
-  const scopes = ["mcp:invoke", "account:read", "products:read", ...acl.actions.map((a) => "operations:" + a)];
+  const scopes = ["cli:invoke", "account:read", "products:read", ...acl.actions.map((a) => "operations:" + a)];
   if (acl.actions.includes("image")) scopes.push("canvas:run", "canvas:read");
   return scopes.filter((s) => hasScope(granted, s));
 }

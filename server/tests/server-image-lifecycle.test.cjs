@@ -11,7 +11,7 @@ const { attachGracefulShutdown } = require("../src/server-lifecycle");
 const { runWithTenantContext } = require("../src/db/tenant-context");
 const { openImageStore } = require("../src/services/image-asset.service");
 const { signImageRelativePath } = require("../src/services/crypto.service");
-const { makeBridge } = require("../../tools/starspace-mcp.cjs");
+const { makeLocalCommands } = require("../../cli/local-commands.cjs");
 const { makeTestConfig } = require("./temporary-config.cjs");
 
 const original = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAGUlEQVR4nO3BMQEAAADCoPVP7WENoAAAAG4MIAABt9NlCQAAAABJRU5ErkJggg==", "base64");
@@ -30,7 +30,7 @@ async function fixture(t, serverStorage = true) {
   let app, lifecycle, base;
   async function restart() {
     await lifecycle?.shutdown();
-    app = createApp({ config, autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
+    app = createApp({ config, autoBanLoopback: false, ali1688ShopClient: client, ali1688ProcessManager: null });
     const server = http.createServer(app);
     lifecycle = attachGracefulShutdown(server, app, { signals: new EventEmitter(), timeoutMs: 2000 });
     await once(server.listen(0, "127.0.0.1"), "listening");
@@ -51,10 +51,10 @@ async function fixture(t, serverStorage = true) {
       "Content-Type": "image/png", "X-Image-Bytes": String(buffer.length), "X-Image-Sha256": sha(buffer)
     } });
     const invoke = async (name, args) => {
-      const call = makeBridge({ STARSPACE_URL: base, STARSPACE_TOKEN: token, STARSPACE_ASSET_DIR: root });
-      const reply = await call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
-      assert.equal(reply.result.isError, false, JSON.stringify(reply.result.structuredContent));
-      return reply.result.structuredContent;
+      const call = makeLocalCommands({ STARSPACE_URL: base, STARSPACE_TOKEN: token, STARSPACE_ASSET_DIR: root });
+      const reply = await call(name,args);
+      assert.equal(reply.isError, false, JSON.stringify(reply.structuredContent));
+      return reply.structuredContent;
     };
     return { tenantId, request, upload, invoke, run: fn => runWithTenantContext({ tenantId, userId: user.id }, fn) };
   }

@@ -81,11 +81,11 @@
     "cleanupTempStorageCache",
     "setSavedPage"
   ],
-  "features/mcp.js": [
-    "loadMcpData",
-    "renderMcp",
-    "openRevokeMcpTokenModal",
-    "confirmRevokeMcpToken"
+  "features/cli.js": [
+    "loadCliData",
+    "renderCli",
+    "openRevokeCliTokenModal",
+    "confirmRevokeCliToken"
   ],
   "features/channels.js": [
     "loadChannelsData",

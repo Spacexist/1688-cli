@@ -6,7 +6,7 @@ function beijingDate(ms) {
   return new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
 }
 
-// The Go collector returns local Beijing time. Treat missing or invalid dates as unknown.
+// The collector uses local Beijing time. Treat missing or invalid dates as unknown.
 function publicationDate(raw) {
   const s = String(raw || "").trim();
   if (/^\d{13}$/.test(s)) return beijingDate(Number(s));
