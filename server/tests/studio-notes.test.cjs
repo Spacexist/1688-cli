@@ -64,6 +64,7 @@ async function fixture(t) {
       const image = (await images.forTenant().put(createCanvas(72, 72).encodeSync("png"))).image_url;
       return studio.initProduct({
         ...key, platform_id: id, product_name: "样品", gallery_image_urls: [image],
+        sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
         sku: [{ sku_id: "P", sku_price: "3.25", sku_stock: 0, sku_image_url: image }]
       });
     });

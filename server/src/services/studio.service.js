@@ -36,7 +36,7 @@ function extractGrades(text) {
 }
 
 function evaluateValidation(product, issues = []) {
-  if (product.sale_terms) for (const [field,message] of Object.entries(tradeErrors(product.sale_terms,product.unit)))
+  if (product.platform==="1688" || product.sale_terms) for (const [field,message] of Object.entries(tradeErrors(product.sale_terms)))
     issues.push({severity:"error",scope:"sku",field:"sale_terms."+field,code:"TRADE_INVALID",message});
   const title = String(product.product_name || product.listing_json?.title || "").trim();
   const attrs = normalizeAttributes(product.attributes_json || product.listing_json?.attributes || []);
@@ -131,7 +131,7 @@ function evaluateValidation(product, issues = []) {
         }
         seenIds.add(skuId);
       }
-      const p = Number(product.sale_terms?.mode==="quantity"?product.sale_terms.prices[0].price:row.sku_price);
+      const p = Number(row.sku_price);
       if (!Number.isFinite(p) || p <= 0) {
         issues.push({ severity: "error", scope: "sku", field: `sku[${i}].sku_price`, code: "SKU_PRICE_INVALID", message: `SKU #${i + 1} 价格未填或无效` });
       }

@@ -464,7 +464,7 @@ class Ali1688Service {
       gallery_image_urls: gallery.map(withoutImageSignature),
       detail_image_urls: detailImgs.map(withoutImageSignature),
       sku: skus.map(row => ({
-        ...row, ...(record?.sale_terms?.mode==="quantity"?{sku_price:record.sale_terms.prices[0].price}:{}),
+        ...row,
         sku_image_url: withoutImageSignature(row.sku_image_url),
         sku_image_urls: row.sku_image_urls?.map(withoutImageSignature)
       })),
@@ -535,7 +535,6 @@ class Ali1688Service {
         this._assertPublishVersion(item.product_platform, item.product_platform_id, p.product_version);
         await check(live, () => this._checkMinimumOrder(p, "live"));
         if (!p.gallery_image_urls.length) live.push({ code: "NO_MAIN_IMAGE", message: "缺少主图" });
-        if (!p.sku.length) blockers.push({ code: "NO_SKU", message: "缺少规格、单价和库存" });
         if ((production || matrix) && !p.cargo_number) blockers.push({ code: "NO_CARGO_NUMBER", message: "请补充完整货号以查找已有草稿" });
         blockers.push(...skuIssues(p.sku));
         if (!p.sku.some(s => Number(s.sku_stock) > 0)) live.push({ code: "NO_STOCK", message: "缺少可售库存" });
@@ -733,7 +732,7 @@ class Ali1688Service {
         const {payload,blockers} = this.listing.preview(product,shop,catId,this.listing.modules.productChoice(shop,item));
         if (item.config_versions && item.config_versions[shop.id] !== matrixPreview(shop,payload).config_version)
           throw Object.assign(new Error("店铺或模板已变化，请重新预览。"), {code:"SHOP_VERSION_CONFLICT",statusCode:409});
-        const issues = [...blockers,...(product.sku.length > 1 ? skuIssues(product.sku) : [])];
+        const issues = [...blockers,...skuIssues(product.sku)];
         if (issues.length) throw Object.assign(new Error(issues[0].message), {statusCode:409,code:issues[0].code});
         if (item.final_digest && item.final_digest !== payload.final_digest &&
             (!productionRun || bindings.get(shop.id) === payload.shop_binding))

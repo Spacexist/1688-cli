@@ -8,9 +8,10 @@ function digest(value) {
 }
 
 function skuIssues(skus) {
+  if (!skus.length) return [{code:"NO_SKU",message:"缺少规格、单价和库存"}];
   const issues = [], ids = new Set(), specs = new Set();
   const axes = s => [s.SubSku1,s.SubSku2].map(v => v ? v.match(/^([^:：]+)[:：]/)?.[1]?.trim() || "*" : "");
-  const expected = skus.length ? axes(skus[0]) : [];
+  const expected = axes(skus[0]);
   for (const [i, s] of skus.entries()) {
     const id = s.sku_id?.trim(), label = id || "#" + (i + 1);
     const values = [s.SubSku1,s.SubSku2].map(v => String(v || "").replace(/^[^:：]+[:：]/, "").trim());

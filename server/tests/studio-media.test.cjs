@@ -86,6 +86,7 @@ test("Studio uses the selected photo across template renders and retains custom 
     const row = { sku_id: "B", sku_price: "4.24", sku_stock: 0, sku_image_url: blue, sku_image_urls: [blue, custom] };
     const id = "MEDIA";
     await studio.initProduct({
+      sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
       platform: "1688", platform_id: id, product_name: "蓝色包", sku: [row], detail_image_urls: [blue, custom]
     });
     const { product } = await studio.recordStageOutput("1688", id, "images", {

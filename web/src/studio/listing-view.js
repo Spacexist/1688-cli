@@ -1,6 +1,6 @@
 import { esc } from "../shared-app/bootstrap.js";
 import { categoryLabel } from "../ali1688/categories.js";
-import {dispatchOptions} from "../../../shared/ali1688-trade.mjs";
+import {dispatchCode,dispatchOptions} from "../../../shared/ali1688-trade.mjs";
 
 export const labels = {
   seller_offline:"已下架",manual_pending:"人工补录 · 待核验",upload:"待上传",approval:"待审批",check:"待回查",attention:"需处理",approved:"已批准",returned:"已退回",
@@ -50,14 +50,8 @@ export function listingTable(rows, upload, options=()=>"") {
 }
 
 export function detail(r,upload,shipping={}) {
-  const terms=r.sale_terms;
-  const quotes=terms?.mode==="quantity"?terms.prices.map(t=>esc(t.from)+esc(r.unit)+" 起　¥"+esc(t.price)).join("　·　"):"";
-  const dispatch=terms?.dispatch.map((s,i)=>{
-    const from=i?Number(terms.dispatch[i-1].end)+1:1;
-    const name=dispatchOptions.find(([code])=>code===s.code)?.[1];
-    if (terms.dispatch.length===1) return esc(name || "未选择");
-    return from+"–"+esc(s.end || "库存上限")+" "+esc(r.unit)+"　"+esc(name || "未选择");
-  }).join("　·　");
+  const code=dispatchCode(r.sale_terms);
+  const dispatch=dispatchOptions.find(([value])=>value===code)?.[1] || (r.sale_terms?.dispatch?.[0]?.code?"请重新选择":"待填写");
   const check = r.draft_check || {};
   const issues = [...(r.blockers || []),...(r.live_only_blockers || []).map(b=>({message:"上架前 · "+b.message}))];
   const fields = r.fields || r.template_diff || [];
@@ -66,7 +60,7 @@ export function detail(r,upload,shipping={}) {
   return `<div class="ls-line"><h2>${esc(r.cargo_number || r.platform_id)} · v${esc(r.version)}</h2>${btn("close","关闭")}</div>
     <p>${esc(r.title || r.product_name)} · ${esc(stage(r))}</p>
     <p>${category(r)}　起订 ${esc(r.min_order ?? "—")}${esc(r.unit)}　运费 ${esc(shipping.freight || r.freight_template || "未填")}</p>
-    ${quotes?`<p>区间报价　${quotes}</p>`:""}${dispatch?`<p>发货时间　${dispatch}</p>`:""}
+    <p>发货时间　${esc(dispatch)}</p>
     <p>模板 ${esc(r.template_id || "")} ${r.template_version ? "v"+esc(r.template_version)+" · 离线快照" : "未选用"}</p>
     ${r.listing_modules?`<p>共用类目 v${r.listing_modules.category_version ?? "—"}　内容 ${esc(r.listing_modules.content_id)} v${r.listing_modules.content_version ?? "—"}　发货地址 ${esc(shipping.address || (r.listing_modules.address?"本店默认地址":"待同步"))}</p>`:""}
     <div class="ls-images">${(r.gallery || []).map(image).join("")}${(r.details || []).map(image).join("")}</div>

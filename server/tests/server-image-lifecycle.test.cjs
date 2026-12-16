@@ -74,7 +74,7 @@ test("server originals survive ACK, release and restart, re-sign on read and rea
   await a.invoke("ali1688_get_shop_status", { shop_id: shop.id });
   const cargo = "F-00221-镂空四叶草十字架";
   const { product } = await a.invoke("canvas_save_product_draft", {
-    platform: "1688", product_name: "耳钉", cargo_number: cargo, min_order: 2,
+    platform: "1688", sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, product_name: "耳钉", cargo_number: cargo, min_order: 2,
     gallery_image_urls: [uploaded.image_url], detail_image_urls: [url, uploaded.image_url],
     sku: [{ sku_id: "F0022101", sku_image_url: uploaded.image_url, sku_price: 4.24, sku_stock: 1 }]
   });
@@ -200,7 +200,7 @@ test("生产任务重启后按摘要恢复原图，损坏拦截草稿，补传�
   };
   const [main, detail] = await Promise.all([upload(original), upload(result)]);
   const { product } = await a.invoke("canvas_save_product_draft", {
-    platform: "1688", product_name: "耳钉", cargo_number: "F-00221-镂空四叶草十字架", category_id: "23345",
+    platform: "1688", sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, product_name: "耳钉", cargo_number: "F-00221-镂空四叶草十字架", category_id: "23345",
     min_order: 2, unit: "只", gallery_image_urls: [main], detail_image_urls: [detail, main],
     sku: [{ sku_id: "F0022101", sku_image_url: main, sku_price: 4.24, sku_stock: 1 }]
   });

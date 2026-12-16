@@ -95,34 +95,23 @@ async (fields, request, images, origin) => {
       if (a.Value) set(fields.attribute(a.Name), a.Value, "商品属性 " + a.Name);
     }
     const skus = product.sku || [];
-    const terms=product.sale_terms;
-    async function prepareRows(table,count,name) {
-      if (!table || count<1 || count>3) fail("请核对"+name+"区间");
-      let rows=fields.tierRows(table);
-      while (rows.length<count) {
-        const add=one(rows.at(-1) || table,'button[type="button"]:not(:disabled):is([data-action="add-tier"],[aria-label="增加区间"],[aria-label="新增区间"])');
-        if (!add) fail("请核对"+name+"新增区间控件");
-        add.click();
-        if (!await wait(()=>fields.tierRows(table).length>rows.length,10)) fail(name+"未增加区间");
-        rows=fields.tierRows(table);
-      }
-      if (rows.length!==count) fail(name+"区间数量不一致");
-      checks.push(()=>fields.tierRows(table).length===count);
-      return rows;
+    const code=product.sale_terms.dispatch[0].code;
+    const quote=one(document,'select[name="quotationType"]');
+    if (quote) set(quote,"1","按产品规格报价");
+    else {
+      const radio=one(document,'input[type="radio"][name="quotationType"][value="1"]');
+      if (radio && !radio.checked && !radio.disabled) radio.click();
     }
-    if (terms) {
-      if (one(document,'select[name="quotationType"]')) put('select[name="quotationType"]',terms.mode==="quantity"?"2":"1","报价方式");
-      const custom=one(document,'input[type="checkbox"][name="customSupply"]');
-      if (terms.custom && !custom) return "未能核对定制供货方式";
-      if (custom && custom.checked!==terms.custom) custom.click();
-      if (custom) checks.push(()=>custom.isConnected && custom.checked===terms.custom);
-      const slots=await prepareRows(one(document,sel.dispatch),terms.dispatch.length,"发货服务");
-      for (const [i,s] of terms.dispatch.entries()) {
-        if (s.end) set(one(slots[i],sel.end),s.end,"发货区间上限");
-        set(one(slots[i],sel.service),s.code,"发货时间");
-      }
-    }
-    const interval = one(document, sel.interval);
+    if (!await wait(fields.skuMode,10)) return "未切换到按产品规格报价，请核对发品页";
+    checks.push(fields.skuMode);
+    const custom=one(document,'input[type="checkbox"][name="customSupply"]');
+    if (custom?.checked) custom.click();
+    if (custom) checks.push(()=>custom.isConnected && !custom.checked);
+    const service=await wait(fields.singleService,10);
+    if (!service) return "请核对唯一的发货时间控件";
+    set(service,code,"发货时间");
+    checks.push(()=>fields.singleService()===service);
+    put(sel.min_order,product.min_order,"起订量");
     const skuTable = one(document, sel.skuTable);
     const getRows = () => fields.skuRows(skuTable);
     if (skus.length > 1) {
@@ -135,21 +124,6 @@ async (fields, request, images, origin) => {
         add[0].click();
         if (!await wait(() => getRows().length > before, 10)) return "未创建规格行，请核对销售属性";
       }
-    }
-    if (terms?.mode==="quantity") {
-      const tiers=await prepareRows(interval,terms.prices.length,"报价");
-      for (const [i,t] of terms.prices.entries()) {
-        set(column(interval,tiers[i],"购买数量"),t.from,"购买数量");
-        set(column(interval,tiers[i],"单价"),t.price,"单价");
-      }
-    } else if (interval) {
-      if (terms) return "请切换为按产品规格报价";
-      const tier = one(interval, "tbody tr");
-      if (!tier || !skus.length || !skuTable || !product.min_order || skus.some(s => Number(s.sku_price) !== Number(skus[0].sku_price))) return "阶梯报价仅支持同价单档，不同价格请切换为按规格报价";
-      set(column(interval, tier, "购买数量"), product.min_order, "起订量");
-      set(column(interval, tier, "单价"), skus[0].sku_price, "单价");
-    } else {
-      put(sel.min_order, product.min_order, "起订量");
     }
     let rows = getRows();
     if (skus.length > 1) {
@@ -181,10 +155,10 @@ async (fields, request, images, origin) => {
       }
       const priceInput = () => one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价");
       const stockInput = () => skuTable ? column(skuTable, row, "可售数量") : one(row, sel.sku_stock);
-      const price = interval ? null : priceInput(), stock = stockInput();
-      if (!interval) set(price, sku.sku_price, "SKU 价格");
+      const price = priceInput(), stock = stockInput();
+      set(price, sku.sku_price, "SKU 价格");
       set(stock, sku.sku_stock, "SKU 库存");
-      checks.push(() => (interval || priceInput() === price) && stockInput() === stock);
+      checks.push(() => priceInput()===price && stockInput()===stock);
       const code = fields.codeInput(row, skuTable);
       if (code?.value && code.value.trim() !== fields.codeOf(sku)) return "已有商家编码与当前 SKU 不符";
       if (fields.codeOf(sku) && (code || skus.length > 1)) set(code, fields.codeOf(sku), "SKU 编码");

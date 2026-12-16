@@ -9,7 +9,7 @@
     interval: '.module-cbu-interval-table',
     dispatch: '[data-field="dispatch"],.module-cbu-buyer-protection .step-table,.module-buyer-protection .step-table',
     service: 'select[name="deliveryTime"],select[name="serviceCode"],select[data-field="serviceCode"]',
-    end: 'input[name="end"],input[data-field="end"]',
+    quotation:'select[name="quotationType"],input[type="radio"][name="quotationType"]',
     skuTable: '.module-sku-table-container',
     rows: '[data-sku-row],.sku-table tbody tr,.sku-row',
     min_order: 'input[name="minOrder"],input[name="beginAmount"],input[placeholder*="起订量"]',
@@ -212,6 +212,18 @@
     if (rows.length !== skus.length) issues.push("sku.length");
     return {aligned, issues};
   }
-  const tierRows=table=>table?[...table.querySelectorAll("tbody tr")].filter(visible):[];
-  return {tierRows,codeOf, codeInput, specInput, specEqual, skuRows, matchRows, selectors, visible, one, wait, attribute, description, skuImages, column, specMatches, measurements, missing};
+  function singleService() {
+    const tables=[...document.querySelectorAll(selectors.dispatch)].filter(visible);
+    if (!tables.length) return one(document,selectors.service);
+    if (tables.length!==1) return null;
+    const row=one(tables[0],"tbody tr");
+    return row && one(row,selectors.service);
+  }
+  function skuMode() {
+    if ([...document.querySelectorAll(selectors.interval)].some(visible)) return false;
+    const inputs=[...document.querySelectorAll(selectors.quotation)];
+    return !inputs.length || inputs.filter(el=>el.tagName==="SELECT" || el.checked).length===1 &&
+      inputs.some(el=>el.value==="1" && (el.tagName==="SELECT" || el.checked));
+  }
+  return {singleService,skuMode,codeOf, codeInput, specInput, specEqual, skuRows, matchRows, selectors, visible, one, wait, attribute, description, skuImages, column, specMatches, measurements, missing};
 }

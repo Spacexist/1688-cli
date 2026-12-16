@@ -295,7 +295,9 @@ test("Ali1688Service runs multi-shop publish independently: one shop pause does 
         return { task_id: payload.task_id, draft_id: "9001", uploaded_images: 4, mode: payload.mode };
       }
     };
-    const service = new Ali1688Service({ repository: repo, shopClient, events });
+    const service = new Ali1688Service({ repository: repo, shopClient, events,
+      products: { getProduct: () => ({ sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] }, sku: [{ sku_price: "4.24", sku_stock: 1 }] }) }
+    });
     const shopA = service.upsertShop({ shop_key: "fn2", name: "芙宁娜饰品2店", port: 18071 }, 1);
     const shopB = service.upsertShop({ shop_key: "zy", name: "正樾3店", port: 18072 }, 1);
     for (const shop of [shopA, shopB]) repo.updateShopStatus(shop.id, { login_username: "fixture" }, 1);
@@ -495,7 +497,9 @@ test("Publish batches are atomic, skip unavailable products and never replay act
     let calls = 0;
     const service = new Ali1688Service({
       repository, events: new EventHub(),
-      products: { getProduct: (_, id) => id === "missing" ? null : { product_name: id } },
+      products: { getProduct: (_, id) => id === "missing" ? null : {
+        product_name: id, sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] }, sku: [{ sku_price: "4.24", sku_stock: 1 }]
+      } },
       shopClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, { product, task_id }) {
         calls++;
         if (product.title === "timeout") throw Object.assign(new Error("timeout"), { code: "ALI1688_CLI_UNREACHABLE" });
@@ -533,7 +537,7 @@ test("Publish batches are atomic, skip unavailable products and never replay act
   }
 });
 
-test("Quantity pricing preserves the minimum for drafts and blocks short stock before queuing live", async () => {
+test("SKU pricing preserves the minimum for drafts and blocks short stock before queuing live", async () => {
   const { publishBatchSchema } = require("../src/schemas/ali1688.schemas");
   const { db, cleanup } = makeTempDb();
   try {
@@ -541,7 +545,8 @@ test("Quantity pricing preserves the minimum for drafts and blocks short stock b
     const sent = [];
     const service = new Ali1688Service({
       repository, events: new EventHub(),
-      products: { getProduct: () => ({ product_name: "stud", sku: [{ sku_price: "4.24", sku_stock: 1 }] }) },
+      products: { getProduct: () => ({ product_name: "stud", sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
+        sku: [{ sku_price: "4.24", sku_stock: 1 }] }) },
       shopClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(shop, req) {
         sent.push(req.product.min_order);
         return { task_id: req.task_id, draft_id: "222" };

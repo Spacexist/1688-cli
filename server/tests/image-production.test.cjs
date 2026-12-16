@@ -93,6 +93,7 @@ async function setup(t, { restartable = false } = {}) {
     const saved = await api("canvas/products/save", { ...product, version: 0, gallery_image_urls: [url],
       product_name: "镂空四叶草十字架", detail_image_urls: [url], category_id: "23345",
       cargo_number: product.platform_id, min_order: 2, unit: "只",
+      sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
       attributes_json: [{ name: "穿戴尺寸", value: "0.8 × 6 mm" }, { name: "销售单位", value: "只" }],
       sku: [{ sku_id: sku.sku_id, sku_price: "4.24", sku_stock: 1, SubSku1: "颜色:F0022101#变色坦桑", sku_image_url: url },
         { sku_id: "s2", sku_price: "5.20", sku_stock: 8, sku_image_url: url }].slice(0, skuCount) }, 201);

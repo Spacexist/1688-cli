@@ -30,6 +30,7 @@ async function fixture(t, exercise) {
     const image = images.forTenant().put(canvas.encodeSync("png")).image_url;
     const sample = {
       platform:"1688", platform_id:"A", product_name:"测试包", cargo_number:"货号甲", gallery_image_urls:[image],
+      sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
       sku:[{sku_id:"green",sku_stock:0,sku_price:"4.24",sku_image_url:image}]
     };
     await studio.initProduct(sample);

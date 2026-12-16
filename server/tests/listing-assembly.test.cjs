@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {assemble}=require("../src/services/listing-assembly");
 test("assembly puts white last, preserves commercial SKU rows, checks required fields and weight",()=>{
   const shop={tenant_id:1,id:2,login_username:"fixture",publish_config:{}};
-  const p={title:"耳饰",listing_json:{},attributes_json:[{name:"材质",value:"银"}],
+  const p={sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]},title:"耳饰",listing_json:{},attributes_json:[{name:"材质",value:"银"}],
     gallery_image_urls:["main","white","third"],detail_image_urls:["a","b"],
     sku:[{sku_id:"a",SubSku1:"红",SubSku2:"银",sku_price:"10",sku_stock:0,sku_image_url:"red"},
       {sku_id:"b",SubSku1:"红",SubSku2:"金",sku_price:"12",sku_stock:2},
@@ -23,9 +23,24 @@ test("assembly puts white last, preserves commercial SKU rows, checks required f
   assert.deepEqual(payload.detail_image_urls,["a","b"]);
   assert.equal(payload.category_values["p-2"].text,"银");
   assert.equal(payload.sku.length,3);
+  assert.deepEqual(payload.sku.map(row=>row.sku_price),["10","12","14"]);
+  assert.deepEqual(payload.sale_terms,p.sale_terms);
   assert.equal(payload.sku[1].sku_image_url,"red");
   assert.equal(payload.sku[0].sku_stock,0);
   assert.equal(p.sku[1].sku_image_url,undefined);
   modules.rules.image_limit=2;
   assert.equal(build().blockers[0].code,"IMAGE_LIMIT");
+});
+
+test("legacy terms cannot override SKU prices or pass assembly without freight modules",()=>{
+  const shop={tenant_id:1,id:2,publish_config:{}};
+  const slot={end:"",code:"ssbxsfh"};
+  const legacy={mode:"quantity",custom:false,prices:[{from:"10",price:"1"}],dispatch:[slot]};
+  for (const sale_terms of [undefined,legacy,{mode:"sku",custom:false,dispatch:[slot,slot]}]) {
+    const product={sale_terms,min_order:3,attributes_json:[],listing_json:{},sku:[{sku_price:"10"},{sku_price:"12"}]};
+    const {payload,blockers}=assemble(product,shop,"333",null,{});
+    assert.deepEqual(blockers.map(x=>x.code),["TRADE_INVALID"]);
+    assert.deepEqual(payload.sku.map(row=>row.sku_price),["10","12"]);
+    assert.equal(payload.min_order,3);
+  }
 });

@@ -8,6 +8,7 @@ const { inspectImage } = require("./image-content");
 const { downloadOfferImage } = require("./safe-image-download");
 const { draftUrl } = require("./ali1688-draft.service");
 const { newDraftPage, watchReceipt } = require("./ali1688-popular-receipt");
+const {dispatchCode}=require("../../../shared/ali1688-trade.mjs");
 
 const offer = "https://offer.1688.com";
 const origins = [offer, "https://offer-new.1688.com"];
@@ -46,13 +47,16 @@ function pageRequest(shop, input) {
       (live ? input.confirm !== true || !validId(input.draft_id) : input.mode !== "draft" || input.confirm === true)) {
     throw invalid("请核对目标店、类目、草稿号、标题及提交授权。");
   }
-  const product = pick(p,["unit","process","min_order","sale_terms","title","gallery_image_urls","detail_image_urls"]);
+  const product = pick(p,["unit","process","min_order","title","gallery_image_urls","detail_image_urls"]);
+  const code=dispatchCode(p.sale_terms);
+  if (!code) throw invalid("请为整款商品选择一个发货时间。");
+  product.sale_terms={mode:"sku",custom:false,dispatch:[{end:"",code}]};
   product.shop_config = pick(p.shop_config,["send_address","freight_template","freight_type","user_category"]);
   product.listing_json = pick(p.listing_json,["description","bullet_points","highlights","keywords"]);
   product.attributes_json = (p.attributes_json || []).map(a=>({Name:a.name ?? a.Name,Value:a.value ?? a.Value}));
   product.sku = (p.sku || []).map(row=>pick(row,["sku_id","SubSku1","SubSku2","sku_price","sku_stock",
     "sku_image_url","sku_image_urls","sku_weight","sku_length","sku_width","sku_height"]));
-  if (product.sku.length > 200 || p.gallery_image_urls?.length > 40 || p.detail_image_urls?.length > 60 ||
+  if (!product.sku.length || product.sku.length > 200 || p.gallery_image_urls?.length > 40 || p.detail_image_urls?.length > 60 ||
       (p.min_order != null && (!Number.isSafeInteger(p.min_order) || p.min_order<1))) {
     throw invalid("请核对图片、规格数量和起订量。");
   }

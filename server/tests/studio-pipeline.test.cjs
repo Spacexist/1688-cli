@@ -132,8 +132,10 @@ test("Pure-HTTP Studio 6-step CLI, dark /studio workbench, attributes KV conflic
   ]);
 
   // 3. Step 0: CLI init
+  const initial = path.join(tmpDir, "initial.json");
+  await fsp.writeFile(initial, JSON.stringify({ sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] } }));
   const initRes = await runCli([
-    "init", "--id", "F-00221", "--cargo", "F-00221",
+    "init", "--id", "F-00221", "--cargo", "F-00221", "--file", initial,
     "--title", "极简钛钢耳骨钉 F136 防过敏",
     "--category", "饰品 > 耳饰 > 耳骨钉",
     "--files" // intentionally not passed; use --folder instead

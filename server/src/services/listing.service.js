@@ -4,7 +4,6 @@ const { appError } = require("../kernel/errors");
 const { digest, skuIssues } = require("./listing-preview");
 const { ListingModules } = require("./listing-modules");
 const { assemble } = require("./listing-assembly");
-const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 const { draftUrl } = require("./ali1688-draft.service");
 
 const stale = () => appError("请按当前店铺、模板和商品版本重新核验草稿并逐款审批。", 409, "LISTING_APPROVAL_REQUIRED");
@@ -61,16 +60,7 @@ class ListingService {
       modules.parent=value;
       modules.linked=this.events.module(shop.tenant_id,null,"rules",digest([cat,modules.rules.signature,value]));
     }
-    const result=assemble(product,shop,cat,selected,modules,choice);
-    const t=product.sale_terms;
-    if (t) {
-      for (const message of Object.values(tradeErrors(t,product.unit)))
-        result.blockers.push({code:"TRADE_INVALID",message});
-      if (t.mode==="quantity" && (product.min_order!==Number(t.prices[0].from) ||
-          product.sku.some(row=>Number(row.sku_price)!==Number(t.prices[0].price))))
-        result.blockers.push({code:"TIER_CONFLICT",message:"区间报价与本店的起订量或单价不一致，请核对。"});
-    }
-    return result;
+    return assemble(product,shop,cat,selected,modules,choice);
   }
 
   // Reconstruct the exact offer from current records, never from a caller's approval fields.

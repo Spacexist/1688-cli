@@ -20,7 +20,9 @@ const shop = {tenant_id:1,id:3,login_username:"seller-a",cdp:{ip:"127.0.0.1",por
 const buffer = createCanvas(64,64).toBuffer("image/png");
 const hash = createHash("sha256").update(buffer).digest("hex");
 const assets = new Map([[hash,{buffer}]]);
-const product = {title:"模拟商品",unit:"只",min_order:1,sku:[{sku_price:"3.50",sku_stock:2}],
+const product = {title:"模拟商品",unit:"只",min_order:1,sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]},
+  sku:[{sku_id:"gold",SubSku1:"颜色:金色",sku_price:"3.50",sku_stock:2},
+    {sku_id:"silver",SubSku1:"颜色:银色",sku_price:"5.25",sku_stock:1}],
   gallery_image_urls:["/api/v1/cache/image/1/ephemeral/input-"+hash],approval_id:"must-not-leak"};
 const draft = {shop_id:3,expected_username:"seller-a",mode:"draft",task_id:"t1",cat_id:"123",cargo_number:"A01",product};
 const live = {...draft,mode:"live",confirm:true,draft_id:"345"};
@@ -57,6 +59,9 @@ test("native forms restrict tenant, original assets, approval, stock and identit
       {product:{...product,min_order:4}},{product:{...product,sku:[{sku_price:1,sku_stock:null}]}}]) {
     assert.throws(()=>pageRequest(shop,{...live,...patch}),{code:"PUBLISH_FORM_INVALID"});
   }
+  for (const sale_terms of [undefined,{...product.sale_terms,mode:"quantity"},
+       {...product.sale_terms,dispatch:[]},{...product.sale_terms,dispatch:Array(2).fill({end:"",code:"ssbxsfh"})}])
+    assert.throws(()=>pageRequest(shop,{...live,product:{...product,sale_terms}}),{code:"PUBLISH_FORM_INVALID"});
   const projected = pageRequest(shop,live);
   assert.equal(projected.product.approval_id,undefined);
   assert.equal(projected.expected_username,undefined);
@@ -140,8 +145,16 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
     if (url.pathname.includes("manage-home")) return draftFound ?
       '<div data-draft-list data-total="1"><div data-cargo-number="A01" data-draft-id="345">A01</div></div>' :
       '<div data-draft-list data-total="0" data-complete="true">草稿箱为空</div>';
-    const fields = '<input name="subject" value="模拟商品"><input name="cargoNumber" value="A01"><input name="unit" value="只">'+
-      '<input name="catId" value="123"><input name="minOrder" value="1"><input name="price" value="3.50"><input name="stock" value="2">';
+    const reopened = url.searchParams.has("offerDraftId");
+    const fields = `<select name="quotationType"><option value="2">区间报价</option>
+      <option value="1" ${reopened?"selected":""}>按产品规格报价</option></select>
+      <select name="serviceCode"><option value="">请选择时间</option>
+      <option value="ssbxsfh" ${reopened?"selected":""}>48小时发货</option></select>
+      <input name="subject" value="模拟商品"><input name="cargoNumber" value="A01"><input name="unit" value="只">
+      <input name="catId" value="123"><input name="minOrder" value="1">`+
+      product.sku.slice().reverse().map(row=>`<div data-sku-row>
+        <input name="skuId" value="${row.sku_id}"><input name="SubSku1" value="${row.SubSku1}">
+        <input name="price" value="${reopened?row.sku_price:""}"><input name="stock" value="${reopened?row.sku_stock:""}"></div>`).join("");
     if (url.hostname==="offer-new.1688.com") {
       if (url.searchParams.get("catId")==="333") {
         const field=fields=>({fields});
@@ -169,12 +182,19 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
       }
       const body = {global:{renderData:{operator:publishing?"draft2offer":"new"},
         systemParam:{catId:123,contextPath:"/popular",edit:false,isItemEdit:false}},
-        formValues:{title:"模拟商品",catProp:{"p-1398":"A01"}}};
+        formValues:{title:"模拟商品",catProp:{"p-1398":"A01"},beginAmount:1,cbuUnit:{unit:"只"},
+          buyerProtection:{selectedServices:{dsc:[{logicGroupId:"1",offerMode:"step",steps:[{from:1}]}]}}}};
       return fields+(publishing?'<div data-field="mainImage"><img data-sha256="'+hash+'"></div>':'<input type="file" name="images">')+
         `<button>${publishing?"发布":"保存草稿"}</button><output role="status" data-draft-id="987"></output>
         <script>document.querySelector("button").onclick=async()=>{
           console.log("fixture-submit");
           const payload=${JSON.stringify(body)};
+          const form=payload.formValues;
+          form.quotationType={value:document.querySelector('[name=quotationType]').value};
+          form.buyerProtection.selectedServices.dsc[0].steps[0].value=document.querySelector('[name=serviceCode]').value;
+          form.skuTable=[...document.querySelectorAll('[data-sku-row]')].map(row=>({
+            sku_cargoNumber:row.querySelector('[name=skuId]').value,sku_price:row.querySelector('[name=price]').value
+          }));
           const response=await fetch("/popular/${publishing?"submit":"draftSubmit"}.htm?catId=123",{
             method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
           if (!${publishing}) {

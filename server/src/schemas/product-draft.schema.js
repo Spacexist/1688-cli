@@ -1,4 +1,5 @@
 const z = require("zod");
+const {dispatchOptions}=require("../../../shared/ali1688-trade.mjs");
 
 const productAttributeSchema = z.strictObject({
   name: z.string().max(160).optional(),
@@ -36,10 +37,11 @@ const productListingSchema = z.strictObject({
 
 const productFactsSchema = z.object({
   sale_terms:z.strictObject({
-    mode:z.enum(["quantity","sku"]),custom:z.boolean(),
-    prices:z.array(z.strictObject({from:z.string().max(10),price:z.string().max(12)})).min(1).max(3).optional(),
-    dispatch:z.array(z.strictObject({end:z.string().max(10),code:z.string().max(24)})).min(1).max(3)
-  }).refine(t=>t.mode!=="quantity" || !!t.prices?.length).optional(),
+    mode:z.literal("sku"),custom:z.literal(false),
+    dispatch:z.array(z.strictObject({
+      end:z.literal(""),code:z.enum(["",...dispatchOptions.map(([code])=>code)])
+    })).length(1)
+  }).optional(),
   cargo_number: z.string().trim().min(1).max(80).nullable().optional(),
   category_id: z.string().trim().regex(/^[1-9]\d{0,19}$/).optional(),
   min_order: z.number().int().positive().max(2147483647).optional(),

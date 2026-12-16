@@ -99,6 +99,7 @@ test("Local CLI product folder and template snapshot prepare a versioned product
   fs.writeFileSync(path.join(root, "耳钉.png"), png);
   fs.writeFileSync(path.join(root, "商品资料.json"), JSON.stringify({
     cargo_number: "F-00221", product_name: "耳钉", category_id: "1037271", min_order: 2,
+    sale_terms: { mode: "sku", custom: false, dispatch: [{ end: "", code: "ssbxsfh" }] },
     gallery: ["耳钉.png"], sku: [{ sku_price: 4.24, sku_stock: 1, sku_image: "耳钉.png" }]
   }));
   const { makeLocalCommands } = require("../../cli/local-commands.cjs");
@@ -158,7 +159,7 @@ test("CLI-only operator attaches originals, patches canvas, preflights and recov
   assert.ok(!tools.some(t=>t.name==="ali1688_get_login_qr"));
   await a.cli("ali1688_get_shop_status", { shop_id: shop.id });
   const product = (await a.cli("canvas_save_product_draft", { platform: "1688", product_name: "耳钉",
-    main_image_url: attached.image_url, sku: [{ sku_price: "4.24", sku_stock: 1 }] })).product;
+    sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, main_image_url: attached.image_url, sku: [{ sku_price: "4.24", sku_stock: 1 }] })).product;
   const targets = { shop_ids: [shop.id], products: [{ platform: "1688", platform_id: product.platform_id,
     version: product.version, min_order: 2, cargo_number: "F-00221" }] };
   const check = await a.cli("ali1688_prepare_publish", targets);
@@ -370,7 +371,7 @@ test("Company scrape → stored ID → product edit → multipart draft → conf
   const id = { platform: "1688", platform_id: pid };
   const image = await upload();
   const edited = (await api("canvas/products/save", { ...id, version: list.records[0].version,
-    cargo_number: "Fixture-100", unit: "只", min_order: 2, process:"镀银", packed_weight_g:6,
+    sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, cargo_number: "Fixture-100", unit: "只", min_order: 2, process:"镀银", packed_weight_g:6,
     product_name: "Edited", attributes_json: [{ name: "材质", value: "925银" }], gallery_image_urls: [image], listing_json: { description: "shop details" } })).product;
   await api("canvas/products/save", { platform: "temu", product_name: "Other" }, 201);
   await api("canvas/products/save", { platform: "1688", product_name: "Other 1688" }, 201);
@@ -415,7 +416,7 @@ test("Publication retries use corrected data and never replay unknown results", 
   const { actor, calls, wait } = await setup(t);
   const { api, cli, shop } = await actor("publish_owner");
   const save = async (title, id) => (await api("canvas/products/save", {
-    platform: "1688", product_name: title, ...(id ? { platform_id: id, version: 1 } : {})
+    platform: "1688", product_name: title, sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, sku:[{sku_price:"3.50",sku_stock:2}], ...(id ? { platform_id: id, version: 1 } : {})
   }, id ? 200 : 201)).product;
   const last = async () => (await api("1688/publish-tasks")).tasks[0];
   for (const title of ["reject", "mismatch", "uncertain"]) {
@@ -480,7 +481,7 @@ test("HTTP live retry requires fresh confirmation, and assets cannot be taken fr
   await b.api("1688/publish/batch", body, 400);
   assert.equal(calls.length, 0);
   const sku = [{ sku_price: "1.20", sku_stock: 11 }];
-  const saved = await a.api("canvas/products/save", { platform: "1688", product_name: "live reject", cargo_number:"X", process:"镀银", packed_weight_g:6, unit:"只", min_order:1, gallery_image_urls: [url], sku }, 201);
+  const saved = await a.api("canvas/products/save", { platform: "1688", sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, product_name: "live reject", cargo_number:"X", process:"镀银", packed_weight_g:6, unit:"只", min_order:1, gallery_image_urls: [url], sku }, 201);
   body.items[0] = { ...body.items[0], product_platform_id: saved.product.platform_id, shop_ids: [a.shop] };
   await a.api("1688/publish/batch",{...body,mode:"draft"},202);
   await wait();
@@ -516,7 +517,7 @@ test("seller CLI only delivers after a later, same-tenant, same-shop, exact-ID l
     assert.equal((await u.cli("ali1688_sync_seller", { shop_id: u.shop }, true)).code, "SCOPE_INSUFFICIENT");
   }
   await sync(a.shop);
-  const p = (await a.cli("canvas_save_product_draft", { platform: "1688", product_name: "样品", cargo_number:"Y", process:"镀银", packed_weight_g:6, unit:"只", min_order:2,
+  const p = (await a.cli("canvas_save_product_draft", { platform: "1688", sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, product_name: "样品", cargo_number:"Y", process:"镀银", packed_weight_g:6, unit:"只", min_order:2,
     sku: [{ sku_price: "11.80", sku_stock: 3 }], main_image_url: await a.upload() })).product;
   const args = { products: [{ platform: "1688", platform_id: p.platform_id, version: p.version, min_order: 2 }],
     shop_ids: [a.shop], mode: "publish", confirm: true };
@@ -595,7 +596,7 @@ async function singleShop(t,count) {
   const image = n => "https://img.alicdn.com/" + n + ".jpg";
   for (let i=1;i<=count;i++) {
     const {product} = await api("canvas/products/save",{platform:"1688",product_name:"饰品" + i,cargo_number:"A" + i,
-      category_id:"333",min_order:2,unit:"只",process:"电镀",packed_weight_g:6,
+      sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, category_id:"333",min_order:2,unit:"只",process:"电镀",packed_weight_g:6,
       gallery_image_urls:[image(1)],detail_image_urls:[image(2),image(3)],
         sku:[{sku_id:"gold",SubSku1:"颜色:金色",sku_price:"4.24",sku_stock:0,sku_weight:5,sku_image_url:image(4)},
           {sku_id:"silver",SubSku1:"颜色:银色",sku_price:"4.60",sku_stock:12,sku_weight:6,sku_image_url:image(5)}]},201);
@@ -808,29 +809,21 @@ test("database attribute templates work offline and distinguish stud earrings fr
   const cleared=await save(saved,"");
   assert.ok(!cleared.product.cargo_number);
   assert.equal(cleared.product.sku[0].sku_id,"SKU-GOLD");
-  const terms={mode:"quantity",custom:true,prices:[{from:"2",price:"8.50"},{from:"20",price:"7"}],
-    dispatch:[{end:"50",code:"ssbxsfh"},{end:"",code:"wtfh"}]};
-  const priced=await api(path.split("?")[0],{version:cleared.product.version,unit:"对",sale_terms:terms},200,"PUT");
-  assert.deepEqual((await api(path)).product.sale_terms,terms);
-  assert.equal(priced.product.min_order,2);
   const inspect=async p=>(await api("1688/listing_preview",{shop_id:shop,products:[{product_platform:"1688",
     product_platform_id:p.platform_id,version:p.version}]})).items[0];
-  const quote=await inspect(priced.product);
-  assert.deepEqual(quote.sale_terms,terms);
-  assert.equal(quote.sku[0].sku_price,"8.50");
-  assert.ok(!quote.blockers.some(b=>b.code==="TRADE_INVALID"));
-  terms.prices[1].price="9";
-  terms.dispatch[1].code="essxsfh";
-  const invalid=await api(path.split("?")[0],{version:priced.product.version,sale_terms:terms},200,"PUT");
-  assert.equal((await inspect(invalid.product)).blockers.filter(b=>b.code==="TRADE_INVALID").length,2);
-  const draft=cloneProductToDraft(priced.product);
+  const legacy={mode:"quantity",custom:true,prices:[{from:"2",price:"8.50"}],
+    dispatch:[{end:"50",code:"ssbxsfh"},{end:"",code:"wtfh"}]};
+  assert.ok((await inspect(cleared.product)).blockers.some(b=>b.code==="TRADE_INVALID"));
+  const draft=cloneProductToDraft({...cleared.product,sale_terms:legacy});
   assert.equal(draft.sale_terms.mode,"sku");
-  assert.deepEqual(draft.sale_terms.dispatch,priced.product.sale_terms.dispatch);
+  assert.equal(draft.sale_terms.dispatch[0].code,"");
   assert.equal(draft.sale_terms.prices,undefined);
-  draft.sale_terms={mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]};
-  draft.sku=[{sku_id:"SKU-GOLD",sku_price:"9.99",sku_stock:2},{sku_id:"SKU-SILVER",sku_price:"6.50",sku_stock:5}];
+  draft.sale_terms.dispatch[0].code="ssbxsfh";
+  for (const sale_terms of [legacy,{...draft.sale_terms,dispatch:legacy.dispatch},{...draft.sale_terms,prices:legacy.prices}])
+    await api(path.split("?")[0],{version:cleared.product.version,sale_terms},400,"PUT");
+  draft.sku=[{sku_id:"SKU-GOLD",SubSku1:"颜色:金",sku_price:"9.99",sku_stock:2},{sku_id:"SKU-SILVER",SubSku1:"颜色:银",sku_price:"6.50",sku_stock:5}];
   draft.min_order=3;
-  const edited=await api(path.split("?")[0],buildSavePayload({draft,workspace:invalid}),200,"PUT");
+  const edited=await api(path.split("?")[0],buildSavePayload({draft,workspace:cleared}),200,"PUT");
   const actual=await inspect(edited.product);
   assert.deepEqual(actual.sku.map(r=>r.sku_price),["9.99","6.50"]);
   assert.deepEqual(actual.sale_terms,draft.sale_terms);
@@ -903,6 +896,8 @@ test("shared category and content, explicit shop freight and rate changes bind t
   await submit("draft",[{...item,final_digest:row.final_digest}]);
   assert.equal(sent.length,1);
   assert.equal(sent[0].product.shop_config.freight_template,"31");
+  assert.deepEqual(sent[0].product.sku.map(r=>r.sku_price),["4.24","4.60"]);
+  assert.deepEqual(sent[0].product.sale_terms,{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]});
   assert.equal(sent[0].product.category_values["p-3"].value,"7");
   await decide(1);
   await sync();

@@ -78,30 +78,13 @@ async (fields, request, verifiedOriginals) => {
   images("detail_image_urls", sel.details, product.detail_image_urls || []);
 
   const skus = product.sku || [], multi = skus.length > 1;
-  const interval = one(document, sel.interval), table = one(document, sel.skuTable);
+  const table=one(document,sel.skuTable);
   let rows;
   try { rows = fields.skuRows(table); } catch { return null; }
-  const terms=product.sale_terms,tiers=fields.tierRows(interval);
-  if (terms) {
-    if (terms.mode==="quantity") {
-      compare("priceRange.length",terms.prices.length,tiers.length);
-      terms.prices.forEach((r,i)=>{
-        control("priceRange["+i+"].from",r.from,tiers[i] && column(interval,tiers[i],"购买数量"),true);
-        control("priceRange["+i+"].price",r.price,tiers[i] && column(interval,tiers[i],"单价"),true);
-      });
-    } else if (interval) missing.add("quotationType");
-    const slots=fields.tierRows(one(document,sel.dispatch));
-    const custom=one(document,'input[type="checkbox"][name="customSupply"]');
-    if (custom || terms.custom) compare("customSupply",terms.custom,custom?.checked);
-    compare("dispatch.length",terms.dispatch.length,slots.length);
-    terms.dispatch.forEach((s,i)=>{
-      if (s.end) control("dispatch["+i+"].end",s.end,slots[i] && one(slots[i],sel.end),true);
-      control("dispatch["+i+"].code",s.code,slots[i] && one(slots[i],sel.service));
-    });
-  }
-  const tier = terms?.mode==="quantity" ? tiers[0] : interval && one(interval, "tbody tr");
-  const orderEl = interval ? tier && column(interval, tier, "购买数量") : one(document, sel.min_order);
-  control("min_order", product.min_order, orderEl, true);
+  if (!fields.skuMode()) missing.add("quotationType");
+  if (one(document,'input[type="checkbox"][name="customSupply"]')?.checked) missing.add("customSupply");
+  control("dispatch", product.sale_terms.dispatch[0].code, fields.singleService());
+  control("min_order", product.min_order, one(document,sel.min_order), true);
   const match = multi ? fields.matchRows(skus, rows, table) : {aligned:[{row:rows[0] || document}], issues:[]};
   if (!multi && (!skus.length || rows.length > 1 || table && !rows.length)) missing.add("single_sku");
   for (const issue of match.issues) missing.add(issue);
@@ -109,7 +92,7 @@ async (fields, request, verifiedOriginals) => {
     const {row, label} = match.aligned[i];
     if (!row) return;
     const prefix = multi ? label + "." : "";
-    const priceEl = interval ? tier && column(interval, tier, "单价") : one(row, sel.sku_price) || table && column(table, row, "单价");
+    const priceEl = one(row,sel.sku_price) || table && column(table,row,"单价");
     const stockEl = table ? column(table, row, "可售数量") : one(row, sel.sku_stock);
     control(prefix + "sku_price", sku.sku_price, priceEl, true);
     control(prefix + "sku_stock", sku.sku_stock, stockEl, true);
@@ -128,7 +111,7 @@ async (fields, request, verifiedOriginals) => {
   if (!sameDraft()) return null;
   if (verifiedOriginals !== undefined) {
     // Recheck the same form in the click's event loop turn, including CDN
-    // originals whose hashes were verified by Go during the first read.
+    // originals whose hashes were verified during the first read.
     if (request.mode !== "live" || request.confirm !== true || !Array.isArray(verifiedOriginals) ||
         missing.size || differences.length || originals.length !== verifiedOriginals.length ||
         originals.some(({field,digest,src},i) => {

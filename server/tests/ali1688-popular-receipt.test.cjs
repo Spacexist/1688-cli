@@ -5,9 +5,12 @@ const {newDraftPage, receiptId, watchReceipt} = require("../src/services/ali1688
 
 const root = "https://offer-new.1688.com/popular/";
 const base = root + "publish.htm?catId=123";
-const req = {mode:"draft",cat_id:"123",product:{title:"耳钉"},cargo_number:"A01"};
+const req = {mode:"draft",cat_id:"123",product:{title:"耳钉",unit:"对",min_order:2,sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]},
+  sku:[{sku_id:"G",sku_price:"9.99"},{sku_id:"S",sku_price:"6.50"}]},cargo_number:"A01"};
 const body = {global:{systemParam:{catId:123,contextPath:"/popular",edit:false,isItemEdit:false},
-  renderData:{operator:"new"}},formValues:{title:"耳钉",catProp:{"p-1398":"A01"}}};
+  renderData:{operator:"new"}},formValues:{title:"耳钉",catProp:{"p-1398":"A01"},cbuUnit:{unit:"对"},
+  beginAmount:2,quotationType:{value:1},skuTable:[{sku_cargoNumber:"S",sku_price:6.5},{sku_cargoNumber:"G",sku_price:9.99}],
+  buyerProtection:{selectedServices:{dsc:[{logicGroupId:"1",offerMode:"step",steps:[{from:1,value:"ssbxsfh"}]}]}}}};
 const draft = {success:true,data:{draftId:"345"}};
 const live = {code:0,message:"SUCCESS",data:{offerId:567}};
 
@@ -55,25 +58,25 @@ function observe(expected=req) {
   return {state,start,finish,calls};
 }
 
-test("receipt must match every price break, dispatch promise and freight method",()=>{
-  const expected={...req,modules:{freight_type:"F",address:"1"},product:{...req.product,unit:"对",
-    sale_terms:{mode:"quantity",prices:[{from:"2",price:"8.00"},{from:"10",price:"7"}],
-      dispatch:[{end:"12",code:"ssbxsfh"},{end:"",code:"wtfh"}]}}};
-  const data={...body,formValues:{...body.formValues,cbuUnit:{unit:"对"},freight:{freightType:"F"},
-    cbuSendAddress:{value:1},quotationType:{value:2},priceRange:[{beginAmount:2,price:8},{beginAmount:10,price:7}],
-    buyerProtection:{selectedServices:{dsc:[{logicGroupId:"1",offerMode:"step",steps:[
-      {from:1,end:12,value:"ssbxsfh"},{from:13,value:"wtfh"}]}]}}}};
-  const check=()=>{
+test("receipt checks SKU prices by merchant code and a single dispatch promise",()=>{
+  const expected={...req,modules:{freight_type:"F",address:"1"}};
+  const check=mutate=>{
+    const data=structuredClone(body);
+    const f=data.formValues;
+    f.freight={freightType:"F"};
+    f.cbuSendAddress={value:1};
+    mutate(f);
     const {state,start}=observe(expected);
     start({postData:JSON.stringify(data)});
     return state.conflict;
   };
-  assert.equal(check(),false);
-  data.formValues.priceRange[1].price=6;
-  assert.equal(check(),true);
-  data.formValues.priceRange[1].price=7;
-  data.formValues.buyerProtection.selectedServices.dsc[0].steps[1].value="stfh";
-  assert.equal(check(),true);
+  assert.equal(check(()=>{}),false);
+  for (const change of [
+    f=>f.skuTable[1].sku_price=6.50, f=>f.skuTable.reverse().pop(), f=>f.skuTable[0].sku_cargoNumber="G",
+    f=>f.quotationType.value=2,f=>f.priceRange=[{beginAmount:1,price:5}],f=>f.freight.freightType="T",
+    f=>f.buyerProtection.selectedServices.dsc[0].steps.push({from:2,value:"wtfh"}),
+    f=>f.buyerProtection.selectedServices.dsc[0].steps[0].value="essxsfh"
+  ]) assert.equal(check(change),true);
 });
 
 test("only the current frame, loader and request may supply a receipt",async()=>{

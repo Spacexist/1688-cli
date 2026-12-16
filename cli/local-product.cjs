@@ -47,7 +47,7 @@ async function prepareProduct(dir, input, attach, invoke) {
   const saved = await invoke("canvas_save_product_draft", {
     platform: "1688", platform_id: id, version: expected_version, product_name: d.product_name,
     cargo_number: cargo, category_id: String(d.category_id), min_order: d.min_order ?? undefined, unit: d.unit,
-    process: d.process, packed_weight_g: d.packed_weight_g,
+    process: d.process, packed_weight_g: d.packed_weight_g, sale_terms:d.sale_terms,
     product_category: d.product_category, gallery_image_urls: gallery, main_image_url: gallery[0], sku,
     ...(d.details !== undefined ? { detail_image_urls: details } : {}),
     attributes_json: d.attributes_json, listing_json: d.listing_json, price_currency: "CNY"

@@ -14,7 +14,7 @@ const { makeLocalCommands } = require("../../cli/local-commands.cjs");
 
 const cargo = "F-00221-镂空四叶草十字架";
 const product = { platform: "1688", platform_id: "clover", version: 0, product_name: "四叶草耳钉",
-  category_id: "23345", cargo_number: cargo, min_order: 2, unit: "只",
+  sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, category_id: "23345", cargo_number: cargo, min_order: 2, unit: "只",
   sku: [{ sku_id: "F0022101", SubSku1: "变色坦桑", SubSku2: "单只装", sku_price: "4.24", sku_stock: 1 }] };
 const endpoint = "production/runs";
 
@@ -87,7 +87,7 @@ async function setup(t, persistent = false) {
   fs.writeFileSync(path.join(dir, "sample.png"), bytes);
   const { category_id, cargo_number, min_order, product_name, unit } = product;
   fs.writeFileSync(path.join(dir, "商品资料.json"), JSON.stringify({
-    category_id, cargo_number, min_order, product_name, unit, gallery: ["sample.png"], details: ["sample.png"],
+    sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, category_id, cargo_number, min_order, product_name, unit, gallery: ["sample.png"], details: ["sample.png"],
     sku: [{ ...product.sku[0], sku_image: "sample.png" }]
   }));
   return { actor, client, calls, restart, dir, locals: () => app.locals, sha: createHash("sha256").update(bytes).digest("hex") };
@@ -592,7 +592,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
     fs.writeFileSync(path.join(dir, "sku.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJklEQVR4nO3NMQ0AAAwDoPo33arYsQQMkB6LQCAQCAQCgUAg+BIMi1X0pjxKe0gAAAAASUVORK5CYII=", "base64"));
   }
   fs.writeFileSync(path.join(dir, "商品资料.json"), JSON.stringify({
-    cargo_number: cargo, category_id: "1037271", product_name: product.product_name,
+    sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, cargo_number: cargo, category_id: "1037271", product_name: product.product_name,
     min_order: 2, unit: "只", process: null, packed_weight_g: null,
     gallery: [main], details: ["sku.png", main], sku: [{ ...product.sku[0], sku_image: "sku.png",
       SubSku1: "颜色:F0022101#变色坦桑", SubSku2: "纯度:单只#铜加钛外螺纹#0.8*6mm" }],

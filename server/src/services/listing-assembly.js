@@ -1,8 +1,16 @@
 "use strict";
 
 const {preview,digest} = require("./listing-preview");
+const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 
 function assemble(product, shop, cat, selected, modules, choice={}) {
+  const result=assembleFields(product,shop,cat,selected,modules,choice);
+  const {dispatch}=tradeErrors(result.payload.sale_terms);
+  if (dispatch) result.blockers.push({code:"TRADE_INVALID",message:dispatch});
+  return result;
+}
+
+function assembleFields(product, shop, cat, selected, modules, choice) {
   const {category,content,content_id,logistics,parent,linked}=modules;
   const rules=linked || modules.rules || modules.preset;
   if (!category && !content && !modules.rules && !logistics && !Object.keys(choice).length) {

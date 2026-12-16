@@ -1,5 +1,6 @@
 "use strict";
 
+const {dispatchCode}=require("../../../shared/ali1688-trade.mjs");
 const origin = "https://offer-new.1688.com";
 const idPattern = /^[1-9]\d{0,23}$/;
 
@@ -31,19 +32,29 @@ function matchesForm(url, raw, req) {
   const expected=req.modules;
   if (expected?.freight_type && (form.freight?.freightType!==expected.freight_type ||
       String(form.cbuSendAddress?.value)!==expected.address)) return false;
-  const terms=req.product.sale_terms;
-  if (terms) {
-    if (form.cbuUnit?.unit!==req.product.unit) return false;
-    if (terms.mode==="quantity") {
-      const rows=form.priceRange;
-      if (Number(form.quotationType?.value)!==2 || !Array.isArray(rows) || rows.length!==terms.prices.length || terms.prices.some((p,i)=>
-          Number(rows[i]?.beginAmount)!==Number(p.from) || Number(rows[i]?.price)!==Number(p.price))) return false;
-    } else if (Number(form.beginAmount)!==req.product.min_order || Number(form.quotationType?.value)!==1) return false;
-    const groups=form.buyerProtection?.selectedServices?.dsc;
-    const steps=Array.isArray(groups) && groups.find(g=>g?.logicGroupId==="1" && g.offerMode==="step")?.steps;
-    if (!Array.isArray(steps) || steps.length!==terms.dispatch.length || terms.dispatch.some((s,i)=>
-        s.code!==steps[i]?.value || Number(steps[i].from)!==(i?Number(terms.dispatch[i-1].end)+1:1) ||
-        (s.end && Number(steps[i].end)!==Number(s.end)))) return false;
+  const code=dispatchCode(req.product.sale_terms);
+  if (!code || form.cbuUnit?.unit!==req.product.unit || Number(form.beginAmount)!==req.product.min_order ||
+      Number(form.quotationType?.value)!==1 || form.priceRange?.length) return false;
+  const groups=form.buyerProtection?.selectedServices?.dsc;
+  if (!Array.isArray(groups)) return false;
+  const services=groups.filter(g=>String(g?.logicGroupId)==="1");
+  if (services.length!==1 || services[0].offerMode!=="step") return false;
+  const steps=services[0].steps;
+  if (!Array.isArray(steps) || steps.length!==1 || steps[0]?.value!==code || Number(steps[0].from)!==1 ||
+      (steps[0].end!=null && steps[0].end!=="")) return false;
+  const sku=req.product.sku;
+  if (!Array.isArray(form.skuTable) || !sku?.length) return false;
+  const rows=form.skuTable.filter(row=>row && (row.sku_status==null || Number(row.sku_status)===1));
+  if (rows.length!==sku.length) return false;
+  // Match by merchant SKU even when the platform reorders the rows.
+  const used=new Set();
+  for (const item of sku) {
+    const id=String(item.sku_id || "").trim();
+    const hasCode=id && !/^sku-[0-9a-f-]{36}$/i.test(id);
+    const matches=hasCode?rows.filter(r=>String(r.sku_cargoNumber ?? "").trim()===id):rows;
+    if (matches.length!==1 || used.has(matches[0]) || Number(matches[0].sku_price)!==Number(item.sku_price) ||
+        !(Number(item.sku_price)>0)) return false;
+    used.add(matches[0]);
   }
   if (expected?.freight_id && (String(form.cbuSendAddress?.value)!==expected.address ||
       String(form.freight?.freightId)!==expected.freight_id || form.freight?.isNeedWeight!==expected.weight)) return false;

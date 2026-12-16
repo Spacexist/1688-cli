@@ -26,7 +26,7 @@ function fixture(t) {
   db.exec("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(1,'test',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
   const repository = new Ali1688Repository({ db });
   const shop = repository.upsertShop({ shop_key: "mock", name: "mock", port: 18071 });
-  const product = { version: 1, product_name: "耳钉", cargo_number: cargo, gallery_image_urls: [generated],
+  const product = { version: 1, sale_terms:{mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]}, product_name: "耳钉", cargo_number: cargo, gallery_image_urls: [generated],
     sku: [{ sku_id: "F0022101", sku_price: 4.24, sku_stock: 1, sku_image_url: original }] };
   const input = { items: [{ product_platform: "1688", product_platform_id: "prod", version: 1, shop_ids: [shop.id] }] };
   const sent = [];

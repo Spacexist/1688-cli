@@ -1,5 +1,5 @@
 /** Pure client state store for the Obsidian Atelier Studio Workbench (/studio). */
-import {unitsFor} from "../../../shared/ali1688-trade.mjs";
+import {dispatchCode,unitsFor} from "../../../shared/ali1688-trade.mjs";
 
 export const CLOSE_X_SVG = '<svg class="ico-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
@@ -141,8 +141,7 @@ export function cloneProductToDraft(product) {
   clone.sku = Array.isArray(clone.sku) ? clone.sku : [];
   if (clone.platform==="1688") {
     clone.unit ||= unitsFor(clone.category_id)[0];
-    clone.sale_terms={mode:"sku",custom:clone.sale_terms?.custom ?? false,
-      dispatch:clone.sale_terms?.dispatch || [{end:"",code:""}]};
+    clone.sale_terms={mode:"sku",custom:false,dispatch:[{end:"",code:dispatchCode(clone.sale_terms)}]};
   }
   clone.attributes_json = Array.isArray(clone.attributes_json) ? clone.attributes_json : [];
   if (clone.process && !clone.attributes_json.some(a=>["处理工艺","工艺"].includes(a.name) && a.value)) {
