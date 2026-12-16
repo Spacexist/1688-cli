@@ -351,7 +351,7 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   await assert.rejects(fetchSeller({shop,runtimeDirectory:dir,shopClient:client}),{code:"RATE_LIMIT"});
   limitedHost="";
   assert.equal(router.listeners.get(router.key(shop)).transport,transport);
-  const data=await client.scrapeCompany(shop,{company_url:"https://sample.1688.com/",include_details:true,detail_limit:1});
+  const data=await client.scrapeCompany(shop,{company_url:"https://sample.1688.com/",max_pages:2,include_details:true,detail_limit:1});
   assert.deepEqual(data.products.map(row=>row.offer_id),["123","124","125"]);
   assert.equal(data.stats.pages_visited,2);
   assert.deepEqual(data.products[0].gallery_image_urls,["https://fixture.alicdn.com/product.png"]);

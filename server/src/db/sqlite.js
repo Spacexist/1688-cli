@@ -719,7 +719,7 @@ CREATE TABLE IF NOT EXISTS ali1688_scrape_templates (
   category TEXT NOT NULL DEFAULT '',
   company_url TEXT NOT NULL,
   shop_id INTEGER NULL REFERENCES ali1688_shops(id) ON DELETE SET NULL,
-  max_pages INTEGER NOT NULL DEFAULT 2,
+  max_pages INTEGER NOT NULL DEFAULT 1,
   max_products INTEGER NOT NULL DEFAULT 24,
   include_details INTEGER NOT NULL DEFAULT 0,
   detail_limit INTEGER NOT NULL DEFAULT 5,

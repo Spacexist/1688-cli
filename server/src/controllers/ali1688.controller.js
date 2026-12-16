@@ -8,7 +8,7 @@ class Ali1688Controller {
   }
 
   newArrivals(req,res) {
-    res.set("Cache-Control","private, no-store").json({ok:true,data:this.service.feed.list(req.validatedQuery),
+    res.set("Cache-Control","private, no-store").json({ok:true,data:this.service.listNewArrivals(req.validatedQuery, requireTenantId()),
       error:null,meta:{request_id:req.requestId}});
   }
 

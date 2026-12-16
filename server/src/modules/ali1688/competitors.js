@@ -3,11 +3,11 @@ const { scrapeTemplateSchema, updateScrapeTemplateSchema, runBatchTemplatesSchem
 
 function registerCompetitors(registry, service) {
   registry.register({
-    name:"ali1688.new_arrivals",module:"ali1688",title:"查看全站共享的竞对新品",
-    description:"仅读取服务器已保存的公开商品。支持今天、昨天、两天、历史、店铺域名和关键词，每页 30 款。",
+    name:"ali1688.new_arrivals",module:"ali1688",title:"查看全站共享的竞对新品与选款雷达",
+    description:"读取共享竞对新品，包含多店撞款共振聚类、价格/销量/换主图动态脉冲，以及按当前工作区隔离比对的本店缺口与同款预警。支持 signal=all|resonance|pulse|gap|threat|owned。",
     scope:"account:read",risk:"read",idempotent:true,
     inputSchema:require("../../schemas/ali1688.schemas").arrivalsQuery,
-    handler:query=>service.feed.list(query)
+    handler:(query, ctx)=>service.listNewArrivals(query, ctx.tenantId)
   });
   const write = { module: "ali1688", feature: "allow_1688", scope: "ali1688:scrape", risk: "write", idempotent: false };
   const id = z.number().int().positive();
@@ -20,7 +20,7 @@ function registerCompetitors(registry, service) {
   });
   registry.register({
     ...write, name: "ali1688.add_competitor", title: "添加竞对",
-    description: "share_new=true 按北京时间采集今天和昨天上新的公开商品，默认每小时检查，需指定 shop_id。interval_hours=0 关闭定时。仅公开商品信息供全站用户查看。",
+    description: "添加竞对关注。company_url 支持店铺上新页（https://xxx.1688.com/page/newofferlist.htm）或单品详情页（https://detail.1688.com/offer/<id>.html，采集时自动定位所属店铺）。翻页数 max_pages 由后端控制且默认 1（仅抓第 1 页拿今天最新上新，常规调用无需传 max_pages）。轻量“新品发布”模式请设 share_new=true（仅抓 listing/price/image，不抓详情页不入池）；如需回查近 3~365 天历史可设 share_new=false 并按需调大 max_pages，再用 ali1688_get_company_products(days=3) 查询。",
     inputSchema: scrapeTemplateSchema.strict(),
     handler: (input, ctx) => ({ competitor: service.createScrapeTemplate(input, ctx.tenantId) })
   });
@@ -38,7 +38,7 @@ function registerCompetitors(registry, service) {
   });
   registry.register({
     ...write, name: "ali1688.check_competitors", title: "检查竞对上新",
-    description: "Start asynchronous checks for 1–20 tracked template IDs. Read jobs and then get_company_products using the returned company_id.",
+    description: "Start asynchronous checks for tracked template IDs. Default per-shop policy sets competitors.concurrency=1, so when scanning multiple templates on one shop either call one template_id at a time (waiting for completion) or raise concurrency via ali1688_ops_policy. Poll ali1688_list_scrape_jobs, then read ali1688_new_arrivals or ali1688_get_company_products.",
     inputSchema: runBatchTemplatesSchema.strict(),
     handler: (input, ctx) => service.runScrapeTemplatesBatch({ ...input, template_ids: [...new Set(input.template_ids)] }, ctx.tenantId, ctx.requestId)
   });

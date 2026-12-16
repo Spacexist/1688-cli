@@ -30,7 +30,8 @@ const upsertShopSchema = z.strictObject({
 const scrapeCompanySchema = z.object({
   shop_id: z.number().int().positive().optional(),
   company_url: z.string().trim().min(4, "请输入 1688 店铺或公司主页 URL").max(1000),
-  max_pages: z.number().int().min(1).max(5).optional(),
+  max_pages: z.number().int().min(1).max(5).optional()
+    .describe("后端控制的翻页上限（1-5，默认 1）：默认只抓第 1 页拿今天及最新新品（listing/price/image），常规无需传参；回查更早多天历史时再显式调大。"),
   max_products: z.number().int().min(1).max(100).optional(),
   include_details: z.boolean().optional(),
   detail_limit: z.number().int().min(1).max(10).optional(),
@@ -134,6 +135,7 @@ const syncTrafficSchema = z.object({
 
 const arrivalsQuery = z.strictObject({
   period: z.enum(["today","yesterday","recent","history"]).optional(),
+  signal: z.enum(["all","resonance","pulse","gap","threat","owned"]).optional(),
   page: z.coerce.number().int().min(1).max(100000).optional(),
   source: z.string().trim().max(253).optional(),
   q: z.string().trim().max(100).optional()
@@ -145,13 +147,15 @@ const competitorQuerySchema = z.object({
 });
 
 const scrapeTemplateSchema = z.object({
-  share_new: z.boolean().optional(),
+  share_new: z.boolean().optional()
+    .describe("新品发布轻量模式：为 true 时仅抓 listing/price/image（不抓详情页、不入商品池），后端默认翻页 max_pages=1 拿今天及昨天上新并写入全站新品雷达。"),
   interval_hours: z.union([z.literal(0), z.literal(1), z.literal(6), z.literal(12), z.literal(24)]).optional(),
   name: z.string().trim().min(1, "请输入模板名称").max(80),
   category: z.string().trim().max(40).optional(),
   company_url: z.string().trim().min(4, "请输入 1688 竞对店铺 URL").max(1000),
   shop_id: z.number().int().positive().nullable().optional(),
-  max_pages: z.number().int().min(1).max(5).optional(),
+  max_pages: z.number().int().min(1).max(5).optional()
+    .describe("后端控制的翻页上限（1-5，默认 1）：默认只抓第 1 页拿今天及最新新品（listing/price/image），常规无需传参；回查更早多天历史时再显式调大。"),
   max_products: z.number().int().min(1).max(100).optional(),
   include_details: z.boolean().optional(),
   detail_limit: z.number().int().min(1).max(10).optional(),

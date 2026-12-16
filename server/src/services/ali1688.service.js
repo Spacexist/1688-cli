@@ -174,6 +174,26 @@ class Ali1688Service {
     return this.repository.listShops(explicitTenantId).map(shop => this.publicShop(shop));
   }
 
+  listNewArrivals(query = {}, explicitTenantId) {
+    if (!this.feed) throw appError("竞对上新服务未初始化。", 503, "COMPETITOR_FEED_UNAVAILABLE");
+    const ctx = getTenantContext();
+    const tenantId = explicitTenantId !== undefined && explicitTenantId !== null
+      ? Number(explicitTenantId)
+      : (ctx ? ctx.tenantId : null);
+    if (ctx && tenantId && Number(ctx.tenantId) !== tenantId) {
+      throw appError("跨工作区读取被拒绝。", 403, "TENANT_ISOLATION_VIOLATION");
+    }
+    const canReadOwnProducts = Boolean(
+      tenantId && this.repository?.db && (!ctx || !ctx.apiTokenId || hasScope(ctx.scopes, "products:read"))
+    );
+    const ownProducts = canReadOwnProducts
+      ? this.repository.db.prepare(
+          "SELECT platform_id, payload_json FROM products WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT 500"
+        ).all(tenantId)
+      : [];
+    return this.feed.list(query, Date.now(), { ownProducts });
+  }
+
   browserRoutes(tenant) {
     return { routes:this.listShops(tenant).map(s=>({ id:shopRouteId(s),shop_id:s.id,shop:s.name,
       config:s.cdp,login_status:s.login_status,connection:s.connection,verified_at:s.verified_at,
@@ -1620,7 +1640,7 @@ class Ali1688Service {
         throw Object.assign(new Error("找不到指定的 1688 店铺账号。"), { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
-    const options=input.share_new ? {interval_hours:1,max_pages:5,max_products:100,...input,include_details:false,ingest_to_pool:false} : input;
+    const options=input.share_new ? {interval_hours:1,max_pages:1,max_products:40,...input,include_details:false,ingest_to_pool:false} : input;
     return this.repository.saveCompetitor(null, { ...options, company_url: companyUrl }, tenantId);
   }
 
@@ -1769,7 +1789,7 @@ class Ali1688Service {
       const result = await this.clientFor(shop).scrapeCompany(shop, {
         company_url: targetUrl,
         ...(input.share_new && {recent_since:previousDay()}),
-        max_pages: input.max_pages || 2,
+        max_pages: input.max_pages || 1,
         max_products: input.max_products || 40,
         include_details: Boolean(input.include_details),
         detail_limit: input.detail_limit || 5
@@ -1794,7 +1814,10 @@ class Ali1688Service {
       let feed;
       if (this.feed && (input.share_new || result?.stats?.source==="shop_json" || result?.stats?.source==="visible_cards")) {
         checkTemplate();
-        const merged=await this.feed.merge(targetUrl,company.company_name,products,checkTemplate);
+        const feedTarget = company.shop_url && !/^https:\/\/detail\.1688\.com\//i.test(company.shop_url)
+          ? company.shop_url
+          : targetUrl;
+        const merged=await this.feed.merge(feedTarget,company.company_name,products,checkTemplate);
         feed=merged.stats;
         if (input.share_new) products=merged.list;
       }

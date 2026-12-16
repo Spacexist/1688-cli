@@ -297,7 +297,7 @@ export function renderScrapeTemplateModal(tpl = null) {
         </div>
         <div class="ov-field full">
           <label>目标 1688 竞对店铺 URL *</label>
-          <input class="ov-input" type="url" name="company_url" value="${esc(tpl?.company_url || "")}" placeholder="https://shopxxxx.1688.com/" required>
+          <input class="ov-input" type="url" name="company_url" value="${esc(tpl?.company_url || "")}" placeholder="https://shopxxxx.1688.com/ 或 https://detail.1688.com/offer/xxx.html" required>
         </div>
         <div class="ov-field">
           <label>执行采集账号</label>
@@ -312,13 +312,13 @@ export function renderScrapeTemplateModal(tpl = null) {
             ${[0,1,6,12,24].map(h => `<option value="${h}" ${(tpl?.interval_hours ?? 1) === h ? "selected" : ""}>${h ? "每 " + h + " 小时" : "关闭，仅手动采集"}</option>`).join("")}
           </select>
         </div>
-        <div class="ov-field">
-          <label>翻页数 (1-5)</label>
-          <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 5)}">
-        </div>
+        ${compact ? "" : `<div class="ov-field">
+          <label>翻页数 (1-5，默认 1)</label>
+          <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 1)}">
+        </div>`}
         <div class="ov-field">
           <label>商品上限 (1-100)</label>
-          <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 100)}">
+          <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 40)}">
         </div>
         ${compact ? "" : `<div class="ov-field">
           <label>详情图采样上限 (1-10)</label>
@@ -327,7 +327,7 @@ export function renderScrapeTemplateModal(tpl = null) {
       </div>
 
       ${compact ? `<input type="hidden" name="share_new" value="1">
-        <div class="ov-list-item">按北京时间检查今天和昨天的新品。只保存标题、价格和主图，全站可见，不写入工作区商品库。</div>` : `<div class="ov-row wrap" style="gap:16px;">
+        <div class="ov-list-item">后端默认只抓第 1 页（拿今天及最新新品），仅保存标题（listing）、价格（price）和主图（image），不进详情页、不写入工作区商品库。</div>` : `<div class="ov-row wrap" style="gap:16px;">
         <label class="ov-row" style="font-size:12px;cursor:pointer;">
           <input type="checkbox" name="include_details" ${tpl?.include_details ? "checked" : ""}> 抓取商品详情页
         </label>

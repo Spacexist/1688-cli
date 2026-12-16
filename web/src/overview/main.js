@@ -522,7 +522,7 @@ function bindEvents() {
     if(manage) await load1688Data();
     else await loadArrivals();
     renderActiveView();
-  });
+  }, openDrawerHtml);
   main?.addEventListener("click", async e => {
     const goNav = e.target.closest("[data-go-nav]");
     if (goNav) { navigate(goNav.dataset.goNav); return; }
@@ -910,6 +910,7 @@ function bindEvents() {
         const tplId = form.dataset.tplId;
         const interval = Number(fd.get("interval_hours") || 0);
         if (interval && !fd.get("shop_id")) return toast("请指定用于定时检查的店铺账号", "warn");
+        const rawMaxPages = fd.get("max_pages");
         const payload = {
           name: String(fd.get("name") || "").trim(),
           interval_hours: interval,
@@ -917,8 +918,8 @@ function bindEvents() {
           category: String(fd.get("category") || "").trim(),
           company_url: String(fd.get("company_url") || "").trim(),
           shop_id: fd.get("shop_id") ? Number(fd.get("shop_id")) : null,
-          max_pages: Number(fd.get("max_pages") || 2),
-          max_products: Number(fd.get("max_products") || 24),
+          ...(rawMaxPages !== null && String(rawMaxPages).trim() !== "" ? { max_pages: Number(rawMaxPages) } : {}),
+          max_products: Number(fd.get("max_products") || 40),
           detail_limit: Number(fd.get("detail_limit") || 5),
           include_details: Boolean(form.querySelector("[name=include_details]")?.checked),
           ingest_to_pool: Boolean(form.querySelector("[name=ingest_to_pool]")?.checked),
