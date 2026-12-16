@@ -16,13 +16,165 @@ function deltaSpan(v) {
   return `<span class="ov-metric-delta ${n < 0 ? "is-neg" : ""}">${n > 0 ? "+" : ""}${n.toFixed(1)}%</span>`;
 }
 
+function numCell(v) {
+  return v === null || v === undefined ? "—" : fmtNum(v);
+}
+
+function renderHourlyDualSvg(hourly) {
+  const pair = hourly?.gmv || hourly?.uv || null;
+  if (!pair || (!pair.current?.length && !pair.yesterday?.length)) {
+    return '<div class="ov-empty" style="padding:18px 0;">暂无今日分时数据，同步卖家或生意参谋后显示</div>';
+  }
+  const now = pair.current || [];
+  const prev = pair.yesterday || [];
+  const peak = Math.max(...now.filter(Number.isFinite), ...prev.filter(Number.isFinite), 1);
+  const x = i => 8 + (i * 584) / Math.max(1, Math.max(now.length, prev.length, 24) - 1);
+  const y = v => 104 - (92 * Number(v || 0)) / peak;
+  const pathOf = arr => arr.map((v, i) => v == null ? "" : `${arr[i - 1] == null ? "M" : "L"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+  return `<svg class="ov-cockpit-svg" viewBox="0 0 600 116" preserveAspectRatio="none" role="img" aria-label="今日与昨日分时走势">
+    <path d="M8 12H592M8 43H592M8 74H592M8 104H592" stroke="var(--border)" stroke-dasharray="3 4"/>
+    <path d="${pathOf(prev)}" fill="none" stroke="var(--text-3)" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+    <path d="${pathOf(now)}" fill="none" stroke="var(--text-1)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <div class="ov-cockpit-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>`;
+}
+
+function renderSingleShopCockpit(shops, ops) {
+  if (!shops.length) {
+    return `<section class="ov-card"><div class="ov-empty">尚未接入 1688 店铺，请先前往「多店管理」绑定店铺。</div></section>`;
+  }
+  const activeId = Number(store.opsShopId || ops?.cockpit?.shop?.shop_id || shops[0].id);
+  const shopRow = (ops?.shops || []).find(s => Number(s.shop_id) === activeId) || ops?.cockpit?.shop || null;
+  const shopMeta = shops.find(s => Number(s.id) === activeId) || shops[0];
+  const sellerSnap = (store.seller?.summaries || []).find(s => Number(s.shop_id) === activeId) || null;
+  const groups = sellerSnap?.groups || {};
+  const todo = shopRow?.todo || {
+    shipping: groups.shipping?.value ?? null,
+    urgent: groups.urgent?.value ?? null,
+    urged: groups.urged?.value ?? null,
+    unpaid: groups.unpaid?.value ?? null,
+    refunds: groups.refunds?.value ?? null,
+    low_stock: null,
+    live_offers: sellerSnap?.coverage ?? null
+  };
+  const cockpit = (ops?.cockpit && Number(ops.cockpit.shop?.shop_id) === activeId) ? ops.cockpit : null;
+  const sycm = cockpit?.sycm || {};
+  const lt = sycm.live_today || null;
+  const ly = sycm.live_yesterday || null;
+  const peer = sycm.peer_benchmark || null;
+  const rank = sycm.shop_rank || shopRow?.shop_rank || null;
+  const diagItems = (cockpit?.items || []).filter(it => it.reveal_cnt >= 10 || it.uv > 0).slice(0, 6);
+  const sellerSugs = (cockpit?.seller_suggestions || []).slice(0, 6);
+
+  const funnelRows = peer ? [
+    ["展现", peer.reveal?.mine ?? shopRow?.reveal_cnt ?? 0, peer.reveal?.peer ?? null, peer.reveal?.grade || ""],
+    ["访客", peer.uv?.mine ?? shopRow?.uv ?? 0, peer.uv?.peer ?? null, peer.uv?.grade || ""],
+    ["点击率", peer.ctr?.mine != null ? `${peer.ctr.mine}%` : `${Number(shopRow?.ctr || 0).toFixed(2)}%`, peer.ctr?.peer != null ? `${peer.ctr.peer}%` : null, peer.ctr?.grade || ""],
+    ["支付金额", `¥${fmtNum(peer.pay_amt?.mine ?? shopRow?.gmv ?? 0)}`, peer.pay_amt?.peer != null ? `¥${fmtNum(peer.pay_amt.peer)}` : null, peer.pay_amt?.grade || ""]
+  ] : [
+    ["展现", fmtNum(shopRow?.reveal_cnt || 0), null, ""],
+    ["访客", fmtNum(shopRow?.uv || 0), null, ""],
+    ["点击率", `${Number(shopRow?.ctr || 0).toFixed(2)}%`, null, ""],
+    ["支付金额", `¥${fmtNum(shopRow?.gmv || 0)}`, null, ""]
+  ];
+
+  return `
+    <section class="ov-cockpit-bar">
+      <div class="ov-cockpit-shops" role="tablist" aria-label="选择店铺">
+        ${shops.map(s => `<button type="button" class="ov-shop-tab ${Number(s.id) === activeId ? "active" : ""}" data-ops-shop="${esc(s.id)}">
+          <span class="ov-dot ${s.login_status === "online" ? "ok" : "warn"}"></span>${esc(s.name)}
+        </button>`).join("")}
+      </div>
+      <div class="ov-row" style="gap:8px;">
+        <button type="button" class="ov-btn-soft" data-ops-sync-seller="${esc(activeId)}">同步待办</button>
+        <button type="button" class="ov-btn-soft" data-ops-sync-traffic="${esc(activeId)}">同步生意参谋</button>
+      </div>
+    </section>
+
+    <section class="ov-todo-strip" aria-label="今日履约待办">
+      <div class="ov-todo-cell"><span>待发货</span><strong>${numCell(todo.shipping)}</strong><small>催发 ${numCell(todo.urged)}</small></div>
+      <div class="ov-todo-cell ${Number(todo.urgent || 0) > 0 ? "is-warn" : ""}"><span>即将超时</span><strong>${numCell(todo.urgent)}</strong><small>24h 履约</small></div>
+      <div class="ov-todo-cell"><span>待付款</span><strong>${numCell(todo.unpaid)}</strong><small>跟单转化</small></div>
+      <div class="ov-todo-cell ${Number(todo.refunds || 0) > 0 ? "is-err" : ""}"><span>退货退款中</span><strong>${numCell(todo.refunds)}</strong><small>售后处理</small></div>
+      <div class="ov-todo-cell ${Number(todo.low_stock || 0) > 0 ? "is-warn" : ""}"><span>低库存</span><strong>${numCell(todo.low_stock)}</strong><small>在售 ${numCell(todo.live_offers)}</small></div>
+    </section>
+
+    <section class="ov-grid ov-g21">
+      <div class="ov-card">
+        <div class="ov-card-head">
+          <h2 class="ov-card-title">今日实时概况 · ${esc(shopMeta.name)}</h2>
+          ${rank ? `<span class="ov-badge">${esc(rank.cate2 || rank.cate1 || "行业")} 第 ${esc(rank.rank)} 名</span>` : ""}
+        </div>
+        <div class="ov-live-grid">
+          <div><small>今日成交</small><strong>${lt ? `¥${fmtNum(lt.gmv)}` : `¥${fmtNum(shopRow?.gmv || 0)}`}</strong><span>${ly ? `昨 ¥${fmtNum(ly.gmv)}` : `${store.trendDays}日累计`}</span></div>
+          <div><small>支付订单</small><strong>${lt ? fmtNum(lt.orders) : fmtNum(shopRow?.order_count || 0)}</strong><span>${ly ? `昨 ${fmtNum(ly.orders)}` : `${store.trendDays}日累计`}</span></div>
+          <div><small>实时访客</small><strong>${lt ? fmtNum(lt.uv) : fmtNum(shopRow?.uv || 0)}</strong><span>${ly ? `昨 ${fmtNum(ly.uv)}` : `${store.trendDays}日累计`}</span></div>
+          <div><small>实时浏览</small><strong>${lt ? fmtNum(lt.pv) : fmtNum(shopRow?.pv || 0)}</strong><span>${ly ? `昨 ${fmtNum(ly.pv)}` : `${store.trendDays}日累计`}</span></div>
+        </div>
+        ${renderHourlyDualSvg(sycm.hourly || groups.hour?.value)}
+      </div>
+
+      <div class="ov-card">
+        <div class="ov-card-head">
+          <h2 class="ov-card-title">店铺诊断漏斗</h2>
+          <span style="font-size:11.5px;color:var(--text-3);">${store.trendDays}日对比</span>
+        </div>
+        <div class="ov-funnel-list">
+          ${funnelRows.map(([label, mine, peerVal, grade]) => `
+            <div class="ov-funnel-row">
+              <div class="ov-funnel-k">${esc(label)}</div>
+              <div class="ov-funnel-v">
+                <strong>${esc(typeof mine === "number" ? fmtNum(mine) : mine)}</strong>
+                ${peerVal != null ? `<small>同行 ${esc(typeof peerVal === "number" ? fmtNum(peerVal) : peerVal)}</small>` : ""}
+              </div>
+              ${grade ? `<span class="ov-badge">${esc(grade)}</span>` : ""}
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </section>
+
+    ${(diagItems.length || sellerSugs.length) ? `
+      <section class="ov-card">
+        <div class="ov-card-head">
+          <h2 class="ov-card-title">单店核心与诊断商品</h2>
+          <button type="button" class="ov-btn-soft" data-go-nav="seller">全部商品 ${SVG_ARROW_UR}</button>
+        </div>
+        <div class="ov-list">
+          ${diagItems.map(it => {
+            const href = safeUrl(it.detail_url || (it.offer_id ? `https://detail.1688.com/offer/${it.offer_id}.html` : ""));
+            return `<div class="ov-list-item">
+              <div class="ov-row" style="min-width:0;flex:1;">
+                <div class="ov-thumb">${safeUrl(it.image_url) ? `<img src="${esc(safeUrl(it.image_url))}" alt="" loading="lazy">` : SVG_PRODUCT_FALLBACK}</div>
+                <div style="min-width:0;">
+                  <div class="ov-ellipsis" style="font-weight:500;">${esc(it.title)}</div>
+                  <div class="ov-mono" style="font-size:11.5px;color:var(--text-3);">展现 ${fmtNum(it.reveal_cnt)} · UV ${fmtNum(it.uv)} · CTR ${esc(it.ctr)}% · 成交 ¥${fmtNum(it.pay_amt)}</div>
+                </div>
+              </div>
+              ${href ? `<a class="ov-btn-soft" href="${esc(href)}" target="_blank" rel="noopener noreferrer">原品 ${SVG_ARROW_UR}</a>` : ""}
+            </div>`;
+          }).join("")}
+          ${sellerSugs.map(it => `<div class="ov-list-item">
+            <div style="min-width:0;flex:1;">
+              <div class="ov-ellipsis" style="font-weight:500;">${esc(it.title || it.offer_id)}</div>
+              <div style="font-size:11.5px;color:var(--warn);">${esc((it.tasks?.names || []).join(" · "))}</div>
+            </div>
+            <span class="ov-mono" style="font-size:11.5px;color:var(--text-3);">库存 ${numCell(it.stock)}</span>
+          </div>`).join("")}
+        </div>
+      </section>
+    ` : ""}
+  `;
+}
+
 export function renderDashboardView() {
-  const ov = store.trafficOverview || {};
+  const ops = store.opsOverview || null;
+  const ov = ops || store.trafficOverview || {};
   const trSum = ov.summary || {};
-  const peer = ov.peer_benchmark || {};
-  const lt = ov.live_today || null;
-  const ly = ov.live_yesterday || null;
-  const rank = ov.shop_rank || null;
+  const peer = (ops?.cockpit?.sycm?.peer_benchmark || ov.peer_benchmark) || {};
+  const lt = (ops?.cockpit?.sycm?.live_today || ov.live_today) || null;
+  const ly = (ops?.cockpit?.sycm?.live_yesterday || ov.live_yesterday) || null;
+  const rank = (ops?.cockpit?.sycm?.shop_rank || ov.shop_rank) || null;
 
   const shops = store.shops || [];
   const hasShops = shops.length > 0;
@@ -54,6 +206,8 @@ export function renderDashboardView() {
   const trendMetric = ["gmv", "uv", "reveal", "orders"].includes(store.trendTab) ? store.trendTab : "gmv";
   const trendSvg = hasShops ? renderMultiShopTrafficSvg(ov, 155, trendMetric) : "";
   const hasAlerts = Boolean(anomalies.length || warnShops.length || failedPub.length || lowCtrItems.length);
+  const totalShipping = trSum.todo?.shipping ?? (store.seller?.summaries || []).reduce((acc, s) => acc + Number(s.groups?.shipping?.value || 0), 0);
+  const totalUrgent = trSum.todo?.urgent ?? (store.seller?.summaries || []).reduce((acc, s) => acc + Number(s.groups?.urgent?.value || 0), 0);
 
   const gmvVal = Number(trSum.gmv || 0);
   const uvVal = Number(trSum.uv || 0);
@@ -64,31 +218,32 @@ export function renderDashboardView() {
   const uvCls = uvVal > 0 ? "" : "is-zero";
   const ctrCls = ctrVal <= 0 ? "is-zero" : (ctrVal < 3 ? "is-warn" : "is-ok");
 
+  const modeHeader = `
+    <div class="ov-mode-bar">
+      <div class="ov-seg" role="tablist" aria-label="经营视角">
+        <button type="button" class="${store.opsMode !== "shop" ? "active" : ""}" data-ops-mode="all">全店总览</button>
+        <button type="button" class="${store.opsMode === "shop" ? "active" : ""}" data-ops-mode="shop">单店驾驶舱</button>
+      </div>
+      <div class="ov-seg">
+        <button type="button" class="${store.trendDays === 7 ? "active" : ""}" data-trend-days="7">近 7 天</button>
+        <button type="button" class="${store.trendDays === 30 ? "active" : ""}" data-trend-days="30">近 30 天</button>
+      </div>
+    </div>
+  `;
+
+  if (store.opsMode === "shop") {
+    return `${renderProductionRuns()}${modeHeader}${renderSingleShopCockpit(shops, ops)}`;
+  }
 
   return `
     ${renderProductionRuns()}
+    ${modeHeader}
 
-    ${lt ? `
-      <section class="ov-live-bar">
-        <div class="ov-row wrap" style="gap:16px;">
-          <span class="ov-row" style="gap:6px;font-weight:700;color:var(--ok);"><span class="ov-dot ok"></span>今日实时</span>
-          <span class="ov-live-kv">成交 <b style="color:var(--accent-copper);">¥${fmtNum(lt.gmv)}</b>${ly ? `<small>昨 ¥${fmtNum(ly.gmv)}</small>` : ""}</span>
-          <span class="ov-live-kv">访客 <b>${fmtNum(lt.uv)}</b>${ly ? `<small>昨 ${fmtNum(ly.uv)}</small>` : ""}</span>
-          <span class="ov-live-kv">浏览 <b>${fmtNum(lt.pv)}</b>${ly ? `<small>昨 ${fmtNum(ly.pv)}</small>` : ""}</span>
-          <span class="ov-live-kv">订单 <b>${fmtNum(lt.orders)}</b>${ly ? `<small>昨 ${fmtNum(ly.orders)}</small>` : ""}</span>
-        </div>
-        <div class="ov-row" style="gap:8px;">
-          ${rank ? `<span class="ov-badge ac">${esc(rank.cate2 || rank.cate1)} · 第 ${esc(rank.rank)} 名</span>` : ""}
-          <button class="ov-btn-soft" type="button" data-go-nav="traffic">流量诊断 ${SVG_ARROW_UR}</button>
-        </div>
-      </section>
-    ` : ""}
-
-    <!-- Row 1: Compact Unified 4-Cell Glass Metric Ribbon (Zero Semantic-Color Noise) -->
+    <!-- Row 1: Compact Unified Monochrome Metric Ribbon -->
     <section class="ov-metric-ribbon" aria-label="核心经营指标">
       <div class="ov-metric-cell is-click" data-go-nav="traffic">
         <div class="ov-metric-main">
-          <span class="ov-metric-label">GMV · ${store.trafficDays}日</span>
+          <span class="ov-metric-label">全店 GMV · ${store.trafficDays}日</span>
           <div class="ov-metric-val-row">
             <span class="ov-metric-val ${gmvCls}">¥${fmtNum(gmvVal)}</span>
             ${deltaSpan(trSum.gmv_delta_pct)}
@@ -99,7 +254,7 @@ export function renderDashboardView() {
 
       <div class="ov-metric-cell is-click" data-go-nav="traffic">
         <div class="ov-metric-main">
-          <span class="ov-metric-label">访客 · ${store.trafficDays}日</span>
+          <span class="ov-metric-label">全店访客 · ${store.trafficDays}日</span>
           <div class="ov-metric-val-row">
             <span class="ov-metric-val ${uvCls}">${fmtNum(uvVal)}</span>
             ${deltaSpan(trSum.uv_delta_pct ?? peer.uv?.delta_pct)}
@@ -116,6 +271,16 @@ export function renderDashboardView() {
           </div>
         </div>
         <span class="ov-metric-meta">转化 ${payRateVal.toFixed(2)}%</span>
+      </div>
+
+      <div class="ov-metric-cell is-click" data-ops-mode="shop">
+        <div class="ov-metric-main">
+          <span class="ov-metric-label">总待发货</span>
+          <div class="ov-metric-val-row">
+            <span class="ov-metric-val ${totalUrgent > 0 ? "is-warn" : ""}">${fmtNum(totalShipping)}</span>
+          </div>
+        </div>
+        <span class="ov-metric-meta">${totalUrgent > 0 ? `超时风险 ${totalUrgent}` : `${shops.length} 家店铺`}</span>
       </div>
 
       <div class="ov-metric-cell is-click" data-go-nav="products">

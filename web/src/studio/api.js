@@ -50,6 +50,22 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/compose`, payload);
     },
 
+    saveCustomCoverTemplate(payload) {
+      return api.post("/canvas/cover-templates", payload);
+    },
+
+    deleteCustomCoverTemplate(templateId) {
+      return api.delete(`/canvas/cover-templates/${encodeURIComponent(templateId)}`);
+    },
+
+    composeCover(payload) {
+      return api.post("/production/images/compose", payload);
+    },
+
+    adoptCover(payload) {
+      return api.post("/production/images/adopt", payload);
+    },
+
     attachScene(platform, platformId, payload) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/stages/images`, payload);
     },

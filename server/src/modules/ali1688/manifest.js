@@ -170,6 +170,24 @@ function createAli1688Module({ ali1688Service, ali1688Controller, ali1688Process
       });
 
       registry.register({
+        name: "ali1688.operations_overview",
+        module: "ali1688",
+        title: "Get Converged 1688 Operations Overview",
+        description: "Return unified all-shops overview (GMV, UV, CTR, conversion, total pending shipments) and single-shop cockpit (daily order todos, SYCM live/hourly trends, peer funnel benchmark, and diagnostic items).",
+        scope: "ali1688:read",
+        risk: "read",
+        idempotent: true,
+        inputSchema: z.object({
+          days: z.union([z.literal(7), z.literal(30)]).optional(),
+          shop_id: z.number().int().positive().optional()
+        }),
+        handler: async (input, ctx) => ali1688Service.getOperationsOverview({
+          days: input.days || 7,
+          shop_id: input.shop_id || null
+        }, ctx.tenantId)
+      });
+
+      registry.register({
         name: "ali1688.traffic_overview",
         module: "ali1688",
         title: "Get 1688 Multi-Shop Traffic Overview",

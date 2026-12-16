@@ -134,11 +134,18 @@ const syncTrafficSchema = z.object({
 });
 
 const arrivalsQuery = z.strictObject({
-  period: z.enum(["today","yesterday","recent","history"]).optional(),
+  period: z.enum(["today","yesterday","recent","7d","30d","history"]).optional(),
+  days: z.coerce.number().int().min(1).max(365).optional(),
+  date_from: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "起始日期格式需为 YYYY-MM-DD").optional(),
+  date_to: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "截止日期格式需为 YYYY-MM-DD").optional(),
   signal: z.enum(["all","resonance","pulse","gap","threat","owned"]).optional(),
   page: z.coerce.number().int().min(1).max(100000).optional(),
   source: z.string().trim().max(253).optional(),
   q: z.string().trim().max(100).optional()
+});
+const operationsOverviewQuerySchema = z.strictObject({
+  days: z.coerce.number().int().refine(v => v === 7 || v === 30, "仅支持 7 天或 30 天").optional(),
+  shop_id: z.coerce.number().int().positive().optional()
 });
 const competitorQuerySchema = z.object({
   view: z.enum(["latest", "new", "history"]).optional(),
@@ -207,7 +214,7 @@ module.exports = {
   minOrderSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
-  arrivalsQuery, competitorQuerySchema, scrapeTemplateSchema,
+  arrivalsQuery, operationsOverviewQuerySchema, competitorQuerySchema, scrapeTemplateSchema,
   updateScrapeTemplateSchema,
   runBatchTemplatesSchema
 };

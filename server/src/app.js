@@ -41,6 +41,8 @@ const { CanvasBoardService } = require("./services/canvas-board.service");
 const { ImageProductionService } = require("./services/image-production.service");
 const { StudioService } = require("./services/studio.service");
 const { createStudioRouter } = require("./routes/studio.routes");
+const { DerivationService } = require("./services/derivation.service");
+const { createDerivationsModule } = require("./modules/derivations/manifest");
 const { getDistribution } = require("./services/cli-distribution");
 const { CanvasBoardController } = require("./controllers/canvas-board.controller");
 const { Ali1688Repository } = require("./repositories/ali1688.repository");
@@ -296,6 +298,7 @@ function createApp(appOptions) {
     db, products, images, imageProduction, toolbox, events,
     categoryTemplates:ali1688Service.listing.modules
   });
+  const derivationService = new DerivationService({ db, toolbox, images, events });
 
   const app = express();
   app.disable("x-powered-by");
@@ -321,6 +324,7 @@ function createApp(appOptions) {
   app.locals.canvasBoard = canvasBoardService;
   app.locals.imageProduction = imageProduction;
   app.locals.studio = studioService;
+  app.locals.derivations = derivationService;
   app.locals.ali1688 = ali1688Service;
   app.locals.ali1688ProcessManager = ali1688ProcessManager;
 
@@ -398,6 +402,10 @@ function createApp(appOptions) {
       ali1688Service,
       ali1688Controller,
       ali1688ProcessManager,
+      authMiddleware
+    }))
+    .register(createDerivationsModule({
+      derivations: derivationService,
       authMiddleware
     }));
 

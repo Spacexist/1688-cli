@@ -335,10 +335,16 @@ class CompetitorFeed {
     return map;
   }
 
-  list({ period = "recent", source = "", q = "", page = 1, signal = "all" } = {}, now = Date.now(), options = {}) {
+  list({ period = "recent", days = null, date_from = "", date_to = "", source = "", q = "", page = 1, signal = "all" } = {}, now = Date.now(), options = {}) {
     const today = day(now), yesterday = previousDay(now);
+    const d7Start = day(now - 6 * 86400000);
+    const d30Start = day(now - 29 * 86400000);
+    const dateFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(date_from || "")) ? String(date_from) : "";
+    const dateTo = /^\d{4}-\d{2}-\d{2}$/.test(String(date_to || "")) ? String(date_to) : "";
+    const customDays = Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 365 ? Number(days) : null;
+    const hasCustomRange = Boolean(dateFrom || dateTo || customDays);
     const hasOwnCatalog = Array.isArray(options.ownProducts);
-    const key = JSON.stringify([today, period, source, q, page, signal]);
+    const key = JSON.stringify([today, period, customDays, dateFrom, dateTo, source, q, page, signal]);
     if (!hasOwnCatalog) {
       const cached = this.cache.get(key);
       if (cached && cached.expires > now) return cached.data;
@@ -347,17 +353,48 @@ class CompetitorFeed {
     const where = ["1"], args = [];
     if (q) { where.push("(instr(lower(listing),lower(?)) OR offer_id=?)"); args.push(q, q); }
     if (source) { where.push("source=?"); args.push(source); }
-    const counts = this.db.prepare(`SELECT count(*) AS history,
+    const rawCounts = this.db.prepare(`SELECT count(*) AS history,
       count(*) FILTER(WHERE substr(published,1,10)=?) AS today,
-      count(*) FILTER(WHERE substr(published,1,10)=?) AS yesterday
-      FROM shared_1688_listings WHERE ${where.join(" AND ")}`).get(today, yesterday, ...args);
-    counts.recent = counts.today + counts.yesterday;
+      count(*) FILTER(WHERE substr(published,1,10)=?) AS yesterday,
+      count(*) FILTER(WHERE substr(published,1,10)>=?) AS d7,
+      count(*) FILTER(WHERE substr(published,1,10)>=?) AS d30
+      FROM shared_1688_listings WHERE ${where.join(" AND ")}`).get(today, yesterday, d7Start, d30Start, ...args);
+    const counts = {
+      history: rawCounts.history,
+      today: rawCounts.today,
+      yesterday: rawCounts.yesterday,
+      recent: rawCounts.today + rawCounts.yesterday
+    };
+    const range_counts = { d7: rawCounts.d7, d30: rawCounts.d30 };
 
     const periodWhere = [...where], periodArgs = [...args];
-    if (period !== "history") {
+    if (dateFrom || dateTo) {
+      if (dateFrom) {
+        periodWhere.push("substr(published,1,10)>=?");
+        periodArgs.push(dateFrom);
+      }
+      if (dateTo) {
+        periodWhere.push("substr(published,1,10)<=?");
+        periodArgs.push(dateTo);
+      }
+    } else if (customDays) {
+      const startDay = day(now - (customDays - 1) * 86400000);
+      periodWhere.push("substr(published,1,10)>=?");
+      periodArgs.push(startDay);
+    } else if (period === "7d") {
+      periodWhere.push("substr(published,1,10)>=?");
+      periodArgs.push(d7Start);
+    } else if (period === "30d") {
+      periodWhere.push("substr(published,1,10)>=?");
+      periodArgs.push(d30Start);
+    } else if (period !== "history") {
       periodWhere.push("published>=? AND published<?");
       periodArgs.push(period === "today" ? today : yesterday, period === "yesterday" ? today : day(now + 86400000));
     }
+
+    const matchedTotal = hasCustomRange
+      ? this.db.prepare(`SELECT count(*) AS n FROM shared_1688_listings WHERE ${periodWhere.join(" AND ")}`).get(...periodArgs).n
+      : (period === "7d" ? range_counts.d7 : period === "30d" ? range_counts.d30 : counts[period]);
 
     const allRows = this.db.prepare(`SELECT offer_id,listing,price,shop,source,published,cover,image,
       moq,prev_moq,sales_count,prev_sales_count,sales_delta,prev_price,prev_cover,cover_changed_at,cover_dhash
@@ -383,7 +420,7 @@ class CompetitorFeed {
     const catalogMap = matchTenantCatalog(normalizedRows, options.ownProducts || [], pulseMap);
 
     const signals = {
-      all: counts[period],
+      all: matchedTotal,
       resonance: 0,
       pulse: 0,
       gap: 0,
@@ -436,7 +473,7 @@ class CompetitorFeed {
 
     let items;
     let total;
-    if (signal === "all" && (page - 1) * limit >= normalizedRows.length && counts[period] > normalizedRows.length) {
+    if (signal === "all" && (page - 1) * limit >= normalizedRows.length && matchedTotal > normalizedRows.length) {
       // Beyond the 600-item radar window in deep history pagination: fall back cleanly to DB offset.
       items = this.db.prepare(`SELECT offer_id,listing,price,shop,source,published,cover,image,moq,sales_count
         FROM shared_1688_listings WHERE ${periodWhere.join(" AND ")}
@@ -450,15 +487,16 @@ class CompetitorFeed {
           pulse: buildPulse({ sales_count }),
           catalog: { status: "gap", label: "本店缺口" }
         }));
-      total = counts[period];
+      total = matchedTotal;
     } else {
       items = filtered.slice((page - 1) * limit, page * limit);
-      total = signal === "all" ? counts[period] : filtered.length;
+      total = signal === "all" ? matchedTotal : filtered.length;
     }
 
     const sources = this.db.prepare("SELECT source,shop FROM shared_1688_listings GROUP BY source ORDER BY max(published) DESC").all();
     const data = {
-      today, yesterday, counts, sources, items, page, limit, total,
+      today, yesterday, counts, range_counts, sources, items, page, limit, total,
+      date_from: dateFrom, date_to: dateTo, days: customDays,
       signal, signals, clusters: clusters.slice(0, 12)
     };
     if (!hasOwnCatalog && !q && page === 1 && signal === "all") {

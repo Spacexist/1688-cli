@@ -13,6 +13,7 @@ import {
   findLineage, stripQuery
 } from "./state.js";
 import { renderMainStage, renderDetailSection } from "./view-media.js";
+import { createTemplateDock } from "./template-dock.js";
 import { libraryGroups, renderMediaMode, reviewScenes, stageUrls } from "./media-library.js";
 import { installMediaTools } from "./media-tools.js";
 import { renderSkuSection } from "./view-sku.js";
@@ -26,6 +27,7 @@ const $ = id => document.getElementById(id);
 const state = createStudioState();
 let api = null;
 let notes;
+let templateDock = null;
 let refreshLogistics;
 let openRequest = 0;
 let sse = null;
@@ -300,6 +302,7 @@ function renderWorkspace() {
   $("mobileNotes").disabled = !state.workspace;
   $("workspaceGrid").classList.toggle("no-product", !state.workspace);
   notes.render();
+  templateDock?.render();
   renderSideFooter();
   if (!state.workspace || !state.draft) {
     if ($("workspaceGrid").dataset.pane === "notes") setMobilePane();
@@ -1345,6 +1348,18 @@ async function bootstrap() {
   notes = createReviewNote({
     api, state, showToast,
     onSend: note => submitDecision("changes_requested", "all", note)
+  });
+  templateDock = createTemplateDock({
+    api, state, showToast,
+    renderStage: () => renderMainStage($("sec-images"), state),
+    reloadProduct: (p, id) => openProduct(p, id)
+  });
+  templateDock.bind();
+  document.addEventListener("dblclick", e => {
+    const pin = e.target.closest(".orig-pin-card");
+    if (pin?.dataset.origUrl) {
+      openLightbox([{ url: pin.dataset.origUrl, title: "常驻商品原图", kind: "trio" }], 0);
+    }
   });
   bindEvents();
   connectLiveSse();

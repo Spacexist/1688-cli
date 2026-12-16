@@ -11,6 +11,7 @@ const {
   productionRunSchema, productionRunParams, productionRunQuery, reconcileSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
+  operationsOverviewQuerySchema,
   competitorQuerySchema, scrapeTemplateSchema,
   updateScrapeTemplateSchema,
   runBatchTemplatesSchema
@@ -98,6 +99,7 @@ function createAli1688Router(options = {}) {
   router.post("/1688/shops/:shopId/seller/sync", [...traffic1688, ...scope("ali1688:read")],
     validate(sellerShopSchema, "params"), controller.syncSeller.bind(controller));
 
+  router.get("/1688/overview", read1688, validate(operationsOverviewQuerySchema, "query"), controller.operationsOverview.bind(controller));
   router.get("/1688/traffic/overview", read1688, controller.getTrafficOverview.bind(controller));
   router.post("/1688/traffic/ingest", [...authed, ...scope("ali1688:traffic")], validate(ingestTrafficSchema, "body"), controller.ingestTraffic.bind(controller));
   router.post("/1688/shops/:shopId/traffic/sync", traffic1688, validate(syncTrafficSchema, "body"), controller.syncShopTraffic.bind(controller));

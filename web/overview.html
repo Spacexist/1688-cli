@@ -51,10 +51,15 @@
             <span class="ov-nav-text">商品库</span>
             <span id="navBadgeProducts" class="ov-nav-badge" hidden>0</span>
           </button>
-          <button class="ov-nav-item" data-nav="sourcing" type="button" title="竞对采品">
+          <button class="ov-nav-item" data-nav="sourcing" type="button" title="竞品新品库">
             <svg class="ico" viewBox="0 0 24 24"><path d="M4 9h16l-1.4 11H5.4L4 9Z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/><path d="M9.5 14h5"/></svg>
-            <span class="ov-nav-text">竞对采品</span>
+            <span class="ov-nav-text">竞品新品库</span>
             <span id="navBadgeTemplates" class="ov-nav-badge" hidden>0</span>
+          </button>
+          <button class="ov-nav-item" data-nav="derivations" type="button" title="爆款衍生">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/></svg>
+            <span class="ov-nav-text">爆款衍生</span>
+            <span id="navBadgeDerivations" class="ov-nav-badge" hidden>0</span>
           </button>
           <button class="ov-nav-item" data-nav="publish" type="button" title="03 多店管理">
             <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -91,7 +96,8 @@
             <svg class="ico" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
           </button>
           <nav class="space-switch" aria-label="工作区">
-            <a href="/overview" aria-current="page">经营总览</a>
+            <a id="ovSwMain" href="/overview" aria-current="page">经营总览</a>
+            <a id="ovSwDeriv" href="/overview#derivations" data-nav="derivations">爆款衍生</a>
             <a href="/studio">商品精编</a>
           </nav>
           <h1 id="ovPageTitle" class="space-title" hidden>经营总览</h1>

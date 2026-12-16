@@ -102,3 +102,16 @@ Get-Clipboard -Raw | starspace shop --action cookies --id 1 --stdin --apply --js
 ```
 
 `--clipboard` 和 `--stdin` 二选一，支持请求头和带有 `Cookie:` 前缀的一行文本。重复且值相同的字段会合并，值冲突时停止。重名店铺需指定编号。自动核验通过后才替换登录态，输出不含 Cookie。原有 JSON 文件方式继续可用。请保持该店的专用 Chrome 窗口运行。
+
+### 收敛运营总览与独立爆款衍生
+
+- **全店总览 / 单店驾驶舱**（聚合 SYCM 流量与卖家工作台待办）：
+  ```powershell
+  starspace tool call --name ali1688_operations_overview --json
+  # 指定店铺（单店驾驶舱）: {"days": 7, "shop_id": 1}
+  ```
+- **公共共享新品库按入库日期筛选**：`ali1688_new_arrivals` 除原有 `period`（`recent|today|yesterday|7d|30d|history`）外，支持 `date_from`、`date_to`（`YYYY-MM-DD`）和 `days`（1–365）。
+- **独立「爆款衍生」选图模块**（与商品库隔离）：
+  - `derivations_create`：提交 Agent 批量生成的 `items[]`（或传 `generate: true, count: 5, request_key` 走服务端动态扩容生图池并按张计费/失败自动退费）。
+  - `derivations_append_items`：向已有衍生行追加更多图位（前端默认 5 格，超过自动横向扩展）。
+  - `derivations_list` / `derivations_pick` / `derivations_list_picked` / `derivations_delete`：查看衍生行、读取人工在网页勾选的衍生图用于导出或交给 `starspace init` 进精编台。

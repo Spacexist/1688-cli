@@ -219,6 +219,19 @@ class Ali1688Controller {
     }
   }
 
+  operationsOverview(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const q = request.validatedQuery || request.query || {};
+      const days = Number(q.days) === 30 ? 30 : 7;
+      const shopId = q.shop_id ? Number(q.shop_id) : null;
+      const data = this.service.getOperationsOverview({ days, shop_id: shopId }, tenantId);
+      response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   ingestTraffic(request, response, next) {
     try {
       const tenantId = requireTenantId();

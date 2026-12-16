@@ -6,6 +6,7 @@ import { renderDashboardView } from "./views-dashboard.js";
 import { renderProductDetailDrawer, renderProductsView } from "./views-products.js";
 import { renderShopDelivery, renderPublishMatrixView, renderShopModal, renderTrafficView } from "./views-shops.js";
 import { renderScrapeTemplateModal, renderSourcingView } from "./views-sourcing.js";
+import { renderDerivationsView } from "./views-derivations.js";
 import { browsing, bindArrivals, loadArrivals, renderArrivals, observeCovers, disposeArrivals } from "./arrivals.js";
 
 import { bindSeller, loadSellerOffers, loadSellerSummary, reconcileSellerShop } from "./seller.js";
@@ -15,7 +16,8 @@ const NAV_META = {
   seller: { title: "卖家工作台", sub: "" },
   dashboard: { title: "经营总览", sub: "" },
   products: { title: "1688 商品库", sub: "" },
-  sourcing: { title: "竞对采品", sub: "" },
+  sourcing: { title: "竞品新品库", sub: "" },
+  derivations: { title: "爆款衍生", sub: "" },
   publish: { title: "多店管理", sub: "" },
   traffic: { title: "流量诊断", sub: "" }
 };
@@ -53,6 +55,17 @@ function syncChrome() {
   document.querySelectorAll("[data-nav]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.nav === store.activeNav);
   });
+  const swMain = document.getElementById("ovSwMain");
+  const swDeriv = document.getElementById("ovSwDeriv");
+  if (swMain && swDeriv) {
+    if (store.activeNav === "derivations") {
+      swMain.removeAttribute("aria-current");
+      swDeriv.setAttribute("aria-current", "page");
+    } else {
+      swMain.setAttribute("aria-current", "page");
+      swDeriv.removeAttribute("aria-current");
+    }
+  }
 
   const u = store.profile?.user || {};
   const planEl = document.getElementById("ovPlanBadge");
@@ -90,6 +103,7 @@ function syncChrome() {
   };
   setBadge("navBadgeProducts", Number(store.productSummary?.total || 0));
   setBadge("navBadgeTemplates", store.scrapeTemplates.length);
+  setBadge("navBadgeDerivations", Number(store.derivations?.summary?.picked || 0));
   const activePub = store.publishTasks.filter(t => ["queued", "running", "paused_human", "submitted", "unconfirmed"].includes(t.status)).length;
   setBadge("navBadgePublish", activePub);
   setBadge("navBadgeTraffic", Number(store.trafficOverview?.summary?.low_ctr_count || 0));
@@ -118,6 +132,7 @@ function renderActiveView() {
   else if (nav === "seller") main.innerHTML = renderSeller();
   else if (nav === "products") main.innerHTML = renderProductsView();
   else if (nav === "sourcing") main.innerHTML = browsing()?renderArrivals():renderSourcingView();
+  else if (nav === "derivations") main.innerHTML = renderDerivationsView();
   else if (nav === "publish") {
     const restore = rememberPublisher(main);
     main.innerHTML = renderPublishMatrixView();
@@ -203,18 +218,22 @@ async function load1688Data() {
   const request = ++trafficRequest;
   const tParams = new URLSearchParams({ days: String(store.trafficDays) });
   if (store.trafficShopScope !== "all") tParams.set("shop_id", String(store.trafficShopScope));
-  const [shopsRes, tplRes, jobsRes, coRes, pubRes, trRes, summary] = await Promise.allSettled([
+  const opsParams = new URLSearchParams({ days: String(store.trafficDays) });
+  if (store.opsShopId) opsParams.set("shop_id", String(store.opsShopId));
+  const [shopsRes, tplRes, jobsRes, coRes, pubRes, trRes, opsRes, summary] = await Promise.allSettled([
     api.get("/1688/shops", { skipHydrate: true }),
     api.get("/1688/scrape-templates", { skipHydrate: true }),
     api.get("/1688/scrape-jobs?limit=30", { skipHydrate: true }),
     api.get("/1688/companies", { skipHydrate: true }),
     api.get("/1688/publish-tasks?limit=120", { skipHydrate: true }),
     api.get("/1688/traffic/overview?" + tParams.toString(), { skipHydrate: true }),
+    api.get("/1688/overview?" + opsParams.toString(), { skipHydrate: true }),
     api.post("/1688/matrix/summary", {}, { skipHydrate: true }),
     loadSellerSummary()
   ]);
   if (request !== trafficRequest) return;
   store.matrixSummary = summary.status === "fulfilled" ? summary.value : null;
+  if (opsRes.status === "fulfilled") store.opsOverview = opsRes.value;
   if (shopsRes.status === "fulfilled") store.shops = shopsRes.value?.shops || [];
   const sellerReady = reconcileSellerShop();
   if (tplRes.status === "fulfilled") store.scrapeTemplates = tplRes.value?.templates || [];
@@ -235,7 +254,29 @@ async function load1688Data() {
   scheduleBackgroundPolls();
 }
 
+async function loadDerivations() {
+  store.derivations.loading = true;
+  const q = new URLSearchParams();
+  if (store.derivations.pickedOnly) q.set("picked_only", "1");
+  if (store.derivations.q) q.set("q", store.derivations.q);
+  try {
+    const res = await api.get("/derivations" + (q.toString() ? "?" + q.toString() : ""), { skipHydrate: true });
+    store.derivations.rows = res?.rows || [];
+    store.derivations.total = Number(res?.total || 0);
+    store.derivations.summary = res?.summary || { rows: store.derivations.rows.length, items: 0, picked: 0 };
+  } catch (err) {
+    toast(err.message || "加载爆款衍生失败", "err");
+  } finally {
+    store.derivations.loading = false;
+  }
+}
+
 async function refreshAllData() {
+  if (store.activeNav === "derivations") {
+    await loadDerivations();
+    renderActiveView();
+    return;
+  }
   if (browsing()) {
     await loadArrivals();
     renderActiveView();
@@ -357,6 +398,8 @@ async function navigate(navKey) {
   if (valid === "sourcing") {
     if (!fromFeed) document.getElementById("ovGlobalSearch").value="";
     await loadArrivals({q:document.getElementById("ovGlobalSearch").value.trim().slice(0,100)});
+  } else if (valid === "derivations") {
+    await loadDerivations();
   }
   else if (fromFeed) await Promise.allSettled([load1688Data(),...(["products","publish"].includes(valid)?[]:[loadProducts()])]);
   if (valid === "seller") {
@@ -454,6 +497,14 @@ function bindEvents() {
   });
 
   // Topbar controls
+  document.getElementById("ovSwMain")?.addEventListener("click", e => {
+    e.preventDefault();
+    navigate("dashboard");
+  });
+  document.getElementById("ovSwDeriv")?.addEventListener("click", e => {
+    e.preventDefault();
+    navigate("derivations");
+  });
   document.getElementById("btnOvTheme")?.addEventListener("click", () => {
     setTheme(store.theme === "obsidian" ? "alabaster" : "obsidian");
   });
@@ -523,6 +574,15 @@ function bindEvents() {
     else await loadArrivals();
     renderActiveView();
   }, openDrawerHtml);
+  main?.addEventListener("dblclick", e => {
+    const zoom = e.target.closest("[data-drv-zoom]");
+    const url = zoom?.dataset?.drvZoom;
+    if (!url) return;
+    openModalHtml(`
+      <div class="ov-modal-head"><strong>图片预览</strong><button type="button" class="ov-ico-btn" data-close-modal>✕</button></div>
+      <div class="ov-modal-body" style="text-align:center;"><img src="${esc(url)}" alt="预览" style="max-width:100%;max-height:72vh;border-radius:8px;"></div>
+    `);
+  });
   main?.addEventListener("click", async e => {
     const goNav = e.target.closest("[data-go-nav]");
     if (goNav) { navigate(goNav.dataset.goNav); return; }
@@ -551,6 +611,47 @@ function bindEvents() {
       } else toast("请先添加店铺并检查商品状态", "warn");
       return;
     }
+    // Dashboard converged mode & shop cockpit switches
+    const opsModeBtn = e.target.closest("[data-ops-mode]");
+    if (opsModeBtn) {
+      store.opsMode = opsModeBtn.dataset.opsMode === "shop" ? "shop" : "all";
+      if (store.opsMode === "shop" && !store.opsShopId && store.shops[0]) store.opsShopId = store.shops[0].id;
+      const q = new URLSearchParams({ days: String(store.trendDays) });
+      if (store.opsMode === "shop" && store.opsShopId) q.set("shop_id", String(store.opsShopId));
+      api.get("/1688/overview?" + q.toString(), { skipHydrate: true }).then(d => { store.opsOverview = d; renderActiveView(); }).catch(() => renderActiveView());
+      renderActiveView();
+      return;
+    }
+    const opsShopBtn = e.target.closest("[data-ops-shop]");
+    if (opsShopBtn) {
+      store.opsMode = "shop";
+      store.opsShopId = Number(opsShopBtn.dataset.opsShop);
+      const q = new URLSearchParams({ days: String(store.trendDays), shop_id: String(store.opsShopId) });
+      api.get("/1688/overview?" + q.toString(), { skipHydrate: true }).then(d => { store.opsOverview = d; renderActiveView(); }).catch(() => renderActiveView());
+      renderActiveView();
+      return;
+    }
+    const syncSellerBtn = e.target.closest("[data-ops-sync-seller]");
+    if (syncSellerBtn) {
+      const sid = Number(syncSellerBtn.dataset.opsSyncSeller);
+      syncSellerBtn.disabled = true;
+      api.post(`/1688/shops/${sid}/seller/sync`, {}, { skipHydrate: true })
+        .then(async () => { toast("已同步单店待办与在售数据", "ok"); await load1688Data(); renderActiveView(); })
+        .catch(err => toast(err.message || "同步失败", "err"))
+        .finally(() => { syncSellerBtn.disabled = false; });
+      return;
+    }
+    const syncTrafficBtn = e.target.closest("[data-ops-sync-traffic]");
+    if (syncTrafficBtn) {
+      const sid = Number(syncTrafficBtn.dataset.opsSyncTraffic);
+      syncTrafficBtn.disabled = true;
+      api.post(`/1688/shops/${sid}/traffic/sync`, { days: store.trendDays }, { skipHydrate: true })
+        .then(async () => { toast("已同步生意参谋数据", "ok"); await load1688Data(); renderActiveView(); })
+        .catch(err => toast(err.message || "同步失败", "err"))
+        .finally(() => { syncTrafficBtn.disabled = false; });
+      return;
+    }
+
     // Dashboard trend switches
     const tTab = e.target.closest("[data-trend-tab]");
     if (tTab) { store.trendTab = tTab.dataset.trendTab; renderActiveView(); return; }
@@ -559,15 +660,67 @@ function bindEvents() {
       const days = Number(tDays.dataset.trendDays) === 30 ? 30 : 7;
       const request = ++trafficRequest;
       try {
-        const data = await api.get(`/1688/traffic/overview?days=${days}`, { skipHydrate: true });
+        const q = new URLSearchParams({ days: String(days) });
+        if (store.opsShopId) q.set("shop_id", String(store.opsShopId));
+        const [data, ops] = await Promise.all([
+          api.get(`/1688/traffic/overview?days=${days}`, { skipHydrate: true }),
+          api.get(`/1688/overview?${q.toString()}`, { skipHydrate: true }).catch(() => null)
+        ]);
         if (request !== trafficRequest || store.activeNav !== "dashboard") return;
         store.trendDays = store.trafficDays = days;
         store.trafficOverview = data;
+        if (ops) store.opsOverview = ops;
       } catch {
         toast("未能切换趋势区间，请重试", "err");
         return;
       }
       renderActiveView();
+      return;
+    }
+
+    // Standalone Derivations actions
+    const drvFilter = e.target.closest("[data-drv-filter]");
+    if (drvFilter) {
+      store.derivations.pickedOnly = drvFilter.dataset.drvFilter === "picked";
+      await loadDerivations();
+      renderActiveView();
+      return;
+    }
+    if (e.target.closest("[data-drv-refresh]")) {
+      await loadDerivations();
+      renderActiveView();
+      return;
+    }
+    if (e.target.closest("[data-drv-copy-cli]")) {
+      const cmd = "starspace cli derivations_list_picked";
+      try { await navigator.clipboard.writeText(cmd); toast("已复制：" + cmd, "ok"); }
+      catch { toast(cmd, "ok"); }
+      return;
+    }
+    const drvDel = e.target.closest("[data-drv-del]");
+    if (drvDel) {
+      if (!confirm("确认删除这条爆款衍生记录？")) return;
+      try {
+        await api.delete(`/derivations/${Number(drvDel.dataset.drvDel)}`);
+        await loadDerivations();
+        renderActiveView();
+        toast("已删除");
+      } catch (err) { toast(err.message || "删除失败", "err"); }
+      return;
+    }
+    const drvPick = e.target.closest("[data-drv-pick]");
+    if (drvPick && !drvPick.classList.contains("is-empty")) {
+      const itemId = Number(drvPick.dataset.drvPick);
+      const nextPicked = drvPick.dataset.drvPicked !== "1";
+      try {
+        const res = await api.patch(`/derivations/items/${itemId}/pick`, { picked: nextPicked });
+        if (res?.row) {
+          const idx = store.derivations.rows.findIndex(r => r.id === res.row.id);
+          if (idx >= 0) store.derivations.rows[idx] = res.row;
+        }
+        await loadDerivations();
+        renderActiveView();
+      } catch (err) { toast(err.message || "勾选失败", "err"); }
       return;
     }
 

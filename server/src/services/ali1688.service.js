@@ -1571,6 +1571,97 @@ class Ali1688Service {
     };
   }
 
+  getOperationsOverview(options = {}, explicitTenantId) {
+    const tenantId = requireTenantId(explicitTenantId);
+    const days = Number(options.days) === 30 ? 30 : 7;
+    const shopId = options.shop_id ? Number(options.shop_id) : null;
+    const allTraffic = this.getTrafficOverview({ days, shop_id: null }, tenantId);
+    const sellerRows = this.repository.sellerSummaries(tenantId);
+    const sellerByShop = new Map(sellerRows.map(s => [s.shop_id, s]));
+    const offerStats = this.repository.sellerOfferStats(tenantId);
+    const numVal = (groups, key) => {
+      const v = groups?.[key]?.value;
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    };
+
+    const totalTodo = { shipping: 0, urgent: 0, urged: 0, unpaid: 0, receiving: 0, refunds: 0, low_stock: 0, live_offers: 0, suggestions_count: 0 };
+    const shops = (allTraffic.shops || []).map(sh => {
+      const sl = sellerByShop.get(sh.shop_id) || null;
+      const st = offerStats.get(sh.shop_id) || { live_offers: 0, low_stock: 0, suggestions_count: 0 };
+      const g = sl?.groups || {};
+      const todo = {
+        shipping: numVal(g, "shipping"),
+        urgent: numVal(g, "urgent"),
+        urged: numVal(g, "urged"),
+        unpaid: numVal(g, "unpaid"),
+        receiving: numVal(g, "receiving"),
+        refunds: numVal(g, "refunds"),
+        low_stock: st.low_stock,
+        live_offers: st.live_offers,
+        suggestions_count: st.suggestions_count
+      };
+      for (const k of Object.keys(totalTodo)) {
+        if (typeof todo[k] === "number") totalTodo[k] += todo[k];
+      }
+      return {
+        ...sh,
+        seller_synced_at: sl?.synced_at || "",
+        seller_source: sl?.source || "",
+        todo,
+        day_totals: g.day?.value || null,
+        hourly: g.hour?.value || null
+      };
+    });
+
+    const activeShopId = shopId && shops.some(s => s.shop_id === shopId)
+      ? shopId
+      : (shops[0]?.shop_id || null);
+
+    let cockpit = null;
+    if (activeShopId) {
+      const shopTraffic = shopId
+        ? this.getTrafficOverview({ days, shop_id: activeShopId }, tenantId)
+        : (shops.length === 1 ? allTraffic : this.getTrafficOverview({ days, shop_id: activeShopId }, tenantId));
+      const shopRow = shops.find(s => s.shop_id === activeShopId) || null;
+      let sellerDiagOffers = [];
+      try {
+        sellerDiagOffers = (this.repository.sellerOffers(activeShopId, { filter: "suggestions", page: 1, query: "" }, tenantId)?.items || []).slice(0, 12);
+      } catch {}
+      cockpit = {
+        shop: shopRow,
+        todo: shopRow?.todo || null,
+        sycm: {
+          synced_at: shopTraffic.synced_at || "",
+          live_today: shopTraffic.live_today || null,
+          live_yesterday: shopTraffic.live_yesterday || null,
+          peer_benchmark: shopTraffic.peer_benchmark || null,
+          shop_rank: shopTraffic.shop_rank || null,
+          flow_sources: shopTraffic.flow_sources || [],
+          search_keywords: shopTraffic.search_keywords || [],
+          anomalies: shopTraffic.anomalies || [],
+          day_totals: shopRow?.day_totals || null,
+          hourly: shopRow?.hourly || null
+        },
+        items: (shopTraffic.items || []).slice(0, 20),
+        seller_suggestions: sellerDiagOffers
+      };
+    }
+
+    return {
+      mode: shopId ? "shop" : "all",
+      days,
+      labels: allTraffic.labels,
+      synced_at: allTraffic.synced_at || "",
+      summary: {
+        ...allTraffic.summary,
+        todo: totalTodo
+      },
+      shops,
+      items: (allTraffic.items || []).slice(0, 30),
+      cockpit
+    };
+  }
+
   getScrapeJob(jobId, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const job = this.repository.findScrapeJob(jobId, tenantId);
@@ -1880,6 +1971,17 @@ class Ali1688Service {
           last_status: status,
           last_count: boundedProducts.length
         }, tenantId);
+        // Cache resolved real shop URL on templates created from a detail.1688.com/offer/ link
+        // so subsequent hourly polls skip redundant offer-page resolution.
+        if (/^https:\/\/detail\.1688\.com\/offer\//i.test(targetUrl) &&
+            company.shop_url && /^https:\/\/[\w.-]+\.1688\.com\//i.test(company.shop_url) &&
+            !/^https:\/\/detail\.1688\.com\//i.test(company.shop_url)) {
+          try {
+            this.repository.saveCompetitor(input.template_id, {
+              company_url: normalize1688CompanyUrl(company.shop_url)
+            }, tenantId);
+          } catch {}
+        }
       }
       this._publish({
         resource: "ali1688",

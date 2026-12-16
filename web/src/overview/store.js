@@ -35,6 +35,9 @@ export const store = {
   // Overview Preferences
   trendTab: "gmv", // "gmv" | "uv" | "reveal" | "orders"
   trendDays: 7, // 7 | 30
+  opsMode: "all", // "all" | "shop"
+  opsShopId: null,
+  opsOverview: null,
 
   // Products
   products: [],
@@ -78,6 +81,9 @@ export const store = {
   // Operations, Pricing & 3D Schemes
   opsSettings: { fxRate: 7.24, logisticsPerKg: 60, adRate: 0.05, expenses: [], inventory: [], productPricing: {} },
   pricingProducts: [],
+
+  // Standalone Hot-Product Derivations
+  derivations: { rows: [], total: 0, pickedOnly: false, q: "", loading: false, summary: { rows: 0, items: 0, picked: 0 } },
 };
 
 export function on(type, fn) {

@@ -51,16 +51,17 @@
       <div class="tb-center">
         <nav class="space-switch" aria-label="工作区">
           <a id="backOverview" href="/overview">经营总览</a>
+          <a href="/overview#derivations">爆款衍生</a>
           <a href="/studio" aria-current="page">商品精编</a>
         </nav>
       </div>
 
       <div class="tb-right">
-        <div id="stAgentBadge" class="agent-pill is-offline" title="当 Agent 运行 starspace review wait 时实时亮绿并同步接收退回意见">
+        <div id="stAgentBadge" class="agent-pill is-offline" hidden>
           <span class="live-dot off" id="stAgentDot"></span>
-          <span id="stAgentText">Agent 离线</span>
+          <span id="stAgentText"></span>
         </div>
-        <button id="btnRefresh" class="icon-btn" type="button" title="从服务器刷新同步">
+        <button id="btnRefresh" class="icon-btn" type="button" title="刷新同步">
           <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         </button>
         <span class="user-chip">
@@ -157,20 +158,23 @@
         </div>
       </section>
 
-      <!-- RIGHT DOCK: Unified Full-Height Note & Submit Panel -->
+      <!-- RIGHT DOCK: Template Studio + Revision & Finalize -->
       <aside id="stNote" class="panel right-dock" aria-labelledby="stNoteTitle" hidden>
-        <header class="dock-header">
-          <div class="dock-title-wrap">
-            <svg class="ico dock-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/><path d="m16 5 3 3M9 15l1-4 8-8a2.12 2.12 0 0 1 3 3l-8 8-4 1Z"/></svg>
-            <label id="stNoteTitle" for="stNoteText">商品笔记</label>
+        <header class="dock-header dock-tabs-head">
+          <div class="dock-tabs" role="tablist" aria-label="右侧工具栏">
+            <button type="button" class="dock-tab active" data-dock-tab="templates" aria-selected="true">套图模板</button>
+            <button type="button" class="dock-tab" data-dock-tab="review" aria-selected="false"><label id="stNoteTitle" for="stNoteText">返工与定稿</label></button>
           </div>
           <span id="stNoteState" class="note-state" role="status"></span>
         </header>
 
-        <div class="dock-body">
+        <div id="stDockTemplates" class="dock-body dock-tpl-body"></div>
+
+        <div id="stDockReview" class="dock-body" hidden>
+          <div class="issue-chips" id="stIssueChips" aria-label="快捷问题标记"></div>
           <div class="note-editor-wrap">
-            <textarea id="stNoteText" maxlength="600" rows="10" spellcheck="false"
-              aria-describedby="stNoteState" placeholder="记下这款商品的问题或修改意见…"></textarea>
+            <textarea id="stNoteText" maxlength="600" rows="9" spellcheck="false"
+              aria-describedby="stNoteState" placeholder="记录当前图位或商品的修改要求…"></textarea>
             <div class="note-meta">
               <span id="stNoteId"></span>
               <span id="stNoteCount">0 / 600</span>

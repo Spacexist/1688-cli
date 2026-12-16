@@ -648,6 +648,11 @@ class StudioService {
       if (product.category_id) workspace.attribute_options=this.categoryTemplates.choices(product,tenantId);
       if (includeCatalog) workspace.attribute_catalog=this.categoryTemplates.catalog(tenantId);
     }
+    if (this.imageProduction?.templates && typeof this.imageProduction.templates.listTemplates === "function") {
+      try {
+        workspace.cover_catalog = this.imageProduction.templates.listTemplates().cover_catalog || null;
+      } catch {}
+    }
     return workspace;
   }
 

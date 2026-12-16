@@ -9,6 +9,7 @@ const modules = [
   require("../server/src/modules/products/manifest").createProductsModule,
   require("../server/src/modules/canvas/manifest").createCanvasModule,
   require("../server/src/modules/ali1688/manifest").createAli1688Module,
+  require("../server/src/modules/derivations/manifest").createDerivationsModule,
 ];
 for (const factory of modules) factory({}).registerCapabilities(registry);
 const tools = registry.toManifest().capabilities;

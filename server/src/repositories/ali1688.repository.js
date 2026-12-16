@@ -283,6 +283,20 @@ class Ali1688Repository {
         ({ shop_id, synced_at, source, coverage, groups: safeJsonParse(groups_json, {}) }));
   }
 
+  sellerOfferStats(explicitTenantId) {
+    const tid = requireTenantId(explicitTenantId);
+    const rows = this.db.prepare(`SELECT shop_id,
+      COUNT(*) AS live_offers,
+      SUM(CASE WHEN json_extract(product,'$.stock')=0 OR json_extract(product,'$.low_stock')=1 THEN 1 ELSE 0 END) AS low_stock,
+      SUM(CASE WHEN json_array_length(tasks,'$.names')>0 THEN 1 ELSE 0 END) AS suggestions_count
+      FROM ali1688_seller_offers WHERE tenant_id=? GROUP BY shop_id`).all(tid);
+    return new Map(rows.map(r => [r.shop_id, {
+      live_offers: Number(r.live_offers || 0),
+      low_stock: Number(r.low_stock || 0),
+      suggestions_count: Number(r.suggestions_count || 0)
+    }]));
+  }
+
   sellerOffer(shopId, offerId, tenantId) {
     const row = this.db.prepare(`SELECT o.*, s.source, s.synced_at
       FROM ali1688_seller_offers o JOIN ali1688_seller_summary s
