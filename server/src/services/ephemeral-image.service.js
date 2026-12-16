@@ -32,7 +32,7 @@ class EphemeralImageService extends ImageCacheService {
   }
   #acceptImage(buffer, inspection, generated) {
     if (!this.assets) return this.#storeInspectedImage(buffer, inspection, generated);
-    // Keep old input/result URLs usable by browser, MCP and Go. Only the URL expires.
+    // Keep old input/result URLs usable by browser, CLI and Go. Only the URL expires.
     return this.assets.save(buffer, inspection, generated).then(() => {
       const { sha256, bytes, mime, width, height } = inspection;
       const id = (generated ? "result-" : "input-") + sha256;

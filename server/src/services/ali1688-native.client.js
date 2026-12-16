@@ -4,8 +4,8 @@ const { withPage, account, loginRequired } = require("./ali1688-page");
 const { inspectDraft, publish } = require("./ali1688-native-offer");
 const { collectCompany } = require("./ali1688-native-company");
 
-// The service chooses a single client before each operation. A CDP failure never
-// restarts the operation over the legacy HTTP adapter.
+const {setShopCookies}=require("./ali1688-cookies");
+
 class NativeShopClient {
   constructor(router) {
     this.router = router;
@@ -33,6 +33,10 @@ class NativeShopClient {
 
   async checkLoginStatus(shop) {
     return { is_logged_in:true, username:await this.page(shop, account) };
+  }
+
+  updateCookies(shop,cookies) {
+    return this.page(shop,page=>setShopCookies(page,cookies));
   }
 
   scrapeCompany(shop, input) {

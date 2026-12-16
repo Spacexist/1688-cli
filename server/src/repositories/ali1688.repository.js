@@ -1,29 +1,10 @@
-const crypto = require("node:crypto");
 const { runInTransaction } = require("../db/sqlite");
 const { requireTenantId, getTenantContext } = require("../db/tenant-context");
 const { CompetitorWatchRepository } = require("./competitor-watch.repository");
 const { ProductionRunRepository } = require("./production-run.repository");
 const { shopBinding } = require("../services/ali1688-draft.service");
-const { encryptText, decryptText } = require("../services/crypto.service");
 
-const ENC_PREFIX = "enc:v1:";
 const SELLING = new Set(["上架中", "已上架", "出售中", "销售中", "在售"]);
-
-function sealField(plain, masterKey) {
-  const text = String(plain || "");
-  if (!text || !masterKey) return text;
-  if (text.startsWith(ENC_PREFIX)) return text;
-  return ENC_PREFIX + encryptText(text, masterKey);
-}
-
-function unsealField(stored, masterKey) {
-  const text = String(stored || "");
-  if (!text) return "";
-  if (!text.startsWith(ENC_PREFIX)) return text;
-  if (!masterKey) return "";
-  try { return decryptText(text.slice(ENC_PREFIX.length), masterKey); }
-  catch (_) { return ""; }
-}
 
 function safeJsonParse(raw, fallback) {
   if (!raw || typeof raw !== "string") return fallback;
@@ -31,22 +12,6 @@ function safeJsonParse(raw, fallback) {
     return JSON.parse(raw);
   } catch (_) {
     return fallback;
-  }
-}
-
-function maskProxy(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return "";
-  try {
-    const u = new URL(text);
-    if (u.username || u.password) {
-      u.username = "***";
-      u.password = "***";
-      return u.toString();
-    }
-    return text;
-  } catch (_) {
-    return "••••••";
   }
 }
 
@@ -82,23 +47,17 @@ function normalizePublishConfig(raw, shopRow) {
   };
 }
 
-function toShopRecord(row, includeSecrets = false, masterKey = "") {
+function toShopRecord(row) {
   if (!row) return null;
   const config = safeJsonParse(row.publish_config_json, {}) || {};
-  const rawToken = unsealField(row.auth_token, masterKey);
-  const rawProxy = unsealField(row.proxy_url, masterKey);
   const record = {
     id: Number(row.id),
     tenant_id: Number(row.tenant_id),
     shop_key: String(row.shop_key),
     name: String(row.name),
-    port: Number(row.port),
-    mcp_url: String(row.mcp_url || ""),
-    has_auth_token: Boolean(rawToken),
-    has_proxy: Boolean(rawProxy),
-    proxy_masked: maskProxy(rawProxy),
-    fp_seed: Number(row.fp_seed || 0),
-    user_data_dir: String(row.user_data_dir || ""),
+    // Refuse automatic conversion of old proxy or remote shop records.
+    has_proxy: Boolean(row.proxy_url),
+    remote_config: Boolean(row.mcp_url && row.mcp_url!=="http://127.0.0.1:"+row.port),
     cdp: safeJsonParse(row.cdp_json, null),
     login_status: String(row.login_status || "unknown"),
     login_username: String(row.login_username || ""),
@@ -109,10 +68,6 @@ function toShopRecord(row, includeSecrets = false, masterKey = "") {
     created_at: row.created_at,
     updated_at: row.updated_at
   };
-  if (includeSecrets) {
-    record.auth_token = rawToken;
-    record.proxy_url = rawProxy;
-  }
   return record;
 }
 
@@ -238,7 +193,6 @@ class Ali1688Repository {
     this.watch = new CompetitorWatchRepository(this.db);
     this.matrix = new (require("./ali1688-matrix.repository").MatrixRepository)(this.db);
     this.production = new ProductionRunRepository(this.db);
-    this.encryptionMasterKey = String(options.encryptionMasterKey || process.env.ENCRYPTION_MASTER_KEY || "");
   }
 
   saveSellerSnapshot(shopId, snapshot, { source, at, startedAt, binding }, explicitTenantId) {
@@ -387,11 +341,8 @@ class Ali1688Repository {
     try {
       const old = this.findShopById(shopId,tenantId);
       if (!old) throw Object.assign(new Error("店铺不存在"),{statusCode:404});
-      // Separate routed adapter from any legacy desktop process still serving the old profile.
-      const port = old.cdp ? old.port : this.allocateAvailablePort(28071);
-      if (config.ip==="127.0.0.1" && (port===config.port || this.db.prepare("SELECT 1 FROM ali1688_shops WHERE port=?").get(config.port))) throw Object.assign(new Error("端口与店铺服务冲突"),{statusCode:409});
-      this.db.prepare("UPDATE ali1688_shops SET cdp_json=?,port=?,mcp_url=?,login_status='unknown',updated_at=? WHERE id=? AND tenant_id=?")
-        .run(JSON.stringify(config),port,"http://127.0.0.1:"+port,new Date().toISOString(),shopId,tenantId);
+      this.db.prepare("UPDATE ali1688_shops SET cdp_json=?,login_status='unknown',verified_at=NULL,updated_at=? WHERE id=? AND tenant_id=?")
+        .run(JSON.stringify(config),new Date().toISOString(),shopId,tenantId);
     } catch (err) {
       if (!String(err.message).includes("idx_shop_cdp_endpoint")) throw err;
       throw Object.assign(new Error("该 CDP 地址和端口已分配给其他实例。"), {statusCode:409,code:"CDP_ENDPOINT_TAKEN"});
@@ -399,21 +350,12 @@ class Ali1688Repository {
     return this.findShopById(shopId,tenantId,true);
   }
 
-  allocateAvailablePort(basePort = 18071) {
-    const used = new Set(
-      this.db.prepare("SELECT port FROM ali1688_shops WHERE port IS NOT NULL UNION SELECT json_extract(cdp_json,'$.port') AS port FROM ali1688_shops WHERE cdp_json IS NOT NULL").all().map((r) => Number(r.port))
-    );
-    let port = Number(basePort || 18071);
-    while (used.has(port) && port < 65000) port += 1;
-    return port;
-  }
-
   listShops(explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const rows = this.db
       .prepare("SELECT * FROM ali1688_shops WHERE tenant_id = ? ORDER BY id ASC")
       .all(tenantId);
-    return rows.map((row) => toShopRecord(row, false, this.encryptionMasterKey));
+    return rows.map((row) => toShopRecord(row));
   }
 
   findShopById(shopId, explicitTenantId, includeSecrets = false) {
@@ -421,7 +363,7 @@ class Ali1688Repository {
     const row = this.db
       .prepare("SELECT * FROM ali1688_shops WHERE id = ? AND tenant_id = ?")
       .get(Number(shopId), tenantId);
-    return toShopRecord(row, includeSecrets, this.encryptionMasterKey);
+    return toShopRecord(row);
   }
 
   findShopByKey(shopKey, explicitTenantId, includeSecrets = false) {
@@ -429,7 +371,7 @@ class Ali1688Repository {
     const row = this.db
       .prepare("SELECT * FROM ali1688_shops WHERE shop_key = ? AND tenant_id = ?")
       .get(String(shopKey), tenantId);
-    return toShopRecord(row, includeSecrets, this.encryptionMasterKey);
+    return toShopRecord(row);
   }
 
   upsertShop(input, explicitTenantId) {
@@ -439,21 +381,6 @@ class Ali1688Repository {
     const existing = this.db
       .prepare("SELECT * FROM ali1688_shops WHERE tenant_id = ? AND shop_key = ?")
       .get(tenantId, shopKey);
-    if (existing?.cdp_json && (input.mcp_url !== existing.mcp_url || input.port !== existing.port)) {
-      throw Object.assign(new Error("已绑定的浏览器请通过 CDP 配置修改。"),{statusCode:409,code:"CDP_BOUND"});
-    }
-    const port = Number(input.port || (existing && existing.port) || this.allocateAvailablePort(18071));
-    const mcpUrl = String(input.mcp_url || (existing && existing.mcp_url) || `http://127.0.0.1:${port}`).trim();
-    const existingToken = unsealField(existing && existing.auth_token, this.encryptionMasterKey);
-    const plainToken = input.auth_token !== undefined
-      ? String(input.auth_token)
-      : (existingToken || crypto.randomBytes(24).toString("hex"));
-    const existingProxy = unsealField(existing && existing.proxy_url, this.encryptionMasterKey);
-    const plainProxy = input.proxy_url !== undefined ? String(input.proxy_url) : existingProxy;
-    const authToken = sealField(plainToken, this.encryptionMasterKey);
-    const proxyUrl = sealField(plainProxy, this.encryptionMasterKey);
-    const fpSeed = input.fp_seed !== undefined ? Number(input.fp_seed || 0) : Number((existing && existing.fp_seed) || 0);
-    const userDataDir = input.user_data_dir !== undefined ? String(input.user_data_dir) : String((existing && existing.user_data_dir) || "");
     const name = String(input.name || (existing && existing.name) || shopKey).trim();
     const prevCfg = safeJsonParse(existing && existing.publish_config_json, {});
     const mergedCfg = input.publish_config ? { ...prevCfg, ...input.publish_config } : prevCfg;
@@ -462,17 +389,16 @@ class Ali1688Repository {
     if (existing) {
       this.db.prepare(
         `UPDATE ali1688_shops
-         SET name = ?, port = ?, mcp_url = ?, auth_token = ?, proxy_url = ?, fp_seed = ?, user_data_dir = ?, publish_config_json = ?, updated_at = ?
+         SET name = ?, publish_config_json = ?, updated_at = ?
          WHERE id = ? AND tenant_id = ?`
-      ).run(name, port, mcpUrl, authToken, proxyUrl, fpSeed, userDataDir, publishConfigJson, now, Number(existing.id), tenantId);
+      ).run(name, publishConfigJson, now, Number(existing.id), tenantId);
       return this.findShopById(existing.id, tenantId, false);
     }
 
     const res = this.db.prepare(
       `INSERT INTO ali1688_shops
-       (tenant_id, shop_key, name, port, mcp_url, auth_token, proxy_url, fp_seed, user_data_dir, login_status, login_username, publish_config_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', '', ?, ?, ?)`
-    ).run(tenantId, shopKey, name, port, mcpUrl, authToken, proxyUrl, fpSeed, userDataDir, publishConfigJson, now, now);
+       (tenant_id, shop_key, name, publish_config_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`).run(tenantId, shopKey, name, publishConfigJson, now, now);
     return this.findShopById(res.lastInsertRowid, tenantId, false);
   }
 

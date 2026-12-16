@@ -8,7 +8,7 @@ const { attachGracefulShutdown } = require("./server-lifecycle");
 const HTTP_REQUEST_TIMEOUT_MS = 660000;
 const HTTP_HEADERS_TIMEOUT_MS = 665000;
 
-/** Start the unified single-port Express workbench + auth + API + MCP gateway server. */
+/** Start the unified single-port Express workbench + auth + API + CLI server. */
 async function startServer() {
   const config = configModule.readServerConfig();
   validateStartupSecurity(config);
@@ -19,7 +19,6 @@ async function startServer() {
     const baseUrl = "http://" + config.server.host + ":" + config.server.port;
     console.log("[StarSpace Cloud] Mode: " + config.runtimeMode);
     console.log("Workbench & API Gateway: " + baseUrl);
-    console.log("Unified MCP Server: " + baseUrl + "/mcp");
     console.log("Database: " + config.storage.dbFilePath);
     console.log("图片存储 " + app.locals.images.storageStatus().label);
   }

@@ -1,4 +1,4 @@
-/** Own overview, 1688 fleet, and MCP governance HTTP endpoints for the admin portal. */
+/** Own overview, 1688 fleet, and CLI governance HTTP endpoints for the admin portal. */
 class OverviewController {
   constructor(context) {
     this.analytics = context.analytics;
@@ -22,12 +22,11 @@ class OverviewController {
     }
   }
 
-  getMcpOverview(request, response, next) {
+  getCliOverview(request, response, next) {
     try {
       const locals = request.app && request.app.locals ? request.app.locals : {};
-      const data = this.analytics.getMcpGovernanceOverview({
+      const data = this.analytics.getCliGovernanceOverview({
         capabilityRegistry: locals.capabilityRegistry || null,
-        mcpClientHub: locals.mcpClientHub || null
       });
       response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
     } catch (error) {

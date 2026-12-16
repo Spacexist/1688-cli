@@ -12,7 +12,7 @@ const { makeTestConfig } = require("./temporary-config.cjs");
 
 test("Overview static routes, dashboard APIs, and templatized 1688 scraping work end-to-end", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "starspace-overview-http-"));
-  const fakeMcpClient = {
+  const fakeCliClient = {
     async checkLoginStatus() { return { is_logged_in: true, username: "fixture" }; },
     async scrapeCompany(_shop, payload) {
       return {
@@ -40,7 +40,7 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
   const app = createApp({
     config: makeTestConfig(tmpDir),
     autoBanLoopback: false,
-    ali1688McpClient: fakeMcpClient,
+    ali1688ShopClient: fakeCliClient,
     ali1688ProcessManager: null
   });
 
@@ -132,7 +132,7 @@ test("Overview static routes, dashboard APIs, and templatized 1688 scraping work
       "/api/v1/workbench?view=summary&limit=20",
       "/api/v1/canvas/boards",
       "/api/v1/canvas/queue",
-      "/api/v1/dev3d/schemes"
+
     ]) {
       const r = await fetch(`${baseUrl}${p}`, { headers: authHeaders(tok1) });
       assert.equal(r.status, 200, `${p} should return 200`);

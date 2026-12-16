@@ -34,7 +34,7 @@ async function serve(config) {
       ({user} = await authService.createUserWithTenantAsync({...credentials, tenantName:"本机测试",planCode:"pro",validDays:365}));
     }
     const key = authService.createApiToken(user.tenant_id, user.id, {
-      name:"Codex local", scopes:["mcp:invoke","account:read","products:read","products:write",
+      name:"StarSpace CLI", scopes:["cli:invoke","account:read","products:read","products:write",
         "ali1688:read","ali1688:scrape","ali1688:publish","ali1688:traffic"]
     });
     save(token, key.plaintext_key);
@@ -94,14 +94,16 @@ async function run() {
   await launch(config);
   const env = { STARSPACE_URL:url, STARSPACE_TOKEN:load(token), STARSPACE_ASSET_DIR:assets,
     STARSPACE_TEMPLATE_FILE:fs.existsSync(templates) ? templates : undefined };
-  const bridge = require("./starspace-mcp.cjs");
+  const commands = require("../cli/local-commands.cjs").makeLocalCommands(env);
   if (mode === "setup" || mode === "check") {
-    const call = bridge.makeBridge(env);
-    const list = await call({jsonrpc:"2.0",id:1,method:"tools/list"});
-    if (!list?.result?.tools?.some(t=>t.name==="canvas_save_product_draft")) throw Error("商品工具未启用。");
-    console.log("StarSpace OK | 4 entry points | "+list.result.tools.length+" operations | "+url+"/overview");
+    const list=await commands("list");
+    if (!list.some(t=>t.name==="canvas_save_product_draft")) throw Error("商品命令未启用。");
+    console.log("StarSpace CLI | "+list.length+" commands | "+url+"/overview");
     return;
   }
-  await bridge.main(env,require("./progressive.cjs").progressive(bridge.makeBridge(env)));
+  Object.assign(process.env,{STARSPACE_URL:url,STARSPACE_TOKEN:env.STARSPACE_TOKEN,STARSPACE_ASSET_DIR:assets});
+  if (env.STARSPACE_TEMPLATE_FILE) process.env.STARSPACE_TEMPLATE_FILE=env.STARSPACE_TEMPLATE_FILE;
+  require("../cli/main.cjs").run(process.argv.slice(2));
+
 }
 run().catch(err => { console.error(err.message); process.exit(1); });

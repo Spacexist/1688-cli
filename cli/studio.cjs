@@ -105,7 +105,6 @@ function createHttpClient(conn) {
       signal: AbortSignal.timeout(timeoutMs)
     });
     const json = await res.json().catch(() => null);
-    if (extra.rpc && json?.jsonrpc === "2.0" && (res.ok || json.error)) return json;
     if (!res.ok || !json?.ok) {
       const error = cliError(
         json?.error?.code || ("HTTP_" + res.status),
@@ -192,7 +191,12 @@ function createHttpClient(conn) {
     return (await uploadImage(target)).image_url;
   }
 
-  return { request, resolveImageRef };
+  return { request, resolveImageRef, localCommands() {
+    return require("./local-commands.cjs").makeLocalCommands({
+      STARSPACE_URL:conn.origin,STARSPACE_TOKEN:conn.token,
+      STARSPACE_ASSET_DIR:process.env.STARSPACE_ASSET_DIR,STARSPACE_TEMPLATE_FILE:process.env.STARSPACE_TEMPLATE_FILE
+    });
+  } };
 }
 
 async function scanImageFolder(dirPath) {

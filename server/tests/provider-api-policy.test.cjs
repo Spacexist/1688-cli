@@ -14,7 +14,7 @@ const { makeTestConfig } = require("./temporary-config.cjs");
 const { TubaAsyncImageService } = require("../src/services/tuba-async-image.service");
 const { DEFAULTS } = require("../../shared/api-policy");
 
-test("HTTP and MCP generation share live admin policy, including zero RPM and changes while polling", async t => {
+test("HTTP and CLI generation share live admin policy, including zero RPM and changes while polling", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "provider-policy-"));
   const config = makeTestConfig(dir);
   config.storage.privateImagesDirectory = path.join(dir, "images");
@@ -32,7 +32,7 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
     username: "policy_test", password: randomUUID() + "Aa1!", planCode: "pro", tenantName: "policy", initialCredits: 1000
   });
   const { plaintext_key: token } = auth.createApiToken(user.tenant_id, user.id, {
-    name: "offline", scopes: ["products:read", "products:write", "canvas:read", "canvas:run", "mcp:invoke"]
+    name: "offline", scopes: ["products:read", "products:write", "canvas:read", "canvas:run", "cli:invoke"]
   });
   const call = async (route, body, headers = {}) => {
     const res = await fetch("http://127.0.0.1:" + server.address().port + route, {
@@ -41,8 +41,8 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
       body: Buffer.isBuffer(body) ? body : JSON.stringify(body), redirect: "error"
     });
     const json = await res.json();
-    assert.ok(res.ok && (json.ok || json.result?.isError === false), JSON.stringify(json));
-    return json.data ?? json.result.structuredContent;
+    assert.ok(res.ok && json.ok, JSON.stringify(json));
+    return json.data;
   };
   const save = patch => auth.updateApiPolicy(patch, user.id, "127.0.0.1");
   assert.deepEqual(auth.getApiPolicy(), { ...DEFAULTS, ...config.api_policy });
@@ -52,7 +52,7 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
   assert.equal(providers.getConfig().api_policy.provider_poll_max_ms, DEFAULTS.provider_poll_max_ms);
   save({ provider_submit_rpm: 1, provider_status_rpm: 1 });
 
-  // Simulated transport and elapsed time only. The queue, policy store, HTTP, MCP and billing are real and isolated.
+  // Simulated transport and elapsed time only. The queue, policy store, HTTP, CLI and billing are real and isolated.
   let now = 0, n = 0, poll = 0;
   const png = createCanvas(96, 96).encodeSync("png");
   const requests = [];
@@ -80,11 +80,11 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
   await call("/api/v1/studio/products", { ...product, product_name: "测试样本", gallery_image_urls: [image.image_url] });
   const base = "/api/v1/production/images";
   const target = { kind: "gallery", index: 0 };
-  for (const request_key of ["http", "mcp", "http-zero"]) {
+  for (const request_key of ["http", "cli", "http-zero"]) {
     const args = { ...product, version: 1, request_key, source: { slot: target }, target,
       prompt: "保留外观", ratio: "1:1", count: 1, max_credits: 100 };
-    let result = request_key === "mcp"
-      ? await call("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "production_images_generate", arguments: args } })
+    let result = request_key === "cli"
+      ? await call("/api/v1/cli/commands/production_images_generate",args)
       : await call(base + "/generate", args);
     for (let i = 0; i < 100 && ["queued", "generating", "running"].includes(result.status); i++) {
       await delay(10);

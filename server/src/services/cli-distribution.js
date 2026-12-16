@@ -7,7 +7,7 @@ const { buffer } = require("node:stream/consumers");
 const root = path.resolve(__dirname, "../../..");
 // Only the HTTP client is public. Never traverse the checkout or include local profiles.
 const sources = ["cli/package.json", "cli/portable.cjs", "cli/main.cjs", "cli/commands.cjs",
-  "cli/console.cjs", "cli/studio.cjs", "cli/studio-input.cjs", "shared/http-client.js", "cli/README.md", "LICENSE"];
+  "cli/local-commands.cjs", "cli/local-product.cjs", "cli/console.cjs", "cli/studio.cjs", "cli/studio-input.cjs", "shared/http-client.js", "cli/README.md", "LICENSE"];
 
 async function buildDistribution() {
   const { TarArchive } = await import("archiver");

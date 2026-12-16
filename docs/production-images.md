@@ -1,12 +1,12 @@
 # 商品制图与选图
 
-关闭画布后，Agent 仍可通过 MCP 或 HTTP 直接生图、套版和采用候选。纯套版用服务器绘图库合成。生图只把指定的原图、可选参考图和提示词交给图片渠道，跳过 VLM、自动分镜和文案。制图过程不会向店铺提交商品。
+关闭画布后，Agent 仍可通过 CLI 或 HTTP 直接生图、套版和采用候选。纯套版用服务器绘图库合成。生图只把指定的原图、可选参考图和提示词交给图片渠道，跳过 VLM、自动分镜和文案。制图过程不会向店铺提交商品。
 
 ## 入口和权限
 
-HTTP 路径统一加 `/api/v1/production/images`。两种入口共用服务和参数校验，需要有效订阅、`allow_toolbox` 和 `products:read`。下表列出附加权限。MCP 还需 `mcp:invoke`。本机轻量入口可用 `lookup` 查询完整操作名，再用 `read` 或 `write` 传入 `action` 和 `args`。
+HTTP 路径统一加 `/api/v1/production/images`。两种入口共用服务和参数校验，需要有效订阅、`allow_toolbox` 和 `products:read`。下表列出附加权限。CLI 还需 `cli:invoke`。本机轻量入口可用 `lookup` 查询完整操作名，再用 `read` 或 `write` 传入 `action` 和 `args`。
 
-| MCP 操作 | HTTP | 附加权限 | 用途 |
+| CLI 操作 | HTTP | 附加权限 | 用途 |
 |---|---|---|---|
 | `production_images_list` | `GET /?platform=1688&platform_id=…` | `canvas:read` | 查最近任务、存储方式和单张积分估价 |
 | `production_images_get` | `GET /:job_id` | `canvas:read` | 查候选图、费用和采用版本 |

@@ -1,8 +1,8 @@
-/** Canonical capability scopes and preset definitions for RBAC + Agent/MCP Scoped Tokens. */
+/** Canonical capability scopes and preset definitions for RBAC + Agent/CLI Scoped Tokens. */
 
 const VALID_SCOPES = Object.freeze([
   "*",
-  "mcp:invoke",
+  "cli:invoke",
   "account:read",
   "products:*",
   "products:read",
@@ -31,25 +31,21 @@ const VALID_SCOPES = Object.freeze([
   "ali1688:approve",
   "ali1688:orders",
   "ali1688:traffic",
-  "dev3d:*",
-  "dev3d:read",
-  "dev3d:write"
 ]);
 
 const VALID_SCOPE_SET = new Set(VALID_SCOPES);
 
 const SCOPE_PRESETS = Object.freeze({
   all: ["*"],
-  readonly_mcp: [
-    "mcp:invoke",
+  readonly_cli: [
+    "cli:invoke",
     "account:read",
     "products:read",
     "canvas:read",
     "ali1688:read",
-    "dev3d:read"
   ],
   canvas_products: [
-    "mcp:invoke",
+    "cli:invoke",
     "account:read",
     "products:read",
     "products:write",
@@ -58,7 +54,7 @@ const SCOPE_PRESETS = Object.freeze({
     "canvas:run"
   ],
   ali1688_ops: [
-    "mcp:invoke",
+    "cli:invoke",
     "account:read",
     "products:read",
     "products:write",
@@ -87,12 +83,14 @@ function normalizeScopes(raw, fallback = ["*"]) {
   const out = [];
   const seen = new Set();
   for (const item of list) {
-    const scope = String(item || "").trim().toLowerCase();
+    // Existing scoped tokens keep their previous command permissions during upgrade.
+    const saved = String(item || "").trim().toLowerCase();
+    const scope = saved==="mcp:invoke" ? "cli:invoke" : saved;
     if (!scope || !VALID_SCOPE_SET.has(scope) || seen.has(scope)) continue;
     seen.add(scope);
     out.push(scope);
   }
-  return out.length ? out : fallback.slice();
+  return list.length ? out : fallback.slice();
 }
 
 /** Test whether grantedScopes satisfies requiredScope (supports "*" and "<domain>:*"). */

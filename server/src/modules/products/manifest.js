@@ -112,16 +112,6 @@ function createProductsModule({ products, studio, imageProduction, productContro
       });
     },
 
-    registerResources(registry) {
-      registry.registerResource({
-        uri: "starspace://products/summary",
-        module: "products",
-        name: "Tenant Product Archive Summary",
-        description: "Paginated summary list of the tenant's saved products.",
-        scope: "products:read",
-        read: async () => products.getWorkbenchSummary({ view: "summary", page: 1, limit: 50 })
-      });
-    }
   };
 }
 

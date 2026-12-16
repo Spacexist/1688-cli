@@ -41,7 +41,6 @@ function createAli1688Router(options = {}) {
   router.patch("/1688/shops/:shopId/config", [...authed, ...scope("ali1688:publish")], validate(publishConfigSchema, "body"), controller.updateShopConfig.bind(controller));
   router.delete("/1688/shops/:shopId", [...authed, ...scope("ali1688:publish")], controller.deleteShop.bind(controller));
   router.get("/1688/shops/:shopId/status", read1688, controller.getShopStatus.bind(controller));
-  router.post("/1688/shops/:shopId/qrcode", read1688, controller.getShopQrcode.bind(controller));
   router.post("/1688/shops/:shopId/cookies", [...authed, ...scope("ali1688:publish")], validate(importCookiesSchema, "body"), controller.importShopCookies.bind(controller));
   router.delete("/1688/shops/:shopId/cookies", [...authed, ...scope("ali1688:publish")], controller.resetShopCookies.bind(controller));
 

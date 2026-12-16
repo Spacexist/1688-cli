@@ -3,7 +3,7 @@ const {parseArgs} = require("node:util");
 const path = require("node:path");
 const consoleCli = require("./console.cjs");
 
-const studioUsage = `精编流水线（纯 HTTP，无需 MCP，每步自动推送 /studio 可视化）
+const studioUsage = `精编流水线（纯 HTTP，无需 中间服务，每步自动推送 /studio 可视化）
   login --url <服务地址> --token <令牌> | --username <账号> --password <密码>
   init        [--id <编号>] [--folder <原图目录>] [--file <资料.json>] [--title <标题>] [--cargo <货号>] [--wait]
   product get    --id <编号>                读取商品、检查结果、进度、待修单和 Agent 状态

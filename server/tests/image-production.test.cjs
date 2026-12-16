@@ -40,7 +40,7 @@ async function setup(t, { restartable = false } = {}) {
   };
   async function start() {
     await lifecycle?.shutdown();
-    app = createApp({ config, autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
+    app = createApp({ config, autoBanLoopback: false, ali1688ShopClient: client, ali1688ProcessManager: null });
     const server = http.createServer(app);
     lifecycle = attachGracefulShutdown(server, app, { signals: new EventEmitter(), timeoutMs: 2000 });
     await new Promise(done => server.listen(0, "127.0.0.1", done));
@@ -76,12 +76,12 @@ async function setup(t, { restartable = false } = {}) {
       return result.data || result.error;
     }
     const token = (await api("auth/api-tokens", { name: "production", scopes: ["*"] }, 201)).plaintext_key;
-    const mcp = async (name, args, error = false) => {
-      const res = await fetch(base + "/mcp", { method: "POST", headers: { ...json, Authorization: "Bearer " + token },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "production_images_" + name, arguments: args } }) });
-      const { result } = await res.json();
-      assert.equal(result.isError, error, JSON.stringify(result.structuredContent));
-      return result.structuredContent;
+    const cli = async (name, args, error = false) => {
+      const res = await fetch(base + "/api/v1/cli/commands/production_images_"+name, { method: "POST", headers: { ...json, Authorization: "Bearer " + token },
+        body: JSON.stringify(args) });
+      const reply=await res.json();
+      assert.equal(!res.ok,error,JSON.stringify(reply.error));
+      return reply.data || reply.error;
     };
     const attach = async bytes => {
       const upload = await fetch(base + "/api/v1/cache/assets", { method: "POST", headers: { ...headers,
@@ -99,13 +99,13 @@ async function setup(t, { restartable = false } = {}) {
     assert.equal(saved.product.version, 1);
     const route = "products/1688/" + encodeURIComponent(product.platform_id);
     const images = (suffix, body, status) => api("production/images" + suffix, body, status);
-    return { api, images, mcp, url, route, attach, read: async () => (await api(route)).product,
+    return { api, images, cli, url, route, attach, read: async () => (await api(route)).product,
       fetchImage: async url => Buffer.from(await (await fetch(base + url)).arrayBuffer()) };
   }
   return { actor, calls, drafts, start, get db() { return app.locals.db; } };
 }
 
-test("scene assembly isolates inputs, replays across HTTP/MCP, and preserves intervening edits", async t => {
+test("scene assembly isolates inputs, replays across HTTP/CLI, and preserves intervening edits", async t => {
   const f = await setup(t, { restartable: true });
   const a = await f.actor("assembly_owner");
   const b = await f.actor("assembly_other");
@@ -120,11 +120,11 @@ test("scene assembly isolates inputs, replays across HTTP/MCP, and preserves int
     ] };
   assert.equal((await b.images("/assemble", input, 409)).code, "IMAGE_SOURCE_MISSING");
   await b.api("products/1688/assembly-case", undefined, 404);
-  const results = await Promise.all([a.images("/assemble", input), a.mcp("assemble", input)]);
+  const results = await Promise.all([a.images("/assemble", input), a.cli("assemble", input)]);
   assert.deepEqual(results.map(r => r.reused).sort(), [false, true]);
   assert.equal(results[0].digest, results[1].digest);
   await f.start();
-  assert.equal((await a.mcp("assemble", input)).version, 1);
+  assert.equal((await a.cli("assemble", input)).version, 1);
   const changes = { ...identity, version: 1, product_name: "人工标题", attributes_json: [{name:"备注", value:"已核对"}],
     sku: [{ sku_id: "S1", sku_price: "2.50", sku_stock: 0 }] };
   await a.api("canvas/products/save", changes);
@@ -147,7 +147,7 @@ test("F-00221 without a board: cover/SKU composition, guarded selection and tena
   const main = await a.images("/compose", cover);
   assert.equal(main.status, "succeeded");
   assert.equal(main.storage.mode, "local");
-  assert.equal((await a.mcp("compose", cover)).job_id, main.job_id);
+  assert.equal((await a.cli("compose", cover)).job_id, main.job_id);
   const photo = inspectImage(await a.fetchImage(main.candidates[0].image_url));
   assert.equal(photo.mime, "image/jpeg");
   assert.equal(photo.width, 1440);
@@ -158,12 +158,12 @@ test("F-00221 without a board: cover/SKU composition, guarded selection and tena
     material: "铜+钛内螺纹正常牙", template_id: "hengguang-copper-titanium-standard-thread" }, 409);
   assert.equal(conflict.code, "COVER_FIXED_CLAIM_CONFLICT");
   await a.images("/compose", { ...card, fields: { ...card.fields, wearingSize: "1.2×6" } }, 409);
-  const result = await a.mcp("compose", card);
+  const result = await a.cli("compose", card);
   const candidate = result.candidates[0];
   assert.equal(inspectImage(await a.fetchImage(candidate.image_url)).mime, "image/png");
   assert.equal((await a.read()).version, 1);
   const pick = { request_key: "pick1", candidate_id: candidate.candidate_id, version: 1 };
-  const receipts = await Promise.all([a.images("/adopt", pick), a.mcp("adopt", pick)]);
+  const receipts = await Promise.all([a.images("/adopt", pick), a.cli("adopt", pick)]);
   assert.deepEqual(receipts.map(r => r.version), [2, 2]);
   const saved = await a.read();
   assert.equal(saved.version, 2);
@@ -193,7 +193,7 @@ test("F-00221 without a board: cover/SKU composition, guarded selection and tena
 
 async function completed(a, job) {
   for (let i = 0; i < 60; i++) {
-    const result = await a.mcp("get", { job_id: job.job_id });
+    const result = await a.cli("get", { job_id: job.job_id });
     if (!["queued", "generating"].includes(result.status)) return result;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
@@ -205,7 +205,7 @@ test("image-only production: authorize count and budget, retry composition, edit
   const a = await actor("image_creator");
   db.exec("UPDATE tenants SET credits_balance=1000");
   const receiptCount = () => db.prepare("SELECT COUNT(*) n FROM credit_ledger WHERE action_type='tuba_image'").get().n;
-  const list = await a.mcp("list", product);
+  const list = await a.cli("list", product);
   const unit = list.estimate.unit_credits;
   assert.ok(unit > 0);
   const args = { ...product, version: 1, request_key: "paid", target: gallery, source: { slot: gallery },
@@ -213,7 +213,7 @@ test("image-only production: authorize count and budget, retry composition, edit
   await a.images("/generate", { ...args, max_credits: unit }, 409);
   await a.images("/generate", { ...args, version: 2 }, 409);
   assert.equal(receiptCount(), 0);
-  const [submitted, replay] = await Promise.all([a.images("/generate", args, 202), a.mcp("generate", args)]);
+  const [submitted, replay] = await Promise.all([a.images("/generate", args, 202), a.cli("generate", args)]);
   assert.equal(submitted.job_id, replay.job_id);
   await a.images("/generate", { ...args, prompt: "黑底" }, 409);
   const job = await completed(a, submitted);
@@ -226,7 +226,7 @@ test("image-only production: authorize count and budget, retry composition, edit
   const source = { candidate_id: job.candidates[0].candidate_id };
   await a.images("/compose", { ...cover, source, shop: "错店" }, 409);
   const result = await a.images("/compose", { ...cover, source });
-  const adopted = await a.mcp("adopt", { candidate_id: result.candidates[0].candidate_id, version: 1, request_key: "adopt" });
+  const adopted = await a.cli("adopt", { candidate_id: result.candidates[0].candidate_id, version: 1, request_key: "adopt" });
   const saved = await a.read();
   assert.equal(saved.version, 2);
   await a.api(a.route + "/modules/skus", { version: saved.version, data: { sku: saved.sku.map(row => ({
@@ -238,7 +238,7 @@ test("image-only production: authorize count and budget, retry composition, edit
   const redo = { ...args, source: { original_of: source.candidate_id }, version: 3, request_key: "redo",
     count: 1, max_credits: unit, redo_of: source.candidate_id };
   await a.images("/generate", { ...redo, target: sku }, 409);
-  const next = await completed(a, await a.mcp("generate", redo));
+  const next = await completed(a, await a.cli("generate", redo));
   assert.equal(next.candidates.length, 1);
   assert.equal(next.status, "succeeded");
   assert.equal(receiptCount(), 3);
@@ -249,7 +249,7 @@ test("image-only production: authorize count and budget, retry composition, edit
   assert.equal(final.sku[0].sku_price, "4.50");
   assert.equal(final.main_image_url.split("?")[0], adopted.image_url.split("?")[0]);
   assert.equal((await a.images("/" + result.job_id)).candidates[0].adopted_version, 2);
-  assert.equal((await a.mcp("list", product)).jobs.length, 3);
+  assert.equal((await a.cli("list", product)).jobs.length, 3);
   const log = db.prepare("SELECT receipt_json FROM product_image_operations").all();
   assert.doesNotMatch(JSON.stringify(log), /sig=|data:image|base64/);
 });
@@ -272,7 +272,7 @@ test(`restart preserves selected artwork and never resubmits generation: ${mode}
   f.db.exec("UPDATE tenants SET credits_balance=1000");
   const args = { ...product, version: 1, request_key: "test-restart", target: gallery, source: { slot: gallery },
     prompt: "白色背景", count: 1, max_credits: 100 };
-  const job = await completed(a, await a.mcp("generate", args));
+  const job = await completed(a, await a.cli("generate", args));
   assert.equal(job.storage.mode, mode);
   const candidate_id = job.candidates[0].candidate_id;
   const cardJob = await a.images("/compose", { ...cover, source: { candidate_id } });
@@ -281,9 +281,9 @@ test(`restart preserves selected artwork and never resubmits generation: ${mode}
   const pick = { candidate_id: cardJob.candidates[0].candidate_id, version: 1, request_key: "select-cover" };
   await a.images("/adopt", pick);
   await a.api("cache/assets/result-" + digest(bytes) + "/ack", {});
-  assert.deepEqual(await a.fetchImage((await a.mcp("get", { job_id: cardJob.job_id })).candidates[0].image_url), bytes);
+  assert.deepEqual(await a.fetchImage((await a.cli("get", { job_id: cardJob.job_id })).candidates[0].image_url), bytes);
   await f.start();
-  assert.equal((await a.mcp("generate", args)).job_id, job.job_id);
+  assert.equal((await a.cli("generate", args)).job_id, job.job_id);
   assert.equal((await a.images("/adopt", pick)).version, 2);
   if (mode === "local") {
     await a.images("/compose", { ...cover, version: 2, request_key: "missing", source: { candidate_id } }, 409);
@@ -321,7 +321,7 @@ test(`restart preserves selected artwork and never resubmits generation: ${mode}
       assert.equal(f.drafts.length, 0);
     }
   }
-  const restored = await a.mcp("get", { job_id: job.job_id });
+  const restored = await a.cli("get", { job_id: job.job_id });
   assert.deepEqual(await a.fetchImage(restored.source_url), original);
   assert.deepEqual(await a.fetchImage(restored.candidates[0].image_url), generated);
   assert.deepEqual(await a.fetchImage((await a.read()).main_image_url), bytes);

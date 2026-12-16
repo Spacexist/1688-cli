@@ -87,7 +87,7 @@ test("Review requests cannot be closed by another product, a wrong stage or empt
     assert.equal(studio.getWorkspace("1688","B").product.version,2);
   }));
 
-test("Studio and MCP apply queue status and cargo filters before paging, including past 100 records", t =>
+test("Studio and CLI apply queue status and cargo filters before paging, including past 100 records", t =>
   fixture(t, async ({ studio, products, capabilityRegistry }) => {
     for (let i=0; i<104; i++) {
       const id = "P-"+String(i).padStart(3,"0");

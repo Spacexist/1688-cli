@@ -38,7 +38,6 @@
         </div>
         <div id="wsModeSwitch" class="fc-seg-mini fc-glass fc-ws-switch" role="tablist" aria-label="工作台模式">
           <button type="button" class="active" data-ws-mode="canvas">创作画布</button>
-          <button type="button" data-ws-mode="dev3d">3D 开发台</button>
         </div>
 
         <button id="btnToggleProductIsland" class="fc-pill fc-glass fc-prod-pill" type="button" title="展开/收起商品岛">
@@ -261,25 +260,6 @@
       <div id="canvasContextMenu" class="fc-ctx-menu" role="menu"></div>
       <div id="canvasSkuPicker" class="fc-sku-picker fc-glass-hi" role="menu"></div>
     </main>
-
-    <!-- 3D Product Development Studio (FLORA Symmetric Glass Atelier + Three.js) -->
-    <section id="dev3dWorkspace" class="fc-dev3d-shell" hidden aria-label="3D 产品开发台">
-      <canvas id="dev3dGlCanvas" class="fc-d3-canvas"></canvas>
-
-      <aside id="dev3dLeftPanel" class="fc-glass-hi fc-d3-panel fc-d3-panel-left" aria-label="配件拼装与开发总表"></aside>
-
-      <aside id="dev3dRightPanel" class="fc-glass-hi fc-d3-panel fc-d3-panel-right" aria-label="成本核算与出图"></aside>
-
-      <div class="fc-glass-hi fc-d3-dock" role="toolbar" aria-label="视角与出图控制">
-        <button type="button" class="fc-chip-btn" data-dev3d-cam="front">正视</button>
-        <button type="button" class="fc-chip-btn" data-dev3d-cam="iso">45°</button>
-        <button type="button" class="fc-chip-btn" data-dev3d-cam="side">侧视</button>
-        <span class="fc-d3-sep"></span>
-        <button type="button" class="fc-chip-btn active" data-env="theme">暗棚</button>
-        <button type="button" class="fc-chip-btn" data-env="white">白底</button>
-        <button type="button" class="fc-chip-btn" data-dev3d-cam="reset">重置视角</button>
-      </div>
-    </section>
 
     <!-- Global Hover Magnifier Preview -->
     <div id="fcHoverPreview" class="fc-hover-box fc-glass-hi" hidden>

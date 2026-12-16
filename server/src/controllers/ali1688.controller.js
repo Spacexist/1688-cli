@@ -59,16 +59,6 @@ class Ali1688Controller {
     }
   }
 
-  async getShopQrcode(request, response, next) {
-    try {
-      const tenantId = requireTenantId();
-      const result = await this.service.getShopQrcode(Number(request.params.shopId), tenantId, request.requestId);
-      response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
-    } catch (err) {
-      next(err);
-    }
-  }
-
   async resetShopCookies(request, response, next) {
     try {
       const tenantId = requireTenantId();

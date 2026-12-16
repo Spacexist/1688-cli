@@ -1,5 +1,5 @@
 {
-  "name": "starspace-mcp-server",
+  "name": "starspace-cli-server",
   "private": true,
   "version": "1.0.0",
   "scripts": {

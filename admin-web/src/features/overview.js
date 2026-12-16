@@ -27,24 +27,24 @@ export function registerOverviewFeatures(adminContext) {
     if (!list.length) return '<div class="sx-empty">暂无业务调用趋势数据</div>';
     const maxVal = Math.max(
       1,
-      ...list.map((d) => Number(d.image_gen || 0) + Number(d.copy_vlm || 0) + Number(d.mcp_calls || 0) + Number(d.products_added || 0))
+      ...list.map((d) => Number(d.image_gen || 0) + Number(d.copy_vlm || 0) + Number(d.cli_calls || 0) + Number(d.products_added || 0))
     );
     const cols = list.map((d, idx) => {
       const img = Number(d.image_gen || 0);
       const copy = Number(d.copy_vlm || 0);
-      const mcp = Number(d.mcp_calls || 0);
+      const cli = Number(d.cli_calls || 0);
       const prod = Number(d.products_added || 0);
-      const tot = img + copy + mcp + prod;
+      const tot = img + copy + cli + prod;
       const pct = tot > 0 ? Math.max(5, Math.round((tot / maxVal) * 100)) : 0;
       const segH = (n) => (tot > 0 && n > 0 ? Math.max(3, Math.round((n / tot) * pct)) : 0);
-      const title = `${d.full_label || d.date}\nAI 生图: ${img} 次\n文案与策划: ${copy} 次\nMCP 助手调用: ${mcp} 次\n新增商品档案: ${prod} 件`;
+      const title = `${d.full_label || d.date}\nAI 生图: ${img} 次\n文案与策划: ${copy} 次\nCLI 助手调用: ${cli} 次\n新增商品档案: ${prod} 件`;
       const showLbl = !is24h || idx % 3 === 0 || idx === list.length - 1;
       const lbl = showLbl ? (d.label || d.date) : "";
       return `
         <div class="sx-bar-col" title="${esc(title)}">
           <div class="sx-bar-stack">
             ${prod > 0 ? `<div class="sx-bar-seg product" style="height:${segH(prod)}%"></div>` : ""}
-            ${mcp > 0 ? `<div class="sx-bar-seg mcp" style="height:${segH(mcp)}%"></div>` : ""}
+            ${cli > 0 ? `<div class="sx-bar-seg cli" style="height:${segH(cli)}%"></div>` : ""}
             ${copy > 0 ? `<div class="sx-bar-seg copy" style="height:${segH(copy)}%"></div>` : ""}
             ${img > 0 ? `<div class="sx-bar-seg image" style="height:${segH(img)}%"></div>` : ""}
           </div>
@@ -56,7 +56,7 @@ export function registerOverviewFeatures(adminContext) {
       <div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:10px;font-size:11.5px;color:var(--muted);">
         <span><span class="sx-dot" style="display:inline-block;background:var(--accent);margin-right:5px;"></span>AI 生图</span>
         <span><span class="sx-dot" style="display:inline-block;background:var(--cyan);margin-right:5px;"></span>文案与视觉策划</span>
-        <span><span class="sx-dot" style="display:inline-block;background:var(--purple);margin-right:5px;"></span>MCP 助手调用</span>
+        <span><span class="sx-dot" style="display:inline-block;background:var(--purple);margin-right:5px;"></span>CLI 助手调用</span>
         <span><span class="sx-dot" style="display:inline-block;background:var(--green);margin-right:5px;"></span>新增商品档案</span>
       </div>`;
   }
@@ -125,8 +125,7 @@ export function registerOverviewFeatures(adminContext) {
       { label: "新增商品档案", val: Number(mod.products_added || 0), unit: "件", color: "var(--green)" },
       { label: "1688 同行采集", val: Number(mod.ali1688_scrapes || 0), unit: "次", color: "var(--purple)" },
       { label: "1688 多店铺货", val: Number(mod.ali1688_publishes || 0), unit: "条", color: "var(--purple)" },
-      { label: "3D 首饰开发", val: Number(mod.dev3d_tasks || 0), unit: "次", color: "var(--amber)" },
-      { label: "MCP 助手调用", val: Number(mod.mcp_calls || 0), unit: "次", color: "var(--cyan)" }
+      { label: "CLI 助手调用", val: Number(mod.cli_calls || 0), unit: "次", color: "var(--cyan)" }
     ];
     const maxV = Math.max(1, ...rows.map((r) => r.val));
     const is24h = Number(s.overviewDays) === 1 || ov.granularity === "hour";
@@ -176,7 +175,7 @@ export function registerOverviewFeatures(adminContext) {
         <div class="sx-kpi clickable" style="cursor:pointer;" data-act="go-view" data-view="users" title="点击管理全部客户账号与在线设备">
           <div class="sx-kpi-label"><span>客户与核心资产</span><span class="sx-pill orange">在线 ${fmtNum(k.active_devices)} 设备</span></div>
           <div class="sx-kpi-val">${fmtNum(k.active_users)} <span style="font-size:14px;color:var(--muted);">/ ${fmtNum(k.total_users)} 人</span></div>
-          <div class="sx-kpi-sub">商品 ${fmtNum(k.total_products)} · 画布 ${fmtNum(k.canvas_boards)} · 3D 方案 ${fmtNum(k.dev3d_schemes)}</div>
+          <div class="sx-kpi-sub">商品 ${fmtNum(k.total_products)} · 画布 ${fmtNum(k.canvas_boards)}</div>
         </div>
         <div class="sx-kpi clickable" style="cursor:pointer;" data-act="go-view" data-view="billing" data-sub="ledger" title="点击查看今日积分消耗明细">
           <div class="sx-kpi-label"><span>今日积分消耗</span><span class="sx-pill purple">全站余额 ${fmtNum(k.total_credits_balance)}</span></div>
@@ -188,10 +187,10 @@ export function registerOverviewFeatures(adminContext) {
           <div class="sx-kpi-val">${fmtNum(shopOnline)} <span style="font-size:14px;color:var(--muted);">/ ${fmtNum(shopTotal)} 店</span></div>
           <div class="sx-kpi-sub">采集进行中 ${fmtNum(k.ali1688_scrape_active)} · 铺货中 ${fmtNum(k.ali1688_publish_active)} · 同行 ${fmtNum(k.ali1688_companies_total)} 家 →</div>
         </div>
-        <div class="sx-kpi clickable" style="cursor:pointer;" data-act="go-view" data-view="mcp" data-sub="tokens" title="点击查看 MCP 授权令牌与 AI 模型渠道状态">
-          <div class="sx-kpi-label"><span>AI 渠道与 MCP 助手</span><span class="sx-pill ${chActiveTotal > 0 ? "green" : "amber"}">${chActiveTotal > 0 ? `渠道 ${chActiveTotal}/${chAllTotal}` : "渠道待配置"}</span></div>
+        <div class="sx-kpi clickable" style="cursor:pointer;" data-act="go-view" data-view="cli" data-sub="tokens" title="点击查看 CLI 授权令牌与 AI 模型渠道状态">
+          <div class="sx-kpi-label"><span>AI 渠道与 CLI 助手</span><span class="sx-pill ${chActiveTotal > 0 ? "green" : "amber"}">${chActiveTotal > 0 ? `渠道 ${chActiveTotal}/${chAllTotal}` : "渠道待配置"}</span></div>
           <div class="sx-kpi-val">${fmtNum(k.active_api_tokens)} <span style="font-size:14px;color:var(--muted);">个令牌</span></div>
-          <div class="sx-kpi-sub">近 24h MCP 调用 ${fmtNum(k.mcp_calls_24h)} 次${Number(k.mcp_blocked_24h || 0) > 0 ? ` · <span style="color:var(--amber);">拦截 ${fmtNum(k.mcp_blocked_24h)} 次</span>` : " · 安全护栏正常"}</div>
+          <div class="sx-kpi-sub">近 24h CLI 调用 ${fmtNum(k.cli_calls_24h)} 次${Number(k.cli_blocked_24h || 0) > 0 ? ` · <span style="color:var(--amber);">拦截 ${fmtNum(k.cli_blocked_24h)} 次</span>` : " · 安全护栏正常"}</div>
         </div>
       </div>`;
 
@@ -247,20 +246,20 @@ export function registerOverviewFeatures(adminContext) {
         <div class="sx-card-head">
           <div>
             <h3>今日活跃客户</h3>
-            <p>按今日积分消耗与 AI / MCP 调用活跃度排序</p>
+            <p>按今日积分消耗与 AI / CLI 调用活跃度排序</p>
           </div>
           <button type="button" class="sx-btn sx-btn-xs" data-act="go-view" data-view="billing" data-sub="customers">全部账单 →</button>
         </div>
         ${topTenants.length ? `
           <div class="sx-table-wrap"><table class="sx-table">
-            <thead><tr><th>客户账号</th><th>套餐</th><th>今日耗积分</th><th>生图 / 文案</th><th>MCP 调用</th></tr></thead>
+            <thead><tr><th>客户账号</th><th>套餐</th><th>今日耗积分</th><th>生图 / 文案</th><th>CLI 调用</th></tr></thead>
             <tbody>${topTenants.map((t) => `
               <tr>
                 <td><b>${esc(t.username)}</b> <span class="mono" style="color:var(--muted);">#${Number(t.tenant_id)}</span></td>
                 <td><span class="sx-pill">${esc(t.plan_name || t.plan_code || "—")}</span></td>
                 <td class="mono" style="font-weight:700;color:var(--accent2);">${fmtNum(t.credits_spent)}</td>
                 <td class="mono">${fmtNum(t.image_calls)} / ${fmtNum(t.copy_calls)}</td>
-                <td class="mono">${fmtNum(t.mcp_calls)}</td>
+                <td class="mono">${fmtNum(t.cli_calls)}</td>
               </tr>`).join("")}
             </tbody>
           </table></div>` : '<div class="sx-empty" style="padding:18px;">今天还没有产生客户消费或调用记录</div>'}

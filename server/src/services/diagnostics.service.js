@@ -47,7 +47,7 @@ function createSafeDiagnosticsValue(value, keyName, depth = 0) {
       const base64Length = commaIndex >= 0 ? value.length - commaIndex - 1 : value.length;
       return "[BASE64 IMAGE " + mimeType + ", " + base64Length + " chars]";
     }
-    // MCP also embeds signed image URLs in its textual JSON envelope.
+    // CLI also embeds signed image URLs in its textual JSON envelope.
     if (value.includes("sig=")) value = value.replace(/([?&]sig=)[A-Za-z0-9_-]+/g, "$1[REDACTED]");
     if (value.length > 2000) {
       return value.slice(0, 500) + "... [TRUNCATED, " + value.length + " chars]";

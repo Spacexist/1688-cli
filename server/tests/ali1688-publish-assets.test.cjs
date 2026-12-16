@@ -32,7 +32,7 @@ function fixture(t) {
   const sent = [];
   const images = { async readAssetById() { return image; }, retainAssets() {}, releaseAssets() {} };
   const service = new Ali1688Service({ repository, images, products: { getProduct: () => product },
-    mcpClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(_, payload, parts) {
+    shopClient: { ...require("./mock-draft-shop.cjs").mockDraftShop(), async publishOffer(_, payload, parts) {
       sent.push({ payload, parts });
       return { task_id: payload.task_id, draft_id: "123" };
     } } });

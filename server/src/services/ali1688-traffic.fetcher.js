@@ -91,18 +91,18 @@ function parseSycmItems(rawList, mapById) {
 
 /**
  * Fetches live seller traffic snapshots (30-day trend + today live + top/low-CTR offers)
- * from sycm.1688.com using the shop's own logged-in 1688-mcp persistent Chromium session.
+ * from sycm.1688.com using the shop's own logged-in dedicated Chromium session.
  */
 class Ali1688TrafficFetcher {
   constructor(options = {}) {
     this.runtimeDirectory = options.runtimeDirectory || path.resolve(__dirname, "..", "..", "..", "data", "runtime");
   }
 
-  async fetchShopTraffic({ shop, days = 7, mcpClient }) {
+  async fetchShopTraffic({ shop, days = 7, shopClient }) {
     const profileDir = resolveShopProfileDir(shop, this.runtimeDirectory);
     let wsUrl = await readActiveCdpUrl(profileDir);
-    if (mcpClient && (!wsUrl || shop.login_username)) {
-      const status = await mcpClient.checkLoginStatus(shop);
+    if (shopClient && (!wsUrl || shop.login_username)) {
+      const status = await shopClient.checkLoginStatus(shop);
       if (!status || !status.is_logged_in || (shop.login_username && status.username!==shop.login_username)) {
         throw Object.assign(new Error("该 1688 店铺尚未登录，请先扫码或导入 Cookie。"), {
           statusCode: 401,
@@ -118,7 +118,7 @@ class Ali1688TrafficFetcher {
       });
     }
 
-    const cdp = mcpClient?.openCdp ? await mcpClient.openCdp(shop, wsUrl) : await connectCdp(wsUrl);
+    const cdp = shopClient?.openCdp ? await shopClient.openCdp(shop, wsUrl) : await connectCdp(wsUrl);
     let targetId = "";
 
     try {

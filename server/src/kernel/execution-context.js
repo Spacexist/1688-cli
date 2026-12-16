@@ -3,7 +3,7 @@ const { appError } = require("./errors");
 const { normalizeScopes, hasScope } = require("./scopes");
 
 /**
- * Unified ExecutionContext passed into domain services, capabilities, and MCP handlers.
+ * Unified ExecutionContext passed into domain services, capabilities, and CLI handlers.
  * Decouples domain execution from Express HTTP request/response objects.
  */
 function createExecutionContext(authContext, meta = {}) {

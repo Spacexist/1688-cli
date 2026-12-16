@@ -8,7 +8,6 @@ const os = require("node:os");
 const path = require("node:path");
 const { createApp } = require("../server/src/app");
 const { attachGracefulShutdown } = require("../server/src/server-lifecycle");
-const { Ali1688McpClient } = require("../server/src/services/ali1688-mcp.client");
 const { MAX_IMAGE_BYTES } = require("../server/src/services/image-content");
 const { makeTestConfig } = require("../server/tests/temporary-config.cjs");
 
@@ -38,8 +37,7 @@ async function account(auth, username, scopes) {
 
 // The listener exists for one phase only. No outside request can reach the temporary accounts.
 async function withServer(config, run) {
-  const client = new Ali1688McpClient({ fetchImpl: async () => { throw Error("图片验收禁止连接店铺。"); } });
-  const app = createApp({ config, trafficLogs: {}, autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
+  const app = createApp({ config, trafficLogs: {}, autoBanLoopback: false, ali1688ShopClient: {}, ali1688ProcessManager: null });
   // Keep request diagnostics out of the preview process's logs.
   app.locals.diagnostics.write = () => {};
   app.locals.events.writeLog = () => {};
@@ -58,15 +56,13 @@ async function withServer(config, run) {
       if (token) headers.Authorization = "Bearer " + token;
       return fetch(base + route, { ...init, headers, redirect: "error", signal: AbortSignal.timeout(30000) });
     }
-    let id = 0;
-    async function invoke(token, name, args) {
-      const response = await request("/mcp", token, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } })
+    async function invoke(token,name,args) {
+      const response=await request("/api/v1/cli/commands/"+name,token,{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(args)
       });
-      const { result, error } = await response.json();
-      if (!response.ok || error || result?.isError || !result?.structuredContent) throw Error(name + " 验收调用失败。");
-      return result.structuredContent;
+      const {data,error}=await response.json();
+      if (!response.ok || error || !data) throw Error(name+" 验收调用失败。");
+      return data;
     }
     async function upload(token, original) {
       const { buffer, mime, beforeSha256 } = original;
@@ -98,7 +94,7 @@ async function checkImageStorage(sourceFolder) {
     config.storage.privateImagesDirectory = path.join(root, "private");
     Object.assign(config.security, { jwtSecret: secret(), imageUrlSignSecret: secret(), encryptionMasterKey: secret() });
     const { owner, other, shop, id, uploads } = await withServer(config, async ({ authService, ali1688, upload, invoke }) => {
-      const owner = await account(authService, "image_owner", ["mcp:invoke", "products:read", "products:write", "ali1688:read"]);
+      const owner = await account(authService, "image_owner", ["cli:invoke", "products:read", "products:write", "ali1688:read"]);
       const other = await account(authService, "image_other", ["products:read"]);
       assert.notEqual(owner.tenantId, other.tenantId);
       const shop = ali1688.upsertShop({ name: "图片验收模拟店" }, owner.tenantId);

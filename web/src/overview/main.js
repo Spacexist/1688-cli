@@ -22,9 +22,7 @@ const NAV_META = {
 let scrapePollTimer = null;
 let pubPollTimer = null;
 let productionEvents = null;
-let qrPollTimer = null;
 let prodSearchTimer = null;
-let qrRequest = 0;
 
 function loadClassicScript(src) {
   return new Promise((resolve, reject) => {
@@ -146,8 +144,6 @@ function openModalHtml(html) {
 }
 
 function closeModal() {
-  if (qrPollTimer) { clearTimeout(qrPollTimer); qrPollTimer = null; }
-  ++qrRequest;
   const host = document.getElementById("ovModalHost");
   const box = document.getElementById("ovModalBox");
   if (host) host.hidden = true;
@@ -414,56 +410,6 @@ async function openBrowserLogin(shopId) {
   toast(route.id + " 窗口已就绪，登录后请点验态。");
 }
 
-async function openShopQrModal(shopId) {
-  if (store.shops.some(s => s.id === Number(shopId) && s.cdp)) return openBrowserLogin(shopId);
-  const shop = store.shops.find(s => s.id === Number(shopId));
-  if (!shop) return;
-  const request = ++qrRequest;
-  openModalHtml(`
-    <div class="ov-row between"><h2 class="ov-card-title">扫码登录 · ${esc(shop.name)}</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
-    <div class="ov-empty">正在获取 1688 登录二维码…</div>
-  `);
-  try {
-    const res = await api.post(`/1688/shops/${shop.id}/qrcode`, {}, { skipHydrate: true });
-    if (request !== qrRequest || store.disposed) return;
-    if (res?.shop?.login_status === "online") {
-      closeModal();
-      await load1688Data();
-      renderActiveView();
-      toast(`${shop.name} 已在线`);
-      return;
-    }
-    const raw = String(res?.img || res?.qrcode_base64 || res?.qrcode_url || res?.qrcode || res?.qr_code || "").trim();
-    const src = raw.startsWith("data:image/") ? raw : (/^[A-Za-z0-9+/=]+$/.test(raw) && raw.length > 64 ? `data:image/png;base64,${raw}` : raw);
-    if (!src) throw new Error("未返回二维码图片");
-    openModalHtml(`
-      <div class="ov-row between"><h2 class="ov-card-title">扫码登录 · ${esc(shop.name)}</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
-      <div style="display:grid;place-items:center;padding:12px 0;gap:10px;">
-        <img src="${esc(src)}" alt="1688 二维码" style="width:190px;height:190px;border-radius:10px;background:#fff;padding:6px;">
-        <span style="font-size:12px;color:var(--text-2);">请使用 1688 App 扫码确认登录，状态会自动更新</span>
-      </div>
-    `);
-    const pollQr = async () => {
-      if (request !== qrRequest || store.disposed) return;
-      const st = await api.get(`/1688/shops/${shop.id}/status`, { skipHydrate: true }).catch(() => null);
-      if (request !== qrRequest || store.disposed) return;
-      if (st?.shop?.login_status === "online") {
-        closeModal();
-        await load1688Data();
-        renderActiveView();
-        toast(`${shop.name} 登录成功`);
-        return;
-      }
-      qrPollTimer = setTimeout(pollQr, 2500);
-    };
-    qrPollTimer = setTimeout(pollQr, 2500);
-  } catch (err) {
-    if (request !== qrRequest || store.disposed) return;
-    closeModal();
-    toast(err.message || "获取二维码失败", "err");
-  }
-}
-
 function bindEvents() {
   // Sidebar collapse & mobile drawer
   document.getElementById("btnCollapseSide")?.addEventListener("click", () => {
@@ -542,7 +488,7 @@ function bindEvents() {
     data: () => store, render: renderActiveView, toast,
     prepare: items => preparePublishAssets(api, store.profile, items),
     post: (url, body) => api.post(url, body, { skipHydrate: true }),
-    refresh: load1688Data, verify: openShopQrModal,
+    refresh: load1688Data, verify: openBrowserLogin,
     setup: () => openModalHtml(renderShopModal("new"))
   });
   main?.addEventListener("click", async e => {
@@ -687,7 +633,7 @@ function bindEvents() {
       return;
     }
     const qrBtn = e.target.closest("[data-shop-qr]");
-    if (qrBtn) { await openShopQrModal(qrBtn.dataset.shopQr); return; }
+    if (qrBtn) { await openBrowserLogin(qrBtn.dataset.shopQr); return; }
     const ckBtn = e.target.closest("[data-shop-ck]");
     if (ckBtn) {
       const s = store.shops.find(x => x.id === Number(ckBtn.dataset.shopCk));
@@ -1007,9 +953,9 @@ function bindEvents() {
       } else if (form.id === "ovNewShopForm") {
         const submitterAction = String(e.submitter?.dataset?.connectAction || "");
         const rawCookies = String(fd.get("cookies") || "").trim();
-        const mode = submitterAction || (rawCookies ? "cookie" : "qr");
+        const mode = submitterAction || (rawCookies ? "cookie" : "browser");
         if (mode === "cookie" && !rawCookies) {
-          toast("请先粘贴 1688 Cookie，或点击「直接扫码登录」", "warn");
+          toast("请先粘贴 1688 Cookie，或点击「浏览器登录」", "warn");
           return;
         }
         let cookies = rawCookies;
@@ -1030,8 +976,6 @@ function bindEvents() {
           await load1688Data();
           renderActiveView();
           toast("Cookie 已导入并完成登录");
-        } else if (shopId) {
-          await openShopQrModal(shopId);
         } else {
           closeModal();
         }
@@ -1081,6 +1025,8 @@ function bindEvents() {
   document.getElementById("ovModalBox")?.addEventListener("click", async e => {
     const resetBtn = e.target.closest("[data-shop-reset]");
     if (resetBtn) {
+      const shop=store.shops.find(s=>s.id===Number(resetBtn.dataset.shopReset));
+      if (!shop || !confirm("清除「"+shop.name+"」独立浏览器的所有 Cookie？该窗口内的网站将退出登录，保留店铺账号绑定。")) return;
       await api.delete(`/1688/shops/${resetBtn.dataset.shopReset}/cookies`);
       closeModal();
       await load1688Data();
@@ -1134,7 +1080,6 @@ async function boot() {
     window.removeEventListener("focus", onTaskUpdate);
     if (scrapePollTimer) clearTimeout(scrapePollTimer);
     if (pubPollTimer) clearTimeout(pubPollTimer);
-    if (qrPollTimer) clearTimeout(qrPollTimer);
     if (prodSearchTimer) clearTimeout(prodSearchTimer);
     disposeOverviewAssets();
   }, { once: true });

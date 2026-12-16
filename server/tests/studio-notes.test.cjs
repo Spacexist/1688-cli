@@ -42,7 +42,7 @@ async function fixture(t) {
       username, password: "Temporary123!", tenantName: username, planCode: "pro"
     });
     const token = scopes => auth.createApiToken(user.tenant_id, user.id, {
-      name: username, scopes: ["mcp:invoke", ...scopes]
+      name: username, scopes: ["cli:invoke", ...scopes]
     }).plaintext_key;
     const write = token(["products:read", "products:write"]), read = token(["products:read"]);
     const run = fn => runWithTenantContext({ tenantId: user.tenant_id, userId: user.id }, fn);
@@ -56,10 +56,9 @@ async function fixture(t) {
       return json.error || json.data || json.result;
     }
     const put = (note, status = 200, authToken) => request(route + "/note", "PUT", note, authToken, status);
-    const mcp = (name, args, authToken) => request("/mcp", "POST", {
-      jsonrpc: "2.0", id: 1, method: name ? "tools/call" : "tools/list",
-      params: name ? { name, arguments: args } : {}
-    }, authToken);
+    const cli = async(name,args,authToken)=>name?
+      {structuredContent:await request("/api/v1/cli/commands/"+name,"POST",args,authToken,[200,400,403])}:
+      {tools:(await request("/api/v1/cli/commands","GET",undefined,authToken)).capabilities.map(t=>({name:t.command_name}))};
     const create = (id = "A") => run(async () => {
       const { studio, images } = app.locals;
       const image = (await images.forTenant().put(createCanvas(72, 72).encodeSync("png"))).image_url;
@@ -68,7 +67,7 @@ async function fixture(t) {
         sku: [{ sku_id: "P", sku_price: "3.25", sku_stock: 0, sku_image_url: image }]
       });
     });
-    return { run, read, create, request, mcp, put };
+    return { run, read, create, request, cli, put };
   }
   return { account, restart, get locals() { return app.locals; } };
 }
@@ -117,7 +116,7 @@ test("a single note survives restart independently of product edits and approval
   assert.equal((await a.put({ ...initial, text: "旧窗口" }, 409)).code, "STUDIO_NOTE_VERSION_CONFLICT");
 });
 
-test("Studio and MCP share one note, respect scope and tenant, and reject reuse after deletion", async t => {
+test("Studio and CLI share one note, respect scope and tenant, and reject reuse after deletion", async t => {
   const f = await fixture(t);
   const a = await f.account("notes_left"), b = await f.account("notes_right");
   const first = (await a.create()).review_note;
@@ -125,16 +124,16 @@ test("Studio and MCP share one note, respect scope and tenant, and reject reuse 
   const input = { ...key, ...first, text: "独立草稿" };
   assert.equal((await a.put(first, 403, a.read)).code, "SCOPE_INSUFFICIENT");
   assert.equal((await b.put(first, 404)).code, "PRODUCT_NOT_FOUND");
-  assert.equal((await a.mcp(null, null, a.read)).tools.some(x => x.name === tool), false);
-  assert.equal((await a.mcp(tool, input, a.read)).structuredContent.code, "SCOPE_INSUFFICIENT");
-  assert.equal((await a.mcp(tool, { ...input, text: "笔".repeat(601) })).structuredContent.code, "CAPABILITY_VALIDATION_ERROR");
-  const saved = (await a.mcp(tool, input)).structuredContent.review_note;
+  assert.equal((await a.cli(null, null, a.read)).tools.some(x => x.name === tool), false);
+  assert.equal((await a.cli(tool, input, a.read)).structuredContent.code, "SCOPE_INSUFFICIENT");
+  assert.equal((await a.cli(tool, { ...input, text: "笔".repeat(601) })).structuredContent.code, "CAPABILITY_VALIDATION_ERROR");
+  const saved = (await a.cli(tool, input)).structuredContent.review_note;
   assert.deepEqual(saved, { ...first, text: input.text, version: 1 });
   assert.deepEqual((await a.request(route)).review_note, saved);
   const changed = (await a.put({ ...saved, text: "人工更新" })).review_note;
-  const detail = (await a.mcp("products_get_detail", { ...key, include_studio: true }, a.read)).structuredContent;
+  const detail = (await a.cli("products_get_detail", { ...key, include_studio: true }, a.read)).structuredContent;
   assert.deepEqual(detail.review_note, changed);
-  assert.deepEqual(Object.keys((await a.mcp("products_get_detail", key)).structuredContent), ["product"]);
+  assert.deepEqual(Object.keys((await a.cli("products_get_detail", key)).structuredContent), ["product"]);
   const other = (await b.create()).review_note;
   assert.notEqual(other.product_id, first.product_id);
   assert.equal((await b.put(first, 409)).code, "STUDIO_NOTE_VERSION_CONFLICT");

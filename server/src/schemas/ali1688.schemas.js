@@ -21,14 +21,9 @@ const cdpConfigSchema = z.strictObject({
   width: z.number().int().min(800).max(3840).default(1366),
   height: z.number().int().min(600).max(2160).default(900)
 });
-const upsertShopSchema = z.object({
+const upsertShopSchema = z.strictObject({
   shop_key: z.string().trim().regex(/^[a-z0-9_-]{2,40}$/, "店铺标识仅支持 2-40 位小写字母、数字、下划线或短横线").optional(),
   name: z.string().trim().min(1, "请输入店铺名称").max(60),
-  port: z.number().int().min(1024).max(65535).optional(),
-  mcp_url: z.string().trim().url().max(300).optional(),
-  auth_token: z.string().max(200).optional(),
-  proxy_url: z.string().trim().max(300).optional(),
-  fp_seed: z.number().int().min(0).max(2147483647).optional(),
   publish_config: publishConfigSchema.optional()
 });
 

@@ -22,10 +22,9 @@ function classifyRouteGroup(pathname) {
   if (clean.indexOf("/api/v1/spacexist/auth") === 0) return "spacexist_auth";
   if (clean.indexOf("/api/v1/spacexist") === 0 || clean === "/spacexist" || clean.indexOf("/spacexist/") === 0) return "spacexist_admin";
   if (clean.indexOf("/api/v1/auth") === 0 || clean.indexOf("/api/v1/sub-accounts") === 0) return "client_auth";
-  if (clean === "/mcp" || clean.indexOf("/api/v1/mcp") === 0) return "mcp";
+  if (clean.startsWith("/api/v1/cli/")) return "cli";
   if (clean.indexOf("/api/v1/canvas") === 0) return "canvas";
   if (clean.indexOf("/api/v1/ali1688") === 0) return "ali1688";
-  if (clean.indexOf("/api/v1/dev3d") === 0) return "dev3d";
   if (clean.indexOf("/api/v1/images") === 0) return "image_edit";
   if (clean.indexOf("/api/v1/toolbox") === 0) return "toolbox";
   if (clean.indexOf("/api/v1/products") === 0 || clean === "/api/v1/workbench" || clean.indexOf("/api/v1/exports") === 0) return "workbench";

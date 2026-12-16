@@ -10,7 +10,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createApp } = require("../src/app");
 const { attachGracefulShutdown } = require("../src/server-lifecycle");
 const { makeTestConfig } = require("./temporary-config.cjs");
-const { makeBridge } = require("../../tools/starspace-mcp.cjs");
+const { makeLocalCommands } = require("../../cli/local-commands.cjs");
 
 const cargo = "F-00221-镂空四叶草十字架";
 const product = { platform: "1688", platform_id: "clover", version: 0, product_name: "四叶草耳钉",
@@ -37,7 +37,7 @@ async function setup(t, persistent = false) {
   };
   const restart = async () => {
     if (lifecycle) assert.equal((await lifecycle.shutdown()).drained, true);
-    app = createApp({ config, autoBanLoopback: false, ali1688McpClient: client, ali1688ProcessManager: null });
+    app = createApp({ config, autoBanLoopback: false, ali1688ShopClient: client, ali1688ProcessManager: null });
     const server = http.createServer(app);
     lifecycle = attachGracefulShutdown(server, app, { signals: new EventEmitter(), timeoutMs: 3000 });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -64,14 +64,14 @@ async function setup(t, persistent = false) {
     app.locals.ali1688.repository.updateShopStatus(shop.id, { login_username: loginName }, shop.tenant_id);
     const issue = async scopes => (await api("auth/api-tokens", { name: "production", scopes }, 201)).plaintext_key;
     const key = await issue(["*"]);
-    const mcp = async (name, args, isError = false) => {
-      const bridge = makeBridge({ STARSPACE_TOKEN: key, STARSPACE_URL: base, STARSPACE_ASSET_DIR: dir });
-      const { result } = await bridge({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+    const cli = async (name, args, isError = false) => {
+      const bridge = makeLocalCommands({ STARSPACE_TOKEN: key, STARSPACE_URL: base, STARSPACE_ASSET_DIR: dir });
+      const result=await bridge(name,args);
       assert.equal(result.isError, isError, JSON.stringify(result.structuredContent));
       return result.structuredContent;
     };
     async function wait(id, detail = false) {
-      for (let i = 0; i < (process.env.STARSPACE_TEST_SHOP ? 1600 : 100); i++) {
+      for (let i = 0; i < (200); i++) {
         const { run } = await api(endpoint + "/" + id + (detail ? "?detail=1" : ""));
         if (!["queued", "running"].includes(run.status) && run.stage !== "draft_received") return run;
         await delay(10);
@@ -81,7 +81,7 @@ async function setup(t, persistent = false) {
     const request = { platform: "1688", platform_id: "clover", version: 1, shop_id: shop.id,
       goal: "preflight", request_key: "F00221-shop1-v1-preflight" };
     const submit = async change => (await api(endpoint, { ...request, ...change }, 202)).run;
-    return { api, mcp, wait, submit, request, shop, issue };
+    return { api, cli, wait, submit, request, shop, issue };
   }
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAGUlEQVR4nO3BMQEAAADCoPVP7WENoAAAAG4MIAABt9NlCQAAAABJRU5ErkJggg==", "base64");
   fs.writeFileSync(path.join(dir, "sample.png"), bytes);
@@ -93,10 +93,10 @@ async function setup(t, persistent = false) {
   return { actor, client, calls, restart, dir, locals: () => app.locals, sha: createHash("sha256").update(bytes).digest("hex") };
 }
 
-test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请求去重，全程不访问店铺", async t => {
+test("F-00221 从实际导入到后台预检、CLI 回读、重启恢复和请求去重，全程不访问店铺", async t => {
   const { actor, calls, restart, locals, sha } = await setup(t);
   const a = await actor("run_owner");
-  const saved = await a.mcp("local_prepare_product", { shop_ids: [a.shop.id] });
+  const saved = await a.cli("local_prepare_product", { shop_ids: [a.shop.id] });
   const input = { ...a.request, platform_id: saved.targets.products[0].platform_id };
   const { run } = await a.api(endpoint, input, 202);
   assert.match(run.id, /^run_[0-9a-f]{32}$/);
@@ -113,7 +113,7 @@ test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请�
   assert.equal(check.can_queue_live, false);
   assert.equal(check.preflight, undefined);
   assert.equal(check.cdp_id, "cdp-" + a.shop.id);
-  const { run: full } = await a.mcp("ali1688_get_production_run", { id: run.id, detail: true });
+  const { run: full } = await a.cli("ali1688_get_production_run", { id: run.id, detail: true });
   assert.equal(full.preflight.local_only, true);
   assert.equal(full.preflight.items[0].cat_id, "23345");
   assert.equal(full.preflight.items[0].detail_images, 1);
@@ -130,7 +130,7 @@ test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请�
   assert.match(view, /库存 1 · 起订 2/);
   assert.match(view, /处理工艺、包装重量待核实/);
   assert.match(view, /可存草稿，暂不能上架/);
-  const replay = await a.mcp("ali1688_create_production_run", input);
+  const replay = await a.cli("ali1688_create_production_run", input);
   assert.equal(replay.replayed, true);
   assert.equal(replay.run.id, run.id);
   await a.api(endpoint, { ...input, goal: "draft" }, 409);
@@ -145,10 +145,10 @@ test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请�
 test("同款草稿单独授权，重复提交只发一次，已知草稿先核对", async t => {
   const { actor, calls, restart, locals } = await setup(t);
   const a = await actor("draft_owner");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
   const input = { ...a.request, goal: "draft", request_key: "draft-1" };
-  const [one, two] = await Promise.all([a.mcp("ali1688_create_production_run", input), a.api(endpoint, input, 202)]);
+  const [one, two] = await Promise.all([a.cli("ali1688_create_production_run", input), a.api(endpoint, input, 202)]);
   assert.equal(one.run.id, two.run.id);
   assert.equal(Number(one.replayed) + Number(two.replayed), 1);
   const draft = await a.wait(one.run.id);
@@ -203,7 +203,7 @@ test("禁止额外路由、越权草稿、越租户查询和过期版本，店�
   assert.equal((await a.api("1688/seller/overview", null, 200, shopOnly)).production_runs, undefined);
   await a.api(endpoint + "/" + run.id, null, 403, shopOnly);
   await b.api(endpoint + "/" + run.id, null, 404);
-  assert.equal((await b.mcp("ali1688_get_production_run", { id: run.id }, true)).code, "PRODUCTION_RUN_NOT_FOUND");
+  assert.equal((await b.cli("ali1688_get_production_run", { id: run.id }, true)).code, "PRODUCTION_RUN_NOT_FOUND");
   const isolated = await b.wait((await b.submit({})).id);
   assert.notEqual(isolated.id, run.id);
   assert.equal(isolated.error_code, "PRODUCT_NOT_FOUND");
@@ -225,7 +225,7 @@ test("普通发品按店铺保存默认类目和模板，单款指定优先，�
   assert.equal(cat,"202032101");
   assert.equal(categoryLabel("122700007"),"耳坠 (122700007)");
   assert.equal(shopCategory(a.shop),"");
-  const config=default_cat_id=>a.mcp("ali1688_update_shop_config",{shop_id,patch:{default_cat_id}});
+  const config=default_cat_id=>a.cli("ali1688_update_shop_config",{shop_id,patch:{default_cat_id}});
   assert.equal(shopCategory((await config(cat)).shop),cat);
   const snapshot=manualTemplate(a.shop.name,cat,"日常耳圈","单只装","风格：简约\n图案:圆形");
   assert.throws(()=>manualTemplate(a.shop.name,cat,"重复","","风格：简约\n风格：其他"),/重复/);
@@ -251,7 +251,7 @@ test("普通发品按店铺保存默认类目和模板，单款指定优先，�
 test("缺图、无规格、库存未填、无有效类目和错误价格均精确报告，零库存与空值区分", async t => {
   const { actor, calls } = await setup(t);
   const a = await actor("missing_inputs");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   const check = async (version, patch) => {
     const { product: saved } = await a.api("canvas/products/save", { ...product, version, ...patch }, version ? 200 : 201);
     const queued = await a.submit({ version: saved.version, goal: "draft", request_key: "bad-" + version });
@@ -276,7 +276,7 @@ test("缺图、无规格、库存未填、无有效类目和错误价格均精�
 test("中断恢复只重做未入队的检查，提交结果未知时保留原批次且不重发", async t => {
   const { actor, client, calls, locals, restart } = await setup(t);
   const a = await actor("interrupted_owner");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
   client.publishOffer = async () => {
     calls.push("lost");
@@ -305,7 +305,7 @@ test("中断恢复只重做未入队的检查，提交结果未知时保留原�
 test("登录暂停后仅有权限的原版本可以重试，恢复复用原图和草稿批次", async t => {
   const { actor, client, calls, locals } = await setup(t);
   const a = await actor("draft_retry");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
   const login = client.checkLoginStatus;
   client.checkLoginStatus = async () => ({ is_logged_in: false });
@@ -319,7 +319,7 @@ test("登录暂停后仅有权限的原版本可以重试，恢复复用原图�
   await a.api(retry, {}, 409);
   assert.deepEqual(calls, []);
   await a.api("1688/shops/" + a.shop.id + "/status");
-  await a.mcp("ali1688_retry_publish_task", { task_id: paused.task_id, version: 1, mode: "draft" });
+  await a.cli("ali1688_retry_publish_task", { task_id: paused.task_id, version: 1, mode: "draft" });
   const done = await a.wait(paused.id);
   assert.equal(done.status, "draft");
   assert.equal(done.batch_id, paused.batch_id);
@@ -343,7 +343,7 @@ test("等待店铺登录期间撤销令牌或修改商品，均在写店前拦�
     authService.revokeApiToken(a.shop.tenant_id, token.id);
     return { is_logged_in: true, username: "fixture" };
   };
-  const { run } = await a.mcp("ali1688_create_production_run", { ...a.request, goal: "draft" });
+  const { run } = await a.cli("ali1688_create_production_run", { ...a.request, goal: "draft" });
   assert.equal((await a.wait(run.id)).error_code, "API_TOKEN_INVALID");
   client.checkLoginStatus = async () => {
     await a.api("canvas/products/save", { ...product, version: 1, product_name: "人工修改" });
@@ -359,7 +359,7 @@ test("等待店铺登录期间撤销令牌或修改商品，均在写店前拦�
 test("异步取原图期间变更版本会终止预检，旧入口调低起订量仍无法正式发布", async t => {
   const { actor, locals, calls } = await setup(t);
   const a = await actor("async_check");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
   const { images } = locals();
   images.readAssetById = async () => {
@@ -369,7 +369,7 @@ test("异步取原图期间变更版本会终止预检，旧入口调低起订�
   const failed = await a.wait((await a.submit({ goal: "draft" })).id);
   assert.equal(failed.error_code, "PRODUCT_VERSION_CONFLICT");
   assert.equal(failed.batch_id, null);
-  const rejected = await a.mcp("ali1688_publish_batch", {
+  const rejected = await a.cli("ali1688_publish_batch", {
     shop_ids: [a.shop.id], mode: "publish", confirm: true,
     products: [{ platform: "1688", platform_id: "clover", version: 2, min_order: 1 }]
   }, true);
@@ -398,7 +398,7 @@ test("指定草稿号只回查，错号不绑定，可更正，旧 HTTP 接口�
   await a.api(endpoint, { ...input, existing_draft_id: "11&live=1" }, 400);
   const blocked = await a.wait((await a.submit({ goal: "draft", request_key: "blocked" })).id);
   assert.ok(blocked.blockers.some(b => b.code === "DRAFT_IDENTITY_MISMATCH"));
-  const fixed = await a.wait((await a.mcp("ali1688_create_production_run",
+  const fixed = await a.wait((await a.cli("ali1688_create_production_run",
     { ...input, existing_draft_id: "222", request_key: "fixed" })).run.id);
   assert.equal(fixed.stage, "draft_verified");
   assert.equal(fixed.draft_id, "222");
@@ -441,7 +441,7 @@ test("同店完整货号在草稿箱命中后仅按该版本核对，交付单�
   assert.deepEqual(draft.draft_check.differences, differences);
   assert.deepEqual(draft.draft_check.missing, ["sku_image_urls[0]"]);
   await restart();
-  const receipt = await a.mcp("ali1688_get_publish_delivery", { batch_id: draft.batch_id });
+  const receipt = await a.cli("ali1688_get_publish_delivery", { batch_id: draft.batch_id });
   assert.deepEqual(receipt.items[0].draft_check, draft.draft_check);
   assert.equal(receipt.items[0].product_version, 1);
   assert.equal(receipt.items[0].shop_id, a.shop.id);
@@ -517,7 +517,7 @@ test("收到草稿号后遇验证或重启，保留编辑链接，人工恢复�
   assert.equal(checked.draft_check.verified, true);
   assert.equal(checked.task_id, pending.task_id);
   client.checkDraft = interrupted;
-  const again = await a.mcp("ali1688_reconcile_publish_batch", { batch_id: pending.batch_id });
+  const again = await a.cli("ali1688_reconcile_publish_batch", { batch_id: pending.batch_id });
   assert.equal(again.items[0].draft_check.verified, false);
   assert.equal(again.counts.verified_drafts, 0);
   assert.equal(calls.filter(c => c.body).length, 1);
@@ -535,12 +535,12 @@ test("丢失提交回执后不能重试或换键重发，按完整货号找回�
   assert.equal(lost.status, "unconfirmed");
   await a.api("1688/publish-tasks/" + lost.task_id + "/retry", { version: 1 }, 409);
   assert.equal((await a.wait((await a.submit({ goal: "draft", request_key: "other" })).id)).status, "blocked");
-  const reconcile = () => a.mcp("ali1688_reconcile_publish_batch", { batch_id: lost.batch_id });
+  const reconcile = () => a.cli("ali1688_reconcile_publish_batch", { batch_id: lost.batch_id });
   assert.equal((await reconcile()).items[0].status, "unconfirmed");
   const read = client.checkDraft;
   client.checkDraft = async (shop, body) => ({ ...await read(shop, body),
     differences: [{ field: "cargo_number", expected: cargo, actual: "其他货号" }] });
-  const wrong = await a.mcp("ali1688_reconcile_publish_batch", { batch_id: lost.batch_id, existing_draft_id: "123" });
+  const wrong = await a.cli("ali1688_reconcile_publish_batch", { batch_id: lost.batch_id, existing_draft_id: "123" });
   assert.equal(wrong.items[0].status, "unconfirmed");
   assert.equal(wrong.items[0].draft_check.candidate_id, "123");
   client.checkDraft = async (shop, body) => {
@@ -559,19 +559,8 @@ test("丢失提交回执后不能重试或换键重发，按完整货号找回�
 
 test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与只读复核", async t => {
   const { actor, client, dir, restart } = await setup(t);
-  const endpoint = process.env.STARSPACE_TEST_SHOP;
-  const calls = [];
-  let shopClient = client;
-  if (endpoint) {
-    assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+$/);
-    const { Ali1688McpClient } = require("../src/services/ali1688-mcp.client");
-    const sidecar = new Ali1688McpClient();
-    const route = { mcp_url: endpoint, auth_token: "test-key" };
-    shopClient = {
-      checkDraft: (_, body) => sidecar.checkDraft(route, body),
-      publishOffer: (_, body, parts) => sidecar.publishOffer(route, body, parts)
-    };
-  }
+  const calls=[];
+  const shopClient=client;
   const publish = shopClient.publishOffer;
   const check = shopClient.checkDraft;
   client.checkLoginStatus = async () => ({ is_logged_in: true, username: "test" });
@@ -588,7 +577,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
     return check(shop, body);
   };
   const a = await actor("clover_flow", "test");
-  const originals = endpoint && process.env.TEST_1688_SAMPLE_DIR;
+  const originals = process.env.TEST_1688_SAMPLE_DIR;
   const main = originals ? "main.jpg" : "sample.png";
   if (originals) {
     // Only these two original images enter the temporary offline fixture.
@@ -606,7 +595,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
       { name: "饰头尺寸", value: "6.9 × 6.7 mm" }, { name: "穿戴规格", value: "0.8 × 6 mm" },
       { name: "螺纹类型", value: "外螺纹" }], listing_json: { description: "单只计价，2 只起批。" }
   }));
-  const imported = await a.mcp("local_prepare_product", { shop_ids: [a.shop.id] });
+  const imported = await a.cli("local_prepare_product", { shop_ids: [a.shop.id] });
   const input = { ...a.request, goal: "draft", request_key: "clover-draft",
     platform_id: imported.targets.products[0].platform_id };
   const first = await a.wait((await a.submit(input)).id);
@@ -617,7 +606,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
   assert.deepEqual(first.unverified, ["process", "packed_weight_g"]);
   assert.ok(first.draft_check.reopened);
   await restart();
-  const replay = await a.mcp("ali1688_create_production_run", input);
+  const replay = await a.cli("ali1688_create_production_run", input);
   assert.equal(replay.replayed, true);
   assert.equal(replay.run.id, first.id);
   const second = await a.wait((await a.submit({ ...input, request_key: "clover-recheck" })).id);
@@ -630,7 +619,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
 test("生产任务接单时已绑定账号，异步读图期间换号不能改写目标", async t => {
   const { actor, client, calls, locals } = await setup(t);
   const a = await actor("switch_before_queue");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, gallery_image_urls: [image_url] }, 201);
   const { images, ali1688 } = locals();
   const original = images.readAssetById.bind(images);
@@ -674,7 +663,7 @@ async function matrixFixture(t) {
     repo.updateShopStatus(id, { login_username: i ? "shop-b" : "shop-a" }, tenant);
     repo.updateShopPublishConfig(id, { freight_template: "freight-" + id, template_shop: "shop-" + id }, tenant);
   }
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   const products = [];
   for (const id of ["one","two"]) {
     await a.api("canvas/products/save", { ...product, platform_id: id, cargo_number: "F-"+id,
@@ -703,12 +692,12 @@ test("双店两款按店恢复、重放与逐店审批，原批次只统计最�
     if (shop.id === b.id) throw Object.assign(new Error("需人工验证"), {code:"VERIFICATION_REQUIRED"});
     return good(shop);
   };
-  const preview = await a.mcp("ali1688_prepare_publish", targets);
+  const preview = await a.cli("ali1688_prepare_publish", targets);
   assert.equal(preview.items.length, 4);
   assert.equal(preview.items[0].skus[0].stock, 0);
   assert.notEqual(preview.items[0].config_version, preview.items[1].config_version);
   const input = {...targets, request_key:"two-by-two", wait_seconds:3};
-  const batch = await a.mcp("ali1688_publish_batch", input);
+  const batch = await a.cli("ali1688_publish_batch", input);
   const left = batch.tasks.filter(t=>t.shop_id===a.shop.id), right = batch.tasks.filter(t=>t.shop_id===b.id);
   assert.deepEqual(left.map(t=>t.stage), ["draft_verified","draft_verified"], JSON.stringify(left));
   assert.deepEqual(right.map(t=>t.stage), ["paused_human","paused_human"]);
@@ -718,7 +707,7 @@ test("双店两款按店恢复、重放与逐店审批，原批次只统计最�
   await a.api("1688/shops/" + b.id + "/status");
   for (const task of right) await a.api("1688/publish-tasks/"+task.id+"/retry", {version:1},202);
   await waitAll();
-  const replay = await a.mcp("ali1688_publish_batch", input);
+  const replay = await a.cli("ali1688_publish_batch", input);
   assert.equal(replay.batch_id,batch.batch_id);
   assert.equal(replay.delivery.counts.verified_drafts,4,JSON.stringify(replay.tasks.map(t=>[t.error_code,t.error_message])));
   assert.equal(new Set(writes.map(JSON.stringify)).size,4);
@@ -727,13 +716,13 @@ test("双店两款按店恢复、重放与逐店审批，原批次只统计最�
   await a.api("1688/publish/approve", {...approval,shop_id:b.id},409);
   const token = await a.issue(["ali1688:read","ali1688:publish","products:read"]);
   await a.api("1688/publish/approve",approval,403,token);
-  const bypass = await a.mcp("ali1688_publish_batch",{...targets,shop_ids:[b.id], mode:"publish",confirm:true},true);
+  const bypass = await a.cli("ali1688_publish_batch",{...targets,shop_ids:[b.id], mode:"publish",confirm:true},true);
   assert.equal(bypass.code,"SHOP_APPROVAL_REQUIRED");
-  const res = await a.mcp("ali1688_approve_shop_draft",approval);
+  const res = await a.cli("ali1688_approve_shop_draft",approval);
   await waitAll();
   assert.equal((await a.api("1688/publish/approve",approval)).task.id,res.task.id);
   assert.deepEqual(writes[4],[a.shop.id,"live","F-one",left[0].draft_id]);
-  const delivery = shop_id => a.mcp("ali1688_get_publish_delivery",{batch_id:batch.batch_id, shop_id});
+  const delivery = shop_id => a.cli("ali1688_get_publish_delivery",{batch_id:batch.batch_id, shop_id});
   assert.equal((await delivery()).counts.verified,0);
   locals().ali1688.sellerFetcher = async () => ({groups:{shipping:2},items:[{offer_id:"8555",product:{list_filter:"valid",status:"在售"}}]});
   await a.api("1688/shops/"+b.id+"/seller/sync", {});
@@ -748,7 +737,7 @@ test("双店两款按店恢复、重放与逐店审批，原批次只统计最�
   assert.equal(receipt.counts.verified,1);
   assert.equal(receipt.counts.drafts,3);
   assert.equal((await delivery(b.id)).counts.drafts,2);
-  const afterApproval = await a.mcp("ali1688_publish_batch",input);
+  const afterApproval = await a.cli("ali1688_publish_batch",input);
   assert.equal(afterApproval.tasks.length,4);
   assert.equal(afterApproval.delivery.counts.verified,1);
   assert.equal(writes.length,5);
@@ -760,17 +749,17 @@ test("同号订单按店和租户隔离，导入去重，模板变化和草稿�
   for (const shop_id of ids) {
     const body = {shop_id,orders:[{order_id:"999",snapshot_at:"2026-12-03T01:00:00Z",status:"shipping"}]};
     assert.equal((await a.api("1688/matrix/orders",body)).changed,1);
-    assert.equal((await a.mcp("ali1688_import_order_summaries",body)).changed,0);
+    assert.equal((await a.cli("ali1688_import_order_summaries",body)).changed,0);
     await other.api("1688/matrix/orders",body,404);
   }
-  assert.equal((await a.mcp("ali1688_matrix_summary",{order_id:"999"})).matched,2);
+  assert.equal((await a.cli("ali1688_matrix_summary",{order_id:"999"})).matched,2);
   assert.equal((await a.api("1688/matrix/summary",{shop_id:b.id})).matched,1);
   assert.equal((await other.api("1688/matrix/summary",{})).matched,0);
   const read = client.checkDraft;
   client.checkDraft = async (shop,req) => ({ ...await read(shop,req), complete:false });
   const login = client.checkLoginStatus;
   client.checkLoginStatus = async shop => shop.id===b.id ? {is_logged_in:true,username:"shop-a"} : login(shop);
-  const batch = await a.mcp("ali1688_publish_batch",{...targets,request_key:"test2",wait_seconds:3});
+  const batch = await a.cli("ali1688_publish_batch",{...targets,request_key:"test2",wait_seconds:3});
   assert.equal(batch.tasks[0].status,"unconfirmed");
   assert.equal(batch.tasks[1].status,"paused_human");
   await a.api("1688/publish-tasks/"+batch.tasks[0].id+"/retry",{version:1},409);
@@ -783,7 +772,7 @@ test("多店重启只恢复提交前的任务，提交临界点以后只读核�
   const {a, b, repo, targets, tenant, waitAll, restart, writes, client} = await matrixFixture(t);
   client.checkLoginStatus = async () => ({is_logged_in:false});
   const input = { ...targets, request_key:"power-loss", wait_seconds:3 };
-  const batch = await a.mcp("ali1688_publish_batch", input);
+  const batch = await a.cli("ali1688_publish_batch", input);
   const [first,second] = batch.tasks;
   assert.ok(batch.tasks.every(t => t.status === "paused_human"));
   repo.updatePublishTask(first.id, {status:"running",stage:"checking_drafts"}, tenant);
@@ -792,7 +781,7 @@ test("多店重启只恢复提交前的任务，提交临界点以后只读核�
   await a.api("1688/shops/" + a.shop.id + "/status");
   await restart();
   await waitAll();
-  const replay = await a.mcp("ali1688_publish_batch",input);
+  const replay = await a.cli("ali1688_publish_batch",input);
   assert.equal(replay.tasks[0].id,first.id);
   assert.equal(replay.tasks[0].stage,"draft_verified");
   assert.equal(replay.tasks[1].status,"unconfirmed");
@@ -805,7 +794,7 @@ test("跨店铺货分别锁定 SKU 库存和模板，逐店汇总只计一份交
   const {a,b,targets,waitAll,locals,client,writes} = await matrixFixture(t);
   const item = { ...targets.products[0], shop_terms:[{shop_id:b.id,sku_id:"silver",stock:8,price:"4.78"}] };
   const input = { ...targets, products:[item] };
-  const check = await a.mcp("ali1688_prepare_publish",input);
+  const check = await a.cli("ali1688_prepare_publish",input);
   assert.deepEqual(check.items.map(r=>r.stock),[12,8]);
   const publish = client.publishOffer;
   client.publishOffer = async (shop,req) => {
@@ -813,13 +802,13 @@ test("跨店铺货分别锁定 SKU 库存和模板，逐店汇总只计一份交
     assert.equal(req.product.shop_config.template_shop, "shop-"+shop.id);
     return publish(shop,req);
   };
-  const batch = await a.mcp("ali1688_publish_batch",{...input,request_key:"two-shops",wait_seconds:3});
+  const batch = await a.cli("ali1688_publish_batch",{...input,request_key:"two-shops",wait_seconds:3});
   const [left,right] = batch.tasks;
   assert.equal(right.stage,"draft_verified");
   await a.api("1688/publish/approve",{task_id:left.id,shop_id:a.shop.id,version:1,draft_id:left.draft_id,confirm:true,request_key:"only-a"});
   await waitAll();
   locals().ali1688.sellerFetcher = async () => ({groups:{},items:[{offer_id:"8555",product:{list_filter:"valid",status:"在售"}}]});
-  const done = await a.mcp("ali1688_reconcile_publish_batch",{batch_id:batch.batch_id});
+  const done = await a.cli("ali1688_reconcile_publish_batch",{batch_id:batch.batch_id});
   assert.deepEqual(done.shops.map(s=>[s.verified,s.drafts]),[[1,0],[0,1]]);
   assert.equal(done.counts.verified,1);
   assert.equal(done.counts.verified_drafts,1);
@@ -847,7 +836,7 @@ test("多店连接未绑定、端口冲突与只读身份均不能借用其他�
       return true;
     }
   };
-  const batch = await a.mcp("ali1688_publish_batch",{...targets,shop_ids:[...targets.shop_ids,fresh.id],
+  const batch = await a.cli("ali1688_publish_batch",{...targets,shop_ids:[...targets.shop_ids,fresh.id],
     products:[targets.products[0]], request_key:"route-guard", wait_seconds:3});
   assert.deepEqual(batch.tasks.map(t=>t.stage),["draft_verified","paused_human","paused_human"]);
   assert.equal(batch.tasks[1].error_code,"CDP_PORT_BUSY");
@@ -876,7 +865,7 @@ test("多店待提交期间令牌撤销，后续各行不得再写店", async t 
     }
     return check(shop, body);
   };
-  const batch = await a.mcp("ali1688_publish_batch",{...targets,request_key:"revoke",wait_seconds:3});
+  const batch = await a.cli("ali1688_publish_batch",{...targets,request_key:"revoke",wait_seconds:3});
   assert.equal(revoked, true);
   assert.ok(batch.tasks.every(row => row.status === "failed"));
   assert.equal(writes.length,0);
@@ -888,10 +877,10 @@ const approveRow = task => ({ task_id: task.id, shop_id: task.shop_id, draft_id:
 
 test("同店验证跨批暂停草稿和已审批原稿，重启和重试都不能替代账号核验", async t => {
   const { a, targets, client, writes, waitAll, locals, tenant, restart } = await matrixFixture(t);
-  const publish = input => a.mcp("ali1688_publish_batch", input);
+  const publish = input => a.cli("ali1688_publish_batch", input);
   const [one, two] = targets.products;
   const verified = (await publish({ ...singleMatrix(a, one, "first"), wait_seconds: 3 })).tasks[0];
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   await a.api("canvas/products/save", { ...product, platform_id: "three", cargo_number: "F-three", gallery_image_urls: [image_url] }, 201);
   const check = client.checkDraft;
   client.checkDraft = async (shop, body) => {
@@ -931,10 +920,10 @@ test("同店验证跨批暂停草稿和已审批原稿，重启和重试都不�
 test("正式任务提交前版本失效可重新核验新版，丢失回执仍阻止重发", async t => {
   const { a, targets, client, repo, writes, waitAll, tenant } = await matrixFixture(t);
   const item = targets.products[0];
-  const draft = async (version, key) => (await a.mcp("ali1688_publish_batch",
+  const draft = async (version, key) => (await a.cli("ali1688_publish_batch",
     { ...singleMatrix(a, { ...item, version }, key), wait_seconds: 3 })).tasks[0];
   const first = await draft(1, "v1");
-  const { image_url } = await a.mcp("local_attach_image", { file: "sample.png" });
+  const { image_url } = await a.cli("local_attach_image", { file: "sample.png" });
   const inspect = client.checkDraft;
   client.checkDraft = async (shop, args) => {
     await a.api("canvas/products/save", { ...product, ...item, product_name: "人工更新", cargo_number: "F-one",
@@ -951,16 +940,16 @@ test("正式任务提交前版本失效可重新核验新版，丢失回执仍�
   assert.equal(updated.stage, "draft_verified");
   assert.equal(updated.draft_id, first.draft_id);
   let attempts = 0;
-  client.publishOffer = async () => { attempts++; throw Object.assign(new Error("unknown"), { code: "ALI1688_MCP_UNREACHABLE" }); };
+  client.publishOffer = async () => { attempts++; throw Object.assign(new Error("unknown"), { code: "ALI1688_CLI_UNREACHABLE" }); };
   const live = (await a.api("1688/publish/approve", approveRow(updated))).task;
   await waitAll();
   assert.equal(repo.findPublishTask(live.id, tenant).status, "unconfirmed");
-  const duplicate = await a.mcp("ali1688_publish_batch", singleMatrix(a, { ...item, version: 2 }, "another"), true);
+  const duplicate = await a.cli("ali1688_publish_batch", singleMatrix(a, { ...item, version: 2 }, "another"), true);
   assert.equal(duplicate.code, "ALI1688_PUBLISH_ACTIVE");
   assert.equal(attempts, 1);
 });
 
-test("HTTP and MCP replay the same matrix batch across property order, but reject changed shop terms", async t => {
+test("HTTP and CLI replay the same matrix batch across property order, but reject changed shop terms", async t => {
   const { a, targets, writes } = await matrixFixture(t);
   const term = { stock: 0, price: "4.15", sku_id: "gold", shop_id: targets.shop_ids[0] };
   const request_key = "shared-identity";
@@ -968,10 +957,10 @@ test("HTTP and MCP replay the same matrix batch across property order, but rejec
     items: [{ product_platform: "1688", product_platform_id: "one", version: 1, shop_ids: targets.shop_ids, shop_terms: [term] }] }, 202);
   const replay = stock => ({ request_key, shop_ids: targets.shop_ids, wait_seconds: 3,
     products: [{ ...targets.products[0], shop_terms: [{ ...term, stock }] }] });
-  const mcp = await a.mcp("ali1688_publish_batch", replay(0));
-  assert.equal(mcp.replayed, true);
-  assert.equal(mcp.batch_id, http.batch_id);
-  assert.deepEqual(mcp.tasks.map(task => task.id), http.tasks.map(task => task.id));
-  assert.equal((await a.mcp("ali1688_publish_batch", replay(1), true)).code, "ALI1688_REQUEST_CONFLICT");
+  const cli = await a.cli("ali1688_publish_batch", replay(0));
+  assert.equal(cli.replayed, true);
+  assert.equal(cli.batch_id, http.batch_id);
+  assert.deepEqual(cli.tasks.map(task => task.id), http.tasks.map(task => task.id));
+  assert.equal((await a.cli("ali1688_publish_batch", replay(1), true)).code, "ALI1688_REQUEST_CONFLICT");
   assert.equal(writes.length, 2);
 });

@@ -25,15 +25,29 @@ const product = {title:"模拟商品",unit:"只",min_order:1,sku:[{sku_price:"3.
 const draft = {shop_id:3,expected_username:"seller-a",mode:"draft",task_id:"t1",cat_id:"123",cargo_number:"A01",product};
 const live = {...draft,mode:"live",confirm:true,draft_id:"345"};
 
-test("CDP binding selects native operations without probing or launching the Go process",async()=>{
-  const legacy = {health:()=>assert.fail("unexpected legacy call")};
-  const manager = new Ali1688ProcessManager({binaryPath:"",mcpClient:legacy});
+test("Cookie parsing restricts origins, preserves header values, and redacts browser errors",async()=>{
+  const {parseShopCookies,setShopCookies}=require("../src/services/ali1688-cookies");
+  const header=parseShopCookies("Cookie: uid=abc==; sid=test");
+  assert.equal(header[0].domain,".1688.com");
+  assert.equal(header[0].value,"abc==");
+  const row=parseShopCookies('[{"name":"sid","value":"demo","domain":"work.1688.com","sameSite":"strict","httpOnly":true}]')[0];
+  assert.equal(row.sameSite,"Strict");
+  assert.equal(row.httpOnly,true);
+  for(const raw of ["[bad","sid=x; sid=y","sid=bad\r\nX: value",[{name:"uid",value:"x",domain:".1688.com.invalid"}],
+      [{name:"uid",value:"x",domain:"other1688.com"}],[{name:"sid",value:"secret",expires:1}]]) {
+    assert.throws(()=>parseShopCookies(raw),{code:"INVALID_SHOP_COOKIES"});
+  }
+  await assert.rejects(setShopCookies({send:async()=>{throw Error("secret")}},header),
+    err=>err.code==="COOKIE_UPDATE_FAILED" && !err.message.includes("secret"));
+});
+
+test("CDP binding selects only the shop's native browser",async()=>{
+  const manager = new Ali1688ProcessManager({});
   manager.router.connect = async input=>assert.equal(input,shop);
-  const service = new Ali1688Service({repository:{},processManager:manager,mcpClient:legacy});
+  const service = new Ali1688Service({repository:{},processManager:manager});
   assert.equal(await manager.ensureStarted(shop),true);
-  assert.equal(manager.children.size,0);
   assert.equal(service.clientFor(shop),manager.nativeClient);
-  assert.equal(service.clientFor({...shop,cdp:null}),legacy);
+  await assert.rejects(manager.ensureStarted({...shop,cdp:null}),{code:"CDP_UNBOUND"});
   manager.router.connect = async()=>{throw Object.assign(Error(),{code:"LOGIN_REQUIRED"});};
   await assert.rejects(manager.ensureStarted(shop),{code:"LOGIN_REQUIRED"});
 });
@@ -215,6 +229,16 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
     };
     return proxy;
   };
+  // No external network or real account is involved. Check the fixture value by name only.
+  const {parseShopCookies}=require("../src/services/ali1688-cookies");
+  const present=()=>client.page(shop,async page=>{
+    const result=await page.send("Network.getCookies",{urls:["https://work.1688.com/"]});
+    return result.cookies.some(row=>row.name==="test_login" && row.value==="fixture" && row.secure);
+  });
+  await client.updateCookies(shop,parseShopCookies("test_login=fixture"));
+  assert.equal(await present(),true);
+  await client.updateCookies(shop,null);
+  assert.equal(await present(),false);
   const logins=await Promise.all([client.checkLoginStatus(shop),client.checkLoginStatus(shop)]);
   assert.deepEqual(logins.map(x=>x.username),["seller-a","seller-a"]);
   const {readListingPage}=require("../src/services/ali1688-listing-reader");
@@ -227,10 +251,10 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
   assert.equal(hints.recommendations.cpv[0].values[0],"简约");
   const transport = router.listeners.get(router.key(shop)).transport;
   const traffic = new Ali1688TrafficFetcher({runtimeDirectory:dir});
-  const result = await traffic.fetchShopTraffic({shop,mcpClient:client});
+  const result = await traffic.fetchShopTraffic({shop,shopClient:client});
   assert.equal(result.snapshots[0].uv,12);
   limitedHost="air.1688.com";
-  await assert.rejects(fetchSeller({shop,runtimeDirectory:dir,mcpClient:client}),{code:"RATE_LIMIT"});
+  await assert.rejects(fetchSeller({shop,runtimeDirectory:dir,shopClient:client}),{code:"RATE_LIMIT"});
   limitedHost="";
   assert.equal(router.listeners.get(router.key(shop)).transport,transport);
   const data=await client.scrapeCompany(shop,{company_url:"https://sample.1688.com/",include_details:true,detail_limit:1});

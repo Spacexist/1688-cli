@@ -70,16 +70,6 @@ function createIdentityModule({ authService, authController, authMiddleware, spa
       });
     },
 
-    registerResources(registry) {
-      registry.registerResource({
-        uri: "starspace://account/profile",
-        module: "identity",
-        name: "Current Account Profile",
-        description: "Tenant profile, plan limits, features, and credit balance.",
-        scope: "account:read",
-        read: async (ctx) => authService.getMe(ctx.userId)
-      });
-    }
   };
 }
 

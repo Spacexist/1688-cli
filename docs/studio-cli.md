@@ -60,7 +60,7 @@ node tools/starspace.cjs feedback --platform 1688 --pending --limit 50 --json
 
 删除会解除当前流水线并归档审核记录，保留历史档案，不操作真实店铺。需要恢复时，可用已保管的成品目录重新导入并重新审核。同编号新建的商品不会继承旧定稿和修单。创建时仍可传 `version: 0` 表示只在商品不存在时创建。删除后同租户、同平台、同编号重建的版本会接着增长，请用创建回执中的版本号继续操作。升级时只可从留存的删除快照、归档修单与商品档案找回旧版本。
 
-## MCP 兼容
+## CLI 通用命令
 
 - `products_get_detail` 传 `include_studio: true` 读完整工作区。
 - `products_save_review_note` 需要 `products:write`。传入平台、平台商品编号和上次回读的 `review_note.product_id`、`review_note.version`，用 `text` 写入笔记。若版本冲突，重新回读并核对两份内容后再保存。

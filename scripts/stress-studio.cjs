@@ -264,7 +264,7 @@ async function worker(report) {
   const { attachGracefulShutdown } = require("../server/src/server-lifecycle");
   const dir = await fs.mkdtemp(path.join(process.cwd(), "run-"));
   process.chdir(dir);
-  const app = createApp({ config: privateConfig(dir), autoBanLoopback: false, ali1688ProcessManager: null, ali1688McpClient: {} });
+  const app = createApp({ config: privateConfig(dir), autoBanLoopback: false, ali1688ProcessManager: null, ali1688ShopClient: {} });
   const allowed = new Set();
   const server = http.createServer((request, response) => {
     if (!allowed.has(request.headers.authorization)) return response.writeHead(403).end();

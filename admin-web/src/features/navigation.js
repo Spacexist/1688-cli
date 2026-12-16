@@ -8,7 +8,7 @@ export function registerNavigationFeatures(adminContext) {
     {
       label: "总控概览",
       items: [
-        { id: "overview", title: "控制台总览", sub: "一眼看清客户账号、1688 店铺矩阵、AI 生图与 MCP 运行状态", icon: "◉", subtabs: [] }
+        { id: "overview", title: "控制台总览", sub: "一眼看清客户账号、1688 店铺矩阵、AI 生图与 CLI 运行状态", icon: "◉", subtabs: [] }
       ]
     },
     {
@@ -23,7 +23,7 @@ export function registerNavigationFeatures(adminContext) {
       label: "业务与 AI 助手",
       items: [
         { id: "assets", title: "商品与 1688 矩阵", sub: "查看全站商品档案、1688 店铺在线与铺货状态、管理图片空间配额", icon: "▤", subtabs: [["saved", "商品档案"], ["ali1688", "1688 店铺矩阵"], ["storage", "空间配额与清理"]] },
-        { id: "mcp", title: "AI 助手 (MCP)", sub: "管理外部 AI 助手授权令牌、查看调用与安全拦截记录、浏览已开放工具清单", icon: "✦", subtabs: [["tokens", "授权令牌管理"], ["calls", "调用与拦截记录"], ["tools", "已开放能力清单"]] }
+        { id: "cli", title: "AI 助手 (CLI)", sub: "管理外部 AI 助手授权令牌、查看调用与安全拦截记录、浏览已开放工具清单", icon: "✦", subtabs: [["tokens", "授权令牌管理"], ["calls", "调用与拦截记录"], ["tools", "已开放能力清单"]] }
       ]
     },
     {
@@ -51,14 +51,14 @@ export function registerNavigationFeatures(adminContext) {
     const usersCount = (s.allUsers || []).length;
     const coolingCh = (s.allChannels || []).filter((c) => c.is_cooling_down).length;
     const blkCount = (s.securityBlocklist || []).length;
-    const mcpBlocked = Number(s.overviewData?.kpis?.mcp_blocked_24h || 0);
+    const cliBlocked = Number(s.overviewData?.kpis?.cli_blocked_24h || 0);
 
     nav.innerHTML = NAV_GROUPS.map((grp) => `
       <div class="sx-nav-group-label">${esc(grp.label)}</div>
       ${grp.items.map((item) => {
         let badgeHtml = "";
         if (item.id === "users" && usersCount > 0) badgeHtml = `<span class="sx-nav-badge">${fmtNum(usersCount)}</span>`;
-        if (item.id === "mcp" && mcpBlocked > 0) badgeHtml = `<span class="sx-nav-badge warn">${mcpBlocked} 拦截</span>`;
+        if (item.id === "cli" && cliBlocked > 0) badgeHtml = `<span class="sx-nav-badge warn">${cliBlocked} 拦截</span>`;
         if (item.id === "channels" && coolingCh > 0) badgeHtml = `<span class="sx-nav-badge warn">${coolingCh} 冷却</span>`;
         if (item.id === "security" && blkCount > 0) badgeHtml = `<span class="sx-nav-badge danger">${blkCount} 封禁</span>`;
         return `
@@ -91,7 +91,7 @@ export function registerNavigationFeatures(adminContext) {
     if (v === "billing") return a.loadBillingData();
     if (v === "commerce") return a.loadCommerceData();
     if (v === "assets") return a.loadAssetsData();
-    if (v === "mcp") return a.loadMcpData();
+    if (v === "cli") return a.loadCliData();
     if (v === "channels") return a.loadChannelsData();
     if (v === "security") return a.loadSecurityData();
     if (v === "databases") return a.loadDatabasesData();
@@ -350,8 +350,8 @@ export function registerNavigationFeatures(adminContext) {
     if (act === "open-storage-quota") return a.openStorageQuotaModal(Number(el.dataset.tid), Number(el.dataset.quota), el.dataset.user);
     if (act === "cleanup-storage-all") return a.cleanupTempStorageCache(null, 0);
     if (act === "cleanup-storage-tenant") return a.cleanupTempStorageCache(Number(el.dataset.tid), 0);
-    if (act === "revoke-mcp-token") return a.openRevokeMcpTokenModal(Number(el.dataset.id), el.dataset.name || "", el.dataset.user || "");
-    if (act === "confirm-revoke-mcp-token") return a.confirmRevokeMcpToken(Number(el.dataset.id));
+    if (act === "revoke-cli-token") return a.openRevokeCliTokenModal(Number(el.dataset.id), el.dataset.name || "", el.dataset.user || "");
+    if (act === "confirm-revoke-cli-token") return a.confirmRevokeCliToken(Number(el.dataset.id));
 
     if (act === "open-channel-modal") return a.openChannelModal(el.dataset.id ? Number(el.dataset.id) : null, el.dataset.kind || "");
     if (act === "test-channel") return a.testUpstreamChannel(Number(el.dataset.id));

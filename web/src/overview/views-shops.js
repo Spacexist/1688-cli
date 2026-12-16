@@ -80,7 +80,7 @@ export function renderPublishMatrixView() {
                 <div class="ov-row wrap" style="justify-content:flex-end;gap:5px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
                   ${s.cdp || s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>` : ""}
                   ${s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cdp="${s.id}">管理连接</button>` : ""}
-                  ${!s.cdp ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>` : ""}
+                  ${s.cdp || s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>` : ""}
                   <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cfg="${s.id}">模板</button>
                   <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">核验账号</button>
                   <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
@@ -492,11 +492,10 @@ export function renderShopModal(mode, shop = null) {
       <div class="ov-row between"><h2 class="ov-card-title">连接 1688 店铺</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
       <form id="ovNewShopForm" class="ov-list">
         <div class="ov-field"><label>店铺备注名（可选）</label><input class="ov-input" name="name" placeholder="留空自动命名，如：1688 店铺 1" maxlength="60"></div>
-        <div class="ov-field"><label>粘贴 1688 Cookie（选填：留空则直接扫码登录）</label><textarea class="ov-textarea" name="cookies" rows="4" placeholder="粘贴 Cookie Header 或 JSON 数组；若打算扫码登录可直接留空并点下方「直接扫码登录」"></textarea></div>
+        <div class="ov-field"><label>粘贴 1688 Cookie（选填：留空则浏览器登录）</label><textarea class="ov-textarea" name="cookies" autocomplete="off" spellcheck="false" rows="4" placeholder="粘贴 Cookie Header 或 JSON 数组；若打算扫码登录可直接留空并点下方「浏览器登录」"></textarea></div>
         <div class="ov-row" style="justify-content:flex-end;">
           <button class="ov-btn-secondary" type="button" data-close-modal="1">取消</button>
           <button class="ov-btn-secondary" type="submit" data-connect-action="cookie">Cookie 登录</button>
-          <button class="ov-btn-secondary" type="submit" data-connect-action="qr">直接扫码登录</button>
           <button class="ov-btn-primary" type="submit" data-connect-action="browser">浏览器登录</button>
         </div>
       </form>
@@ -505,10 +504,10 @@ export function renderShopModal(mode, shop = null) {
   if (mode === "ck" && shop) {
     return `
       <div class="ov-row between"><h2 class="ov-card-title">导入 Cookie · ${esc(shop.name)}</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
+      ${shop.cdp ? `<button class="ov-btn-secondary" type="button" data-shop-reset="${shop.id}">清除本店 Cookie</button>` : ""}
       <form id="ovShopCkForm" class="ov-list" data-shop-id="${shop.id}">
-        <div class="ov-field"><label>Cookie Header 或 JSON 数组</label><textarea class="ov-textarea" name="cookies" rows="5" placeholder="粘贴 1688 Cookie..." required></textarea></div>
+        <div class="ov-field"><label>Cookie Header 或 JSON 数组</label><textarea class="ov-textarea" name="cookies" autocomplete="off" spellcheck="false" rows="5" placeholder="粘贴 1688 Cookie..." required></textarea></div>
         <div class="ov-row" style="justify-content:flex-end;">
-          <button class="ov-btn-secondary ov-btn-danger" type="button" data-shop-reset="${shop.id}">清空旧态</button>
           <button class="ov-btn-primary" type="submit">导入并验态</button>
         </div>
       </form>

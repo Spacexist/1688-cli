@@ -38,7 +38,6 @@ import {
 import { closeTemplateDrawer, configureTemplateDrawer, loadTemplateCatalog, openTemplateDrawer } from "./templates.js";
 import { closeLightbox, isLightboxOpen, stepLightbox } from "./lightbox.js";
 import { closeMaskEditor } from "./mask-editor.js";
-import { disposeDev3dWorkspace, initDev3dWorkspace } from "../dev3d/main.js";
 
 const CLOSE_SVG = '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
@@ -534,7 +533,6 @@ async function boot() {
   installProductSidebarInteractions();
   installProductDrawerInteractions();
   installAli1688Interactions();
-  initDev3dWorkspace();
   syncPopoutDom();
 
   on("close-popout", closePopout);
@@ -593,9 +591,6 @@ async function boot() {
     store.popTab = reqPop;
     syncPopoutDom();
   }
-  if (urlParams.get("mode") === "dev3d") {
-    document.querySelector('[data-ws-mode="dev3d"]')?.click();
-  }
 
   window.addEventListener("pagehide", () => {
     store.disposed = true;
@@ -604,7 +599,6 @@ async function boot() {
     stopAllPolling();
     stopAli1688Polling();
     disposeStageInteractions();
-    disposeDev3dWorkspace();
     disposeAssets();
   }, { once: true });
 }

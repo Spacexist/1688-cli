@@ -97,7 +97,7 @@ function toCanonical1688CollectSource(product, company, fetchedAt) {
   };
 }
 
-/** Coordinates 1688 multi-shop MCP sessions, company scraping jobs, product pool ingestion, and SSE updates. */
+/** Coordinates 1688 multi-shop browser sessions, company scraping jobs, product pool ingestion, and SSE updates. */
 class Ali1688Service {
   constructor(options = {}) {
     this.repository = options.repository;
@@ -109,7 +109,8 @@ class Ali1688Service {
     this.drafts = new DraftService(this);
     this.listing = new ListingService(this);
     this.matrix = new MatrixService(this, options.authService);
-    this.mcpClient = options.mcpClient;
+    this.shopClient = options.processManager?.nativeClient || options.shopClient;
+    this.sessionChanges = new Set();
     this.processManager = options.processManager || null;
     if (this.processManager?.router) this.processManager.router.onDisconnect = shop => {
       this.repository.updateShopStatus(shop.id, { login_status: "offline" }, shop.tenant_id);
@@ -130,7 +131,7 @@ class Ali1688Service {
   }
 
   hasActiveWork() {
-    return this.pendingPublishReads.size > 0 || this.shopPublishQueues.size > 0 || this.sellerSyncs.size > 0 || this.listing.modules.pending.size>0
+    return this.sessionChanges.size > 0 || this.pendingPublishReads.size > 0 || this.shopPublishQueues.size > 0 || this.sellerSyncs.size > 0 || this.listing.modules.pending.size>0
       || this.runningJobs.size > 0 || Boolean(this.processManager && this.processManager.hasActiveWork());
   }
 
@@ -156,7 +157,7 @@ class Ali1688Service {
     const connected = !!router?.listeners?.has(router.key(shop));
     const connection = !shop.cdp ? "unbound" : connected ? "connected" : shop.login_status === "offline" ? "offline" : "unchecked";
     if (can_configure) return { ...shop, can_configure, connection };
-    const { port, mcp_url, user_data_dir, proxy_masked, fp_seed, cdp, ...safe } = shop;
+    const { cdp, ...safe } = shop;
     return { ...safe, can_configure, connection, cdp: cdp ? { bound: true } : null };
   }
 
@@ -180,7 +181,7 @@ class Ali1688Service {
     }
     const router=this.processManager?.router;
     if (!router) throw Object.assign(new Error("本机浏览器服务未启用。"),{statusCode:503});
-    if (!shop.auth_token || shop.has_proxy || shop.mcp_url !== "http://127.0.0.1:"+shop.port) {
+    if (shop.has_proxy || shop.remote_config) {
       throw Object.assign(new Error("仅可绑定本机直连店铺，请勿覆盖自定义代理或远端配置。"),{statusCode:409});
     }
     if (action==="config" || !shop.cdp) {
@@ -200,18 +201,12 @@ class Ali1688Service {
   upsertShop(input, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const existing = this.repository.listShops(tenantId);
-    const nextPort = Number(input.port || this.repository.allocateAvailablePort(18071));
     const shopKey = input.shop_key || makeShopSlug(input.name, existing.length + 1);
     const sameKey = this.repository.findShopByKey(shopKey, tenantId, false);
     const finalKey = sameKey && !input.shop_key ? `${shopKey}-${Date.now().toString(36).slice(-4)}` : shopKey;
     return this.publicShop(this.repository.upsertShop({
       shop_key: finalKey,
       name: input.name,
-      port: nextPort,
-      mcp_url: input.mcp_url || `http://127.0.0.1:${nextPort}`,
-      auth_token: input.auth_token,
-      proxy_url: input.proxy_url,
-      fp_seed: input.fp_seed,
       publish_config: input.publish_config
     }, tenantId));
   }
@@ -233,7 +228,6 @@ class Ali1688Service {
     }
     if (this.processManager) {
       this.processManager.router?.release(shop);
-      this.processManager.stopShop(tenantId, shop.shop_key).catch(() => {});
     }
     return this.repository.deleteShop(shopId, tenantId);
   }
@@ -251,45 +245,36 @@ class Ali1688Service {
     if (list.length > 0) {
       return this.repository.findShopById(list[0].id, tenantId, true);
     }
-    const defaultPort = this.repository.allocateAvailablePort(18071);
     const created = this.repository.upsertShop({
       shop_key: "default",
       name: "默认 1688 店铺",
-      port: defaultPort,
-      mcp_url: `http://127.0.0.1:${defaultPort}`
     }, tenantId);
     return this.repository.findShopById(created.id, tenantId, true);
   }
 
-  clientFor(shop) {
-    return shop.cdp && this.processManager?.nativeClient ? this.processManager.nativeClient : this.mcpClient;
+  clientFor() {
+    return this.shopClient;
   }
 
-  async _ensureDaemonReady(shop) {
-    if (!this.processManager) return;
-    if (await this.processManager.ensureStarted(shop) === false) {
-      if (!shop.cdp && !shop.has_proxy && shop.mcp_url === "http://127.0.0.1:" + shop.port && this.processManager.nativeClient) {
-        throw Object.assign(new Error("请在多店管理打开登录窗口，绑定该店的独立 Chrome 后再检查账号。"), {
-          statusCode:409, code:"CDP_UNBOUND"
-        });
-      }
-      throw Object.assign(new Error("1688 店铺进程未就绪，请检查安装和启动配置。"), {
-        statusCode: 503, code: "ALI1688_DAEMON_NOT_READY"
-      });
-    }
+  async _ensureBrowserReady(shop, changing=false) {
+    if (!changing && this.sessionChanges.has(shop.id)) throw Object.assign(new Error("店铺正在更新登录态。"),{code:"CDP_BUSY",statusCode:409});
+    if (this.processManager && await this.processManager.ensureStarted(shop)===false)
+      throw Object.assign(new Error("请检查店铺浏览器连接。"),{code:"CDP_NOT_READY",statusCode:409});
   }
 
-  async checkShopStatus(shopId, explicitTenantId, requestId) {
+  async checkShopStatus(shopId, explicitTenantId, requestId, changing=false) {
     const tenantId = requireTenantId(explicitTenantId);
     const shop = await this._resolveShopOrDefault(shopId, tenantId);
+    if (!changing && this.sessionChanges.has(shop.id))
+      throw Object.assign(new Error("店铺正在验态，请稍后再试。"),{statusCode:409,code:"CDP_BUSY"});
     const hold = this.repository.matrix?.publishHold(tenantId, shop.id);
     try {
-      await this._ensureDaemonReady(shop);
+      await this._ensureBrowserReady(shop,changing);
       const data = await this.clientFor(shop).checkLoginStatus(shop);
       const current = this.sellerShop(shop.id, tenantId);
       const currentHold = this.repository.matrix?.publishHold(tenantId, shop.id);
       if (hold?.revision !== currentHold?.revision || current.login_username !== shop.login_username ||
-          current.mcp_url !== shop.mcp_url || JSON.stringify(current.cdp) !== JSON.stringify(shop.cdp)) {
+          JSON.stringify(current.cdp) !== JSON.stringify(shop.cdp)) {
         throw Object.assign(new Error("检查期间店铺状态已变化，请重新核验。"), { code: currentHold?.code || "LOGIN_REQUIRED" });
       }
       const username = String(data?.username || "").trim();
@@ -324,53 +309,43 @@ class Ali1688Service {
     }
   }
 
-  async getShopQrcode(shopId, explicitTenantId, requestId) {
-    const tenantId = requireTenantId(explicitTenantId);
-    const shop = await this._resolveShopOrDefault(shopId, tenantId);
-    if (shop.cdp) throw Object.assign(new Error("该实例请用“浏览器登录”，在对应窗口扫码。"),{statusCode:409,code:"CDP_LOGIN_WINDOW"});
-    await this._ensureDaemonReady(shop);
-    const data = await this.mcpClient.getLoginQrcode(shop);
-    if (data && data.is_logged_in) {
-      this.repository.updateShopStatus(shop.id, { login_status: "online" }, tenantId);
-      this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: "online" }, requestId, tenantId);
+  async _changeSession(shopId, cookies, verify, explicitTenantId, requestId) {
+    const tenant=requireTenantId(explicitTenantId);
+    let shop=this.sellerShop(shopId,tenant);
+    if (this.sessionChanges.has(shop.id) || this.shopPublishQueues.has(String(shop.id)) ||
+        this.sellerSyncs.has(tenant+":"+shop.id) || this.repository.shopScraping(shop.id,tenant))
+      throw Object.assign(new Error("该店有任务进行中，请稍后更新登录态。"),{statusCode:409,code:"CDP_BUSY"});
+    if (!this.processManager?.router) throw Object.assign(new Error("未启用本机浏览器。"),{statusCode:503,code:"CDP_NOT_READY"});
+    this.sessionChanges.add(shop.id);
+    try {
+      if (!shop.cdp && !cookies) throw Object.assign(new Error("此店尚未绑定浏览器。"),{statusCode:409,code:"CDP_UNBOUND"});
+      if (!shop.cdp) await this.browserRoute("cdp-"+shop.id,"config",
+        {ip:"127.0.0.1",port:9221+shop.id%5000},tenant);
+      shop=this.sellerShop(shop.id,tenant);
+      await this.processManager.router.connect(shop,Boolean(cookies));
+      this.repository.updateShopStatus(shop.id,{login_status:"login_required",verified_at:null},tenant);
+      await this.clientFor(shop).updateCookies(shop,cookies);
+      if (cookies && verify) {
+        const checked=await this.checkShopStatus(shop.id,tenant,requestId,true);
+        if (!checked.status?.is_logged_in)
+          throw Object.assign(new Error(checked.status?.message || "未核验本店账号。"),{statusCode:409,code:checked.status?.code || "LOGIN_REQUIRED"});
+        return {shop:checked.shop,import_result:{...checked.status,verified:true,imported_count:cookies.length}};
+      }
+      this._publish({resource:"ali1688",action:"shop_status",ids:[String(shop.id)],shop_id:shop.id,login_status:"login_required"},requestId,tenant);
+      return {shop:this.publicShop(this.repository.findShopById(shop.id,tenant)),
+        ...(cookies?{import_result:{is_logged_in:false,verified:false}}:{result:{cleared:true}})};
+    } finally {
+      this.sessionChanges.delete(shop.id);
     }
-    return data;
   }
 
-  async resetShopCookies(shopId, explicitTenantId, requestId) {
-    const tenantId = requireTenantId(explicitTenantId);
-    const shop = await this._resolveShopOrDefault(shopId, tenantId);
-    if (shop.cdp) throw Object.assign(new Error("独立浏览器请使用原店登录窗口。"), { statusCode:409, code:"CDP_LOGIN_WINDOW" });
-    await this._ensureDaemonReady(shop);
-    const data = await this.mcpClient.deleteCookies(shop);
-    const updated = this.repository.updateShopStatus(shop.id, { login_status: "login_required", login_username: "" }, tenantId);
-    this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: "login_required" }, requestId, tenantId);
-    return { shop: this.publicShop(updated), result: data };
+  resetShopCookies(shopId,tenant,requestId) {
+    return this._changeSession(shopId,null,false,tenant,requestId);
   }
 
-  async importShopCookies(shopId, input, explicitTenantId, requestId) {
-    const tenantId = requireTenantId(explicitTenantId);
-    const shop = await this._resolveShopOrDefault(shopId, tenantId);
-    if (shop.cdp) throw Object.assign(new Error("独立浏览器请使用原店登录窗口。"), { statusCode:409, code:"CDP_LOGIN_WINDOW" });
-    await this._ensureDaemonReady(shop);
-    const verify = input.verify !== false;
-    const data = await this.mcpClient.importCookies(shop, { cookies: input.cookies, verify });
-    const nextStatus = data && data.is_logged_in
-      ? "online"
-      : data && data.code === "VERIFICATION_REQUIRED"
-        ? "verification_required"
-        : verify
-          ? "login_required"
-          : shop.login_status;
-    if (verify && data?.is_logged_in && (!data.username || shop.login_username && data.username!==shop.login_username)) {
-      this.repository.updateShopStatus(shop.id,{login_status:"login_required"},tenantId);
-      throw Object.assign(new Error("登录账号与店铺不一致，请重新核验。"),{statusCode:409,code:"LOGIN_REQUIRED"});
-    }
-    const nextUser = verify && data?.username ? String(data.username) : shop.login_username;
-    const updated = this.repository.updateShopStatus(shop.id, { login_status: nextStatus, login_username: nextUser }, tenantId);
-    if (verify && nextStatus==="online") data.logistics_status=await this.listing.modules.afterLogin(this.sellerShop(shop.id,tenantId));
-    this._publish({ resource: "ali1688", action: "shop_status", ids: [String(shop.id)], shop_id: shop.id, login_status: nextStatus }, requestId, tenantId);
-    return { shop: this.publicShop(updated), import_result: data };
+  importShopCookies(shopId,input,tenant,requestId) {
+    const cookies=require("./ali1688-cookies").parseShopCookies(input.cookies);
+    return this._changeSession(shopId,cookies,input.verify!==false,tenant,requestId);
   }
 
   listCompanies(explicitTenantId) {
@@ -638,7 +613,7 @@ class Ali1688Service {
     const actor = multi && mode === "draft" && this.matrix.actor(tenantId, false);
     const identity = productionRun ? [tenantId, "production", productionRun.id] : [tenantId, key];
     const batchId = "pub1688_" + (key ? digest(identity) : randomUUID().replace(/-/g, "")).slice(0, 16);
-    // Preserve array order. HTTP and MCP construct the same objects in different property orders.
+    // Preserve array order. HTTP and CLI construct the same objects in different property orders.
     const signatureParts = [tenantId, key, mode, input.items, !!input.verify_after_submit];
     const signature = key ? stableDigest([...signatureParts, ...(multi ? ["matrix"] : [])]) : undefined;
     if (key) {
@@ -955,8 +930,7 @@ class Ali1688Service {
         authorize();
         const target = this.sellerShop(shop.id, tenantId);
         this._assertShopResumed(target);
-        if (shopBinding(target) !== shopBinding(shop) || JSON.stringify(target.cdp) !== JSON.stringify(shop.cdp) ||
-            target.mcp_url !== shop.mcp_url) throw Object.assign(new Error("店铺连接已更换，请重新核验。"), {code:"LOGIN_REQUIRED"});
+        if (shopBinding(target) !== shopBinding(shop) || JSON.stringify(target.cdp) !== JSON.stringify(shop.cdp)) throw Object.assign(new Error("店铺连接已更换，请重新核验。"), {code:"LOGIN_REQUIRED"});
         if (matrix) this.matrix.validate(current, shop);
         else {
           if (!draft || current.payload.product_version && current.payload.shop_binding) this.listing.current(current, target);
@@ -1025,7 +999,7 @@ class Ali1688Service {
       const code = String((err && err.code) || "ALI1688_PUBLISH_FAILED");
       const message = String((err && err.message) || "1688 发品失败");
       const isHumanPause = pauseRequired(code);
-      const definitelyRejected = isHumanPause || ["PUBLISH_FORM_INVALID", "PUBLISH_INVALID", "ALI1688_MCP_NOT_IMPLEMENTED"].includes(code);
+      const definitelyRejected = isHumanPause || ["PUBLISH_FORM_INVALID", "PUBLISH_INVALID"].includes(code);
       const interrupted = !sent && ["DRAFT_CHECK_INCOMPLETE", "DRAFT_CHECK_UNAVAILABLE"].includes(code)
         && current?.mode === "draft" && current.payload.matrix;
       const uncertain = interrupted || (sent && (returned || err.uncertain || !definitelyRejected));
@@ -1161,13 +1135,12 @@ class Ali1688Service {
     }
     const finish = this.operations?.guard.start(tenantId,shop.id,"seller");
     const work = (async () => {
-      await this._ensureDaemonReady(shop);
+      await this._ensureBrowserReady(shop);
       if (shop.cdp && !shop.login_username) throw Object.assign(new Error("请先核验本店账号。"), { statusCode:409, code:"LOGIN_REQUIRED" });
       const startedAt = new Date().toISOString();
-      const snapshot = await this.sellerFetcher({ shop, mcpClient: this.clientFor(shop), runtimeDirectory: this.processManager?.runtimeDirectory });
+      const snapshot = await this.sellerFetcher({ shop, shopClient: this.clientFor(shop), runtimeDirectory: this.processManager?.runtimeDirectory });
       const current = this.sellerShop(shop.id, tenantId);
-      if (shop.login_username !== current.login_username || shop.mcp_url !== current.mcp_url ||
-          JSON.stringify(shop.cdp) !== JSON.stringify(current.cdp)) {
+      if (shop.login_username !== current.login_username || JSON.stringify(shop.cdp) !== JSON.stringify(current.cdp)) {
         throw Object.assign(new Error("店铺连接已变化，请重新同步。"), { statusCode: 409 });
       }
       const result = this.repository.saveSellerSnapshot(shop.id, snapshot, { source: "live", startedAt, at: new Date().toISOString(), binding: shopBinding(shop) }, tenantId);
@@ -1185,8 +1158,7 @@ class Ali1688Service {
     const status = await this.clientFor(shop).checkLoginStatus(shop);
     const current = this.sellerShop(shop.id, shop.tenant_id);
     if (!shop.login_username || !status?.is_logged_in || status.username !== shop.login_username ||
-        current.login_username !== shop.login_username || current.mcp_url !== shop.mcp_url ||
-        JSON.stringify(current.cdp) !== JSON.stringify(shop.cdp)) {
+        current.login_username !== shop.login_username || JSON.stringify(current.cdp) !== JSON.stringify(shop.cdp)) {
       this.repository.updateShopStatus(shop.id, { login_status: "login_required" }, shop.tenant_id);
       throw Object.assign(new Error("采集账号与目标店不符，请核验原账号。"), { statusCode: 409, code: "LOGIN_REQUIRED" });
     }
@@ -1205,29 +1177,17 @@ class Ali1688Service {
 
   async _syncTraffic(shop,days,tenantId,requestId) {
     const safeDays = Math.max(1, Math.min(30, Number(days) || 7));
-    await this._ensureDaemonReady(shop);
+    await this._ensureBrowserReady(shop);
     if (shop.cdp) await this._verifyCollectionAccount(shop);
     const client = this.clientFor(shop);
-    const readTraffic = () => this.trafficFetcher.fetchShopTraffic({shop, days:safeDays, mcpClient:client});
-    let res;
-    try {
-      res = client === this.processManager?.nativeClient ? await readTraffic() :
-        await client.fetchRecentTraffic(shop, { days: safeDays });
-    } catch (err) {
-      if (client !== this.processManager?.nativeClient && err?.code === "ALI1688_MCP_NOT_IMPLEMENTED" && this.trafficFetcher) {
-        res = await readTraffic();
-      } else {
-        throw err;
-      }
-    }
+    const res = await this.trafficFetcher.fetchShopTraffic({shop,days:safeDays,shopClient:client});
     if (shop.cdp) await this._verifyCollectionAccount(shop);
     const bound=this.sellerShop(shop.id,tenantId);
-    if (shop.login_username!==bound.login_username || shop.mcp_url!==bound.mcp_url ||
-        JSON.stringify(shop.cdp)!==JSON.stringify(bound.cdp))
+    if (shop.login_username!==bound.login_username || JSON.stringify(shop.cdp)!==JSON.stringify(bound.cdp))
       throw Object.assign(new Error("店铺绑定已变化。"),{code:"SESSION_CHANGED",statusCode:409});
     const list = Array.isArray(res && res.snapshots) ? res.snapshots : [];
     this.operations?.traffic(tenantId,shop.id,list);
-    const src = String((res && res.source) || "mcp_sync");
+    const src = String((res && res.source) || "cdp_sync");
     const saved = list.map(row => this.repository.upsertTrafficSnapshot({ ...row, shop_id: shop.id, source: src }, tenantId));
     this._publish({
       resource: "ali1688",
@@ -1704,7 +1664,7 @@ class Ali1688Service {
       this.repository.updateScrapeJob(jobId, {
         progress: { stage: "connecting", shop_name: shop.name }
       }, tenantId);
-      await this._ensureDaemonReady(shop);
+      await this._ensureBrowserReady(shop);
 
       this.repository.updateScrapeJob(jobId, {
         progress: { stage: "fetching_page", shop_name: shop.name }
@@ -1714,12 +1674,6 @@ class Ali1688Service {
         const tpl = this.repository.findScrapeTemplateById(input.template_id, tenantId);
         if (!tpl || (input.scheduled && !tpl.interval_hours) || tpl.company_url !== targetUrl || tpl.shop_id !== shop.id || (this.operations?.isWatch(tenantId,shop.id,tpl.id) && tpl.ingest_to_pool)) {
           throw Object.assign(new Error("关注设置已改变，本次检查取消。"), { code: "WATCH_CHANGED" });
-        }
-        if (!shop.cdp) {
-          const session = await this.mcpClient.checkLoginStatus(shop);
-          if (!session?.is_logged_in || (shop.login_username && session.username !== shop.login_username)) {
-            throw Object.assign(new Error("请重新核对采集账号。"), { code: "LOGIN_REQUIRED" });
-          }
         }
       }
       const result = await this.clientFor(shop).scrapeCompany(shop, {

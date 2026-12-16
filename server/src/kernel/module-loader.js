@@ -1,6 +1,6 @@
 /**
  * Lightweight microkernel module loader.
- * Mounts domain manifests cleanly, registers declarative capabilities/resources,
+ * Mounts domain manifests cleanly, registers declarative commands,
  * and aggregates lifecycle hooks (`hasActiveWork`, `shutdown`).
  */
 class ModuleLoader {
@@ -30,9 +30,6 @@ class ModuleLoader {
       }
       if (this.registry && typeof mod.registerCapabilities === "function") {
         mod.registerCapabilities(this.registry, kernelContext);
-      }
-      if (this.registry && typeof mod.registerResources === "function") {
-        mod.registerResources(this.registry, kernelContext);
       }
     }
     return this;

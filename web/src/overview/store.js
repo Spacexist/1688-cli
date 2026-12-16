@@ -78,7 +78,6 @@ export const store = {
   // Operations, Pricing & 3D Schemes
   opsSettings: { fxRate: 7.24, logisticsPerKg: 60, adRate: 0.05, expenses: [], inventory: [], productPricing: {} },
   pricingProducts: [],
-  dev3dSchemes: []
 };
 
 export function on(type, fn) {

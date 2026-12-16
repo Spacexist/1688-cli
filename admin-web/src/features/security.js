@@ -33,8 +33,7 @@ export function registerSecurityFeatures(adminContext) {
     const map = {
       canvas: "自由画布",
       ali1688: "1688 矩阵",
-      dev3d: "3D 开发台",
-      mcp: "MCP 助手",
+      cli: "CLI 助手",
       toolbox: "AI 批量出图/文案",
       image_edit: "AI 单图生成",
       workbench: "商品档案",
@@ -66,8 +65,7 @@ export function registerSecurityFeatures(adminContext) {
     if (p.indexOf("/api/v1/images/edits") === 0) return "AI 单图编辑生成";
     if (p.indexOf("/api/v1/canvas/") === 0) return "自由画布管理与生成";
     if (p.indexOf("/api/v1/ali1688/") === 0) return "1688 店铺采集/铺货/流量服务";
-    if (p.indexOf("/api/v1/dev3d/") === 0) return "3D 开发台资源与配置";
-    if (p.indexOf("/mcp") === 0 || p.indexOf("/api/v1/mcp") === 0) return "MCP Agent 工具协议调用";
+    if (p.indexOf("/api/v1/cli/") === 0) return "CLI 命令调用";
     if (p === "/api/v1/toolbox/batches/status") return "批量轮询 AI 生图进度";
     if (p.indexOf("/api/v1/toolbox/batches") === 0) return m === "POST" ? "提交 AI 生图/精修任务" : "查询 AI 生图任务状态";
     if (p.indexOf("/api/v1/toolbox") === 0) return "AI 套图/文案/合规工具调用";
@@ -901,7 +899,7 @@ export function registerSecurityFeatures(adminContext) {
               <select id="sxTrDate" class="sx-select">${dateOpts}</select>
               <select id="sxTrGroup" class="sx-select">
                 <option value="">全部业务模块</option>
-                ${[["canvas", "自由画布"], ["ali1688", "1688 店铺矩阵"], ["dev3d", "3D 开发台"], ["mcp", "AI 助手 (MCP)"], ["toolbox", "AI 批图/文案"], ["image_edit", "AI 单图生成"], ["workbench", "商品档案"], ["client_auth", "客户账号与登录"], ["spacexist_admin", "管理后台"], ["api_other", "其他接口"]].map(([g, l]) => `<option value="${g}" ${tf.route_group === g ? "selected" : ""}>${l}</option>`).join("")}
+                ${[["canvas", "自由画布"], ["ali1688", "1688 店铺矩阵"], ["cli", "AI 助手 (CLI)"], ["toolbox", "AI 批图/文案"], ["image_edit", "AI 单图生成"], ["workbench", "商品档案"], ["client_auth", "客户账号与登录"], ["spacexist_admin", "管理后台"], ["api_other", "其他接口"]].map(([g, l]) => `<option value="${g}" ${tf.route_group === g ? "selected" : ""}>${l}</option>`).join("")}
               </select>
               <select id="sxTrStatus" class="sx-select">
                 <option value="">全部状态</option>
@@ -1277,7 +1275,7 @@ export function registerSecurityFeatures(adminContext) {
               <datalist id="sxHistUserList">${knownUsers.map((un) => `<option value="${esc(un)}"></option>`).join("")}</datalist>
               <select id="sxHistGroup" class="sx-select">
                 <option value="">全部业务模块</option>
-                ${[["canvas", "自由画布"], ["ali1688", "1688 店铺矩阵"], ["dev3d", "3D 开发台"], ["mcp", "AI 助手 (MCP)"], ["toolbox", "AI 批图/文案"], ["image_edit", "AI 单图生成"], ["workbench", "商品档案"], ["client_auth", "客户账号与登录"], ["spacexist_admin", "管理后台"], ["api_other", "其他接口"]].map(([g, l]) => `<option value="${g}" ${hf.route_group === g ? "selected" : ""}>${l}</option>`).join("")}
+                ${[["canvas", "自由画布"], ["ali1688", "1688 店铺矩阵"], ["cli", "AI 助手 (CLI)"], ["toolbox", "AI 批图/文案"], ["image_edit", "AI 单图生成"], ["workbench", "商品档案"], ["client_auth", "客户账号与登录"], ["spacexist_admin", "管理后台"], ["api_other", "其他接口"]].map(([g, l]) => `<option value="${g}" ${hf.route_group === g ? "selected" : ""}>${l}</option>`).join("")}
               </select>
               <select id="sxHistStatus" class="sx-select">
                 <option value="">全部状态</option>

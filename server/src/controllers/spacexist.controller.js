@@ -51,7 +51,7 @@ class SpacexistController {
   createAdminSseTicket(...args) { return this.controllers.auth.createAdminSseTicket(...args); }
   getOverview(...args) { return this.controllers.overview.getOverview(...args); }
   getAli1688Overview(...args) { return this.controllers.overview.getAli1688Overview(...args); }
-  getMcpOverview(...args) { return this.controllers.overview.getMcpOverview(...args); }
+  getCliOverview(...args) { return this.controllers.overview.getCliOverview(...args); }
   revokeApiToken(...args) { return this.controllers.overview.revokeApiToken(...args); }
   listUsers(...args) { return this.controllers.accounts.listUsers(...args); }
   createUser(...args) { return this.controllers.accounts.createUser(...args); }

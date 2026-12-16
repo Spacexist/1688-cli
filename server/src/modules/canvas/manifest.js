@@ -188,16 +188,6 @@ function createCanvasModule({ canvasBoardService, canvasBoardController, toolbox
       });
     },
 
-    registerResources(registry) {
-      registry.registerResource({
-        uri: "starspace://canvas/boards",
-        module: "canvas",
-        name: "Tenant Canvas Boards",
-        description: "List of visual free-canvas boards for the authenticated tenant.",
-        scope: "canvas:read",
-        read: async () => canvasBoardService.listBoards()
-      });
-    }
   };
 }
 

@@ -59,7 +59,7 @@ function setup(t, reader) {
     repository: new Ali1688Repository({ db }),
     authService: auth,
     operationsReader: reader,
-    mcpClient: {}
+    shopClient: {}
   });
   const tenantId = user.tenant_id;
   const shop = ali.upsertShop({ name: "demo" }, tenantId);
@@ -244,12 +244,12 @@ test("order isolation, split shipment and refund checks, manual evidence is not 
     false
   );
 });
-test("HTTP, CLI and MCP share risk rules and identity; approval and revocation are checked on the server", async (t) => {
+test("HTTP, CLI and CLI share risk rules and identity; approval and revocation are checked on the server", async (t) => {
   const tmp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "ops-http-"));
   const app = createApp({
     config: makeTestConfig(tmp.path),
     ali1688ProcessManager: null,
-    ali1688McpClient: {},
+    ali1688ShopClient: {},
     autoBanLoopback: false
   });
   const server = app.listen(0, "127.0.0.1");
@@ -314,18 +314,13 @@ test("HTTP, CLI and MCP share risk rules and identity; approval and revocation a
   const created = (await execute(["ops", "--action", "submit", "--file", file, "--url", url, "--token", root])).data;
   assert.equal(created.state, "review");
   assert.equal((await post("submit", input)).id, created.id);
-  const mcpKey = auth.createApiToken(tenant, user.id, { name: "ops" }).plaintext_key;
-  const res = await fetch(url + "/mcp", {
+  const cliKey = auth.createApiToken(tenant, user.id, { name: "ops" }).plaintext_key;
+  const res = await fetch(url + "/api/v1/cli/commands/ali1688_ops_submit", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + mcpKey },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "ali1688_ops_submit", arguments: input }
-    })
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + cliKey },
+    body: JSON.stringify(input)
   });
-  assert.equal((await res.json()).result.structuredContent.id, created.id);
+  assert.equal((await res.json()).data.id, created.id);
   const approval = { task_id: created.id, action: "approve", confirm: true, request_key: "review" };
   await post("update", approval, viewer, 403);
   assert.equal((await post("update", approval, approver)).state, "pending");
