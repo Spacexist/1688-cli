@@ -122,14 +122,28 @@ async function findDraft(page, cargo) {
   throw incomplete();
 }
 
+function usePopularDraft(req,p) {
+  return req.cat_id==="1037271" && p.listing_modules?.freight_type==="T" &&
+    !!p.listing_modules.freight_id && !!p.category_values && !!p.shop_binding &&
+    !!p.shop_config?.album_name && p.shop_config.album_name!=="默认相册";
+}
+
 async function inspectDraft(page, shop, input) {
   const req = pageRequest(shop,input);
   if (req.mode !== "draft") throw incomplete();
-  const id = req.draft_id || await findDraft(page,req.cargo_number);
+  const modern=usePopularDraft(req,input.product);
+  let id=req.draft_id;
+  if(!id && modern){
+    const {draftIndex,checkIndex}=require("./ali1688-draft-index");
+    const ids=await draftIndex(page,req.cat_id);
+    id=await checkIndex(page,req.cat_id,req.cargo_number,ids,input.product.shop_binding);
+  } else if(!id)id=await findDraft(page,req.cargo_number);
   const receipt = {shop_id:shop.id,task_id:req.task_id,complete:true,found:Boolean(id),reopened:Boolean(id),missing:[],differences:[]};
   if (!id) return {receipt};
   await page.navigate(draftUrl(id), origins);
-  const result = await page.run(controls().read,{...req,draft_id:id});
+  const {readSaved,expectedPictures}=require("./ali1688-popular-read");
+  const result = modern ? await page.run(readSaved,{...req,draft_id:id},input.product.listing_modules,
+    input.product.category_values,expectedPictures(input.product)) : await page.run(controls().read,{...req,draft_id:id});
   await page.check();
   if (!result?.reopened || result.draft_id !== id || ![result.missing,result.differences,result.originals].every(Array.isArray)) throw incomplete();
   await verifyOriginals(result);
@@ -138,7 +152,7 @@ async function inspectDraft(page, shop, input) {
     originals:result.originals.map(({field,digest,src})=>({Field:field,Digest:digest,Src:src}))};
 }
 
-async function publish(page, shop, input, assets, verify) {
+async function publish(page, shop, input, assets, verify, log=()=>{}) {
   const req = pageRequest(shop,input);
   const live = req.mode === "live";
   let uploaded = 0, originals, origin;
@@ -151,7 +165,11 @@ async function publish(page, shop, input, assets, verify) {
   } else {
     if (req.draft_id) throw invalid("已知草稿号，请先回查。");
     const images = await imagesForForm(req.product,shop.tenant_id,assets);
+    if(usePopularDraft(req,input.product)) {
+      return require("./ali1688-popular-draft").saveDraft(page,req,input,images,verify,log);
+    }
     uploaded = Object.keys(images).length;
+    log("open_form",{images:uploaded});
     const {url} = await page.navigate(offer+"/offer/post/fillProductInfo.htm?catId="+req.cat_id,origins);
     origin = url.origin;
     if (!newDraftPage(url,req.cat_id)) throw invalid("未进入同类目新建草稿页。");
@@ -159,6 +177,7 @@ async function publish(page, shop, input, assets, verify) {
         !req.product.gallery_image_urls?.length || !req.product.sku.length)) throw invalid("新版草稿的必填项不完整。");
     await verify();
     if ((await page.check()).url.href !== url.href) throw invalid("发布页已变化，请核对类目和商品。");
+    log("fill_form");
     const problem = await page.run(controls().fill,req,images,origin);
     await page.check();
     if (problem !== "") throw invalid(String(problem || "无法填写发布表单").slice(0,240));
@@ -170,6 +189,7 @@ async function publish(page, shop, input, assets, verify) {
   const network = watchReceipt(page,{...req,modules:input.product.listing_modules,categoryValues:input.product.category_values});
   let clicked;
   try {
+    log("click_attempt");
     clicked = live ? await page.run(controls().read,req,originals) :
       await page.run((id,origin)=>{
         const act = window.__starspaceOffer;
@@ -178,6 +198,7 @@ async function publish(page, shop, input, assets, verify) {
         return act.submit();
       },req.task_id,origin);
     if (clicked === true) {
+      log("await_receipt");
       const deadline = Date.now()+30000;
       let candidate = "";
       while (Date.now()<deadline) {

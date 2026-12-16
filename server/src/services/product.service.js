@@ -11,6 +11,7 @@ class ProductService {
   constructor(options) {
     const settings = options || {};
     this.repository = settings.repository;
+    this.flow = settings.flow;
     this.viewModels = settings.viewModels;
     this.events = settings.events;
     this.images = settings.images;
@@ -861,6 +862,9 @@ class ProductService {
       ids: [platform, platformId],
       version: transaction.result.product.version
     }, requestId);
+    if (platform==="1688") this.flow?.("product_saved",{tenant_id:requireTenantId(),request_id:requestId,
+      platform_id:platformId,version:transaction.result.product.version,skus:transaction.result.product.sku?.length,
+      images:transaction.result.product.gallery_image_urls?.length});
     if (this.images?.storageStatus) transaction.result.product.image_storage = this.images.storageStatus(transaction.result.product);
     return this.resign(transaction.result);
   }

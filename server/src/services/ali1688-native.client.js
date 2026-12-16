@@ -61,13 +61,13 @@ class NativeShopClient {
     return check.receipt;
   }
 
-  async publishOffer(shop, input, assets, reauthorize) {
+  async publishOffer(shop, input, assets, reauthorize, log) {
     const verify = async () => {
       await this.verify(shop, input.expected_username);
       reauthorize();
     };
     await verify();
-    return this.page(shop, page => publish(page, shop, input, assets, verify));
+    return this.page(shop, page => publish(page, shop, input, assets, verify, log));
   }
 }
 

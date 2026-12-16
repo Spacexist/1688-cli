@@ -183,7 +183,9 @@ function createApp(appOptions) {
   });
 
   const viewModels = new viewModelModule.ViewModelService();
+  const flow = require("./services/ali1688-flow-log").createFlowLog(path.join(config.storage.storageRoot, "logs"));
   const products = new productModule.ProductService({
+    flow,
     repository,
     viewModels,
     events,
@@ -243,6 +245,7 @@ function createApp(appOptions) {
         runtimeDirectory: config.storage.runtimeDirectory
       });
   const ali1688Service = new Ali1688Service({
+    flow,
     operationsReader: opts.operationsReader,
     repository: new Ali1688Repository({ db, encryptionMasterKey: config.security.encryptionMasterKey }),
     authService,

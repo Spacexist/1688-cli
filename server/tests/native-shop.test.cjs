@@ -117,7 +117,10 @@ test("native WebSocket with isolated Chrome: account, shop cards, draft readback
       if (url.pathname.endsWith("/deviceConstitute.json")) return JSON.stringify({data:{statDate:[Date.UTC(2026,11,1)],pcUv:[12]}});
       return "{}";
     }
-    if (url.hostname === "work.1688.com") return '<header><span data-login-id="'+identity+'">商家</span></header>';
+    if (url.hostname === "work.1688.com") return popular ? `<div class="topbar-main-box"><div class="topbar-box-right">
+      <div class="user-box"><div class="user-name-action"><div class="user-name-box">
+      <span class="user-name ">${identity}</span></div></div></div></div></div><main><span class="user-name">ignored</span></main>` :
+      '<header><span data-login-id="'+identity+'">商家</span></header>';
     if (url.hostname === "sample.1688.com") {
       if (url.searchParams.has("page")) return `<main></main><script>
         setTimeout(() => document.querySelector('main').innerHTML =

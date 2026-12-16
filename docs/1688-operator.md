@@ -19,6 +19,28 @@ node tools/starspace.cjs shop --action status --file shop.json
 
 也可以在「多店管理 → Cookie」中导入，或用 `shop --action cookies --file <私有请求文件> --apply`。文件包含 `shop_id` 和 `cookies`，支持 1688 的 Cookie 请求头或 JSON 数组。请限制文件权限，切勿提交至 Git。首次导入会打开专用 Chrome 窗口。默认先在独立环境核验，核验失败时保留原会话。通过后替换该店 1688 域及子域的 Cookie，再次核对账号。`verify: false` 会直接替换并保持待登录。清除时使用 `shop --action clear-cookies --file shop.json --apply`，会清除该店独立浏览器内的所有 Cookie，保留账号绑定，不会清除其他店的资料。
 
+### Cookie 配置与草稿排错
+
+Windows 下复制 1688 的 Cookie 请求头后，可在已登录本机工作台的 CLI 运行以下命令。请先核对工作台地址和店名。仅在需要首次添加店铺时使用 `--create`。
+
+```powershell
+node tools/starspace.cjs shop --action cookies --name "目标店名" --create --clipboard --apply --json
+node tools/starspace.cjs shop --action cookies --id 1 --clipboard --apply --json
+Get-Clipboard -Raw | node tools/starspace.cjs shop --action cookies --id 1 --stdin --apply --json
+```
+
+`--clipboard` 和 `--stdin` 二选一，支持请求头和带有 `Cookie:` 前缀的一行文本。重复且值相同的字段会合并，值冲突时停止。重名店铺需指定编号。自动核验通过后才替换登录态，输出不含 Cookie。原有 JSON 文件方式继续可用。请保持该店的专用 Chrome 窗口运行。
+
+在服务的存储目录下查看 `logs/offer-flow-YYYY-MM-DD.jsonl`，日期按北京时间划分，行内时间为 UTC。按 `task_id` 跟踪单款、按 `batch_id` 查看批次、按 `product` 关联商品保存与预检。日志只记录阶段、脱敏商品标识、请求及任务编号、计数、耗时和错误码，不记录账号、Cookie、图片内容或地址详情。
+
+```powershell
+Get-Content -Wait ("data/logs/offer-flow-" + (Get-Date -Format yyyy-MM-dd) + ".jsonl") | ForEach-Object { $_ | ConvertFrom-Json | Select-Object ts,stage,task_id,code,blockers,draft_id }
+```
+
+遇到 `CDP_PORT_BUSY` 时为这家店选择空闲的本机端口并重新核验。出现 `draft_request` 后若没有可信回执，先用原批次回查草稿。避免再次创建。只有 `draft_verified` 代表回读一致。
+
+新版普通发品已在耳钉类目验证草稿保存。店铺配置的 `album_name` 必须与图片管家中一个有容量的不公开相册同名。选择已同步的本店运费模板，计重时填写每个 SKU 的重量。工作台按页读取草稿箱，同类目逐条查货号，发现同号时只回读。相册上传记录按店铺绑定、相册与原图 SHA-256 区分。草稿回读按货号比对 SKU，检查图文、报价、发货时间和运费。此路径只允许新建草稿，未验证正式上架。
+
 旧画布作为 Legacy 保留，公开页面入口跳转到经营总览。商品保存、套版及制图仍使用共享服务。旧 3D 数据不参与新流程，不清理历史数据库。
 
 | 环境变量 | 作用 |

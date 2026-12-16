@@ -61,6 +61,7 @@ class DraftService {
   async inspect(task, shop, id) {
     this.assertBinding(task, shop);
     if (id && !draftUrl(id)) throw incomplete();
+    this.seller.flow?.(id?"reopen_draft":"search_drafts",{task_id:task.id,shop_id:shop.id,tenant_id:task.tenant_id,draft_id:id});
     const client = this.seller.clientFor(shop);
     if (!client.checkDraft) throw appError("请升级店铺适配器后核对草稿。", 409, "DRAFT_CHECK_UNAVAILABLE");
     const result = await client.checkDraft(shop, {
@@ -87,6 +88,8 @@ class DraftService {
       ({ field: evidence(field), expected: evidence(expected), actual: evidence(actual) }));
     const missing = result.missing.slice(0, 200).map(evidence);
     const verified = !differences.length && !missing.length;
+    this.seller.flow?.(verified?"draft_verified":"draft_mismatch",{task_id:task.id,shop_id:task.shop_id,tenant_id:task.tenant_id,
+      draft_id:result.draft_id,differences:differences.length,missing:missing.length});
     const draft_check = { ...(task.draft_check?.received_at ? task.draft_check : draftReceipt(source)), checked_at: new Date().toISOString(),
       reopened: true, verified, differences, missing };
     if (!task.draft_id && (result.missing.includes("cargo_number") ||
@@ -112,6 +115,7 @@ class DraftService {
       return this.record(task, result, "reconciled");
     } catch (error) {
       const code = error.code || "DRAFT_CHECK_INCOMPLETE";
+      this.seller.flow?.("recheck_failed",{task_id:task.id,shop_id:shop.id,tenant_id:task.tenant_id,draft_id:task.draft_id,code});
       if (pauseRequired(code)) {
         this.repo.updateShopStatus(shop.id, {
           login_status: code === "VERIFICATION_REQUIRED" ? "verification_required" : "login_required"

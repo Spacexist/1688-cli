@@ -42,3 +42,15 @@ starspace matrix --action summary --json
 - 单店与矩阵共用 `delivery`、`reconcile` 和 `retry`。前两者按 `batch_id` 查询交付或回查原任务，多店可带 `shop_id`。重试仅用于原因已排除且明确未发送的失败或暂停任务，提供 `task_id`、`version`、`expectedMode`（`draft` 或 `live`）。网络中断或结果不明先回查，不换请求号重发，不在 HTTP 与工具调用之间切换重放。遇到验证、限流或账号不符，暂停该店并等复核。
 - `tool call` 采用工具本身的字段，非只读需 `--apply`。计费还要 `--max-credits`。生图必须与文件内 `max_credits` 一致并提供 `request_key`，张数和总预算按本次授权核定。文案用 `client_operation_id`，仅接受固定单价、余额足够且估价不超预算的服务，估价无法锁定结算价格。登录请使用 shop 的 login 或 cookies 动作。
 - `shop --action remove` 删除当前工作区指定店铺绑定，关联的本地记录可能级联删除。仅在已确认目标和备份、完成原任务核对并取得删除授权后执行，无自动恢复。所有命令均不自动重发店铺写入。不要将登录文件、二维码、请求文件或回执提交到 Git。
+
+### Cookie 配置与草稿排错
+
+Windows 下复制 1688 的 Cookie 请求头后，可在已登录本机工作台的 CLI 运行以下命令。请先核对工作台地址和店名。仅在需要首次添加店铺时使用 `--create`。
+
+```powershell
+starspace shop --action cookies --name "目标店名" --create --clipboard --apply --json
+starspace shop --action cookies --id 1 --clipboard --apply --json
+Get-Clipboard -Raw | starspace shop --action cookies --id 1 --stdin --apply --json
+```
+
+`--clipboard` 和 `--stdin` 二选一，支持请求头和带有 `Cookie:` 前缀的一行文本。重复且值相同的字段会合并，值冲突时停止。重名店铺需指定编号。自动核验通过后才替换登录态，输出不含 Cookie。原有 JSON 文件方式继续可用。请保持该店的专用 Chrome 窗口运行。

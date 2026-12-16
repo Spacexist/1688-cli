@@ -24,7 +24,9 @@ const flags = {
   ...Object.fromEntries(Object.keys(groups).map(group => [group,[...common,"action","file","apply"]])),
   "tool list":common, "tool show":[...common,"name"], "tool call":[...common,"name","file","apply","max-credits"]
 };
+flags.shop.push("id","name","clipboard","stdin","create");
 const help = [
+  "  shop --action cookies (--id 编号 | --name 店名 [--create]) (--clipboard | --stdin) --apply",
   "店铺控制台    <组> --action <动作> [--file 请求.json] [--apply] [--json]",
   ...Object.entries(groups).map(([k,v]) => "  " + k.padEnd(10) + v.join(" | ")),
   "  先预检再建草稿。单店 publish 与多店 approve 均为正式提交，须逐款授权、--apply 和请求内 confirm=true。",
@@ -133,6 +135,56 @@ async function tools(client, kind, values, input) {
   return invoke(client,spec.command_name,input);
 }
 
+async function importCookies(client,values) {
+  needApply(values);
+  const name=values.name?.trim();
+  if (values.file || !!values.clipboard===!!values.stdin || !!name===!!values.id ||
+      (values.create && !name) || (values.id && (!/^[1-9]\d*$/.test(values.id) || !positive(+values.id))))
+    invalid("指定 --id 店铺编号 或 --name 店名，并选择 --clipboard 或 --stdin。新建店铺需传 --name 和 --create。");
+  let raw="";
+  if (values.clipboard) {
+    if (process.platform!=="win32") invalid("请使用 --stdin 管道输入。");
+    try {
+      raw=require("node:child_process").execFileSync("powershell.exe",
+        ["-NoProfile","-NonInteractive","-Command","[Console]::OutputEncoding=[Text.UTF8Encoding]::new();[Console]::Write((Get-Clipboard -Raw))"],
+        {encoding:"utf8",windowsHide:true,timeout:10000,maxBuffer:65536,stdio:["ignore","pipe","ignore"]});
+    } catch { invalid("无法读取剪贴板，请复制 Cookie 请求头或使用 --stdin。"); }
+  } else {
+    if (process.stdin.isTTY) invalid("请通过管道传入 Cookie，避免在终端显示。");
+    process.stdin.setEncoding("utf8");
+    for await (const part of process.stdin) {
+      raw+=part;
+      if (Buffer.byteLength(raw)>65536) invalid("Cookie 请求头过长。");
+    }
+  }
+  const pairs=new Map();
+  for(const part of raw.trim().replace(/^cookie:\s*/i,"").split(";").map(s=>s.trim()).filter(Boolean)){
+    const at=part.indexOf("=");
+    const key=part.slice(0,at).trim().replaceAll("\\_","_"),value=part.slice(at+1).trim();
+    if(at<1 || !/^[!#$%&'*+\-.^_~|0-9a-zA-Z]+$/.test(key) || /[\x00-\x1f\x7f]/.test(value) ||
+        Buffer.byteLength(key+value)>4096 || (pairs.has(key) && pairs.get(key)!==value))
+      invalid("Cookie 请求头格式错误或存在同名不同值，请重新复制。");
+    pairs.set(key,value);
+  }
+  if(!pairs.size || pairs.size>500) invalid("Cookie 请求头为空或过长。");
+  const {shops}=await client.request("GET",base+"shops");
+  const matches=shops.filter(s=>name?s.name===name:s.id===+values.id);
+  if(matches.length>1) invalid("店名重复，请用 --id 指定店铺。");
+  let shop=matches[0];
+  if(!shop && values.create) shop=(await client.request("POST",base+"shops",{name})).shop;
+  if(!positive(shop?.id)) invalid("工作区未找到此店铺。请核对编号，或指定 --name 和 --create。");
+  const cookies=[...pairs].map(([k,v])=>k+"="+v).join("; ");
+  try {
+    const result=await client.request("POST",base+"shops/"+shop.id+"/cookies",{cookies,verify:true});
+    if (!result.import_result?.verified) throw {code:"LOGIN_REQUIRED"};
+    return {shop_id:shop.id,name:shop.name,verified:true,imported_count:result.import_result.imported_count,
+      login_status:result.shop?.login_status};
+  } catch (err) {
+    const code=/^[A-Z][A-Z0-9_]{1,59}$/.test(err.code)?err.code:"COOKIE_IMPORT_FAILED";
+    throw Object.assign(new Error("店铺 "+shop.id+" 未能核验登录，请检查店铺浏览器和服务日志。"),{code});
+  }
+}
+
 function shopAction(client, values, input) {
   const {action} = values;
   const {shop_id, ...body} = input;
@@ -227,6 +279,10 @@ async function batch(client, kind, values, input) {
 async function execute(kind, values) {
   const {action} = values;
   if (groups[kind] && !groups[kind].includes(action)) invalid("请用 --action 指定 " + groups[kind].join(" | "));
+  if(kind==="shop" && ["clipboard","stdin","id","name","create"].some(k=>values[k]!==undefined)){
+    if(action!=="cookies") invalid("该参数仅适用于 shop --action cookies。");
+    return importCookies(require("./studio.cjs").studioClient(values),values);
+  }
   const body = await readBody(values.file);
   const client = require("./studio.cjs").studioClient(values);
   if (kind.startsWith("tool ")) return tools(client,kind,values,body);

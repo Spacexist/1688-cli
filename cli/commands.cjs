@@ -89,7 +89,7 @@ const stringOptions = [
   "q","status","limit","offset"
 ];
 const options = Object.fromEntries(stringOptions.map(k=>[k,{type:"string"}]));
-for(const name of ["apply","dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
+for(const name of ["create","clipboard","stdin","apply","dry-run","current","json","tuba-proxy","wait","auto","ring","pending","force"]) options[name]={type:"boolean"};
 options.help={type:"boolean",short:"h"};
 const isLegacy = args => Object.hasOwn(aliases,args[0]) &&
   !(args[0]==="status" && args.some(arg=>arg==="--id" || arg.startsWith("--id=")));

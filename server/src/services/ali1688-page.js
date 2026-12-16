@@ -119,6 +119,15 @@ async function account(page) {
         .filter(el=>el.getClientRects().length && !el.closest("main,article,[data-offer-id]"));
       const loginIds = nodes.map(el=>el.dataset.loginId?.trim()).filter(Boolean);
       const names = new Set(loginIds.length ? loginIds : nodes.map(el=>el.dataset.memberId?.trim()).filter(Boolean));
+      // Current seller workbench exposes the login only in its own account menu.
+      if (location.pathname==="/home/seller.htm") {
+        const menu=".topbar-main-box .topbar-box-right .user-box .user-name-action .user-name-box > span.user-name";
+        for (const el of document.querySelectorAll(menu)) {
+          if (!el.getClientRects().length || el.closest("article,[data-offer-id]")) continue;
+          const name=el.innerText.trim();
+          if (name) names.add(name);
+        }
+      }
       if (names.size === 1) return [...names][0];
       if (names.size > 1) return "";
       await new Promise(resolve=>setTimeout(resolve,200));

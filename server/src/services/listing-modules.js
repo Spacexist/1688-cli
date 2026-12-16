@@ -133,7 +133,18 @@ class ListingModules {
     if (!shopBinding(shop) || shop.login_status!=="online") throw unavailable();
     this.seller._assertShopResumed(shop);
     const key=digest([connection(shop),input.cat_id,input.parent,!!input.refresh_rules]);
-    if (!this.pending.has(key)) this.pending.set(key,this.refresh(shop,input).finally(()=>this.pending.delete(key)));
+    if (!this.pending.has(key)) {
+      const start=Date.now();
+      const trace=(stage,code)=>this.seller.flow?.(stage,{tenant_id:tenant,shop_id:shop.id,elapsed_ms:Date.now()-start,code});
+      trace("template_sync");
+      this.pending.set(key,this.refresh(shop,input).then(result=>{
+        trace("template_synced");
+        return result;
+      },err=>{
+        trace("template_failed",err.code);
+        throw err;
+      }).finally(()=>this.pending.delete(key)));
+    }
     return this.pending.get(key);
   }
 
