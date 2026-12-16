@@ -100,7 +100,9 @@ jobs:
           # Keep raw HTTP traces, signed asset URLs and fixture data off the job log.
           log="$RUNNER_TEMP/server-tests.log"
           status=0
-          "$RUNNER_TEMP/loopback" npm --prefix server run test:critical >"$log" 2>&1 || status=$?
+          chrome=$(command -v google-chrome || command -v google-chrome-stable)
+          test -x "$chrome"
+          "$RUNNER_TEMP/loopback" env TEST_CHROME_BIN="$chrome" npm --prefix server run test:critical >"$log" 2>&1 || status=$?
           grep -E '^(✔ |✖ |ℹ |not ok |ok [0-9]+ - |# (tests|pass|fail|skipped|duration_ms) )' "$log" || true
           exit "$status"
       - name: Test isolated 100-way concurrency

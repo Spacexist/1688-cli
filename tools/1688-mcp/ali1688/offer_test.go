@@ -59,7 +59,12 @@ func TestDraftPageAndMeasurements(t *testing.T) {
 	require.Empty(t, in.Product.PackedWeightG)
 	require.ErrorContains(t, in.validateDraftFields(), "完整货号、销售单位、主图、起订量")
 	const base = "https://offer-new.1688.com/popular/publish.htm?catId=123"
+	ordinary, err := url.Parse(base + "&operator=new&channelType=pcDefault")
+	require.NoError(t, err)
+	require.True(t, newOfferPage(ordinary, in))
 	for _, address := range []string{base, base + "&draftId=555", base + "&offerDraftId=555",
+		base + "&operator=edit", base + "&operator=new&operator=edit", base + "&isItemEdit=true",
+		base + "&channelType=pcExcel", "https://offer-new.1688.com/aigc/publish.htm?catId=123",
 		base + "&offerId=666", base + "&catId=999", "https://offer-new.1688.com/popular/publish.htm?catId=999",
 		"https://offer.1688.com/offer/post/fillProductInfo.htm?operator=draft2offer&offerDraftId=555"} {
 		u, err := url.Parse(address)
@@ -67,7 +72,7 @@ func TestDraftPageAndMeasurements(t *testing.T) {
 		require.Equal(t, address == base, newOfferPage(u, in), address)
 	}
 	in.DraftID = "555"
-	_, err := PublishOffer(context.Background(), nil, in)
+	_, err = PublishOffer(context.Background(), nil, in)
 	require.ErrorContains(t, err, "回查")
 	in.DraftID = ""
 	in.Product.PackedWeightG = "0"

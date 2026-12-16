@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { ShopBrowserRouter } = require("./ali1688-cdp-router");
+const { NativeShopClient } = require("./ali1688-native.client");
 
 function resolveDefaultMcpBinary() {
   if (process.env.ALI1688_MCP_BIN && fs.existsSync(process.env.ALI1688_MCP_BIN)) {
@@ -14,7 +15,7 @@ function resolveDefaultMcpBinary() {
   return fs.existsSync(candidate) ? candidate : "";
 }
 
-/** Manages per-shop local 1688-mcp Go sidecar child processes and cleans them up on shutdown. */
+/** Bound shops use native CDP. Only legacy unbound shops may start a sidecar. */
 class Ali1688ProcessManager {
   constructor(options = {}) {
     this.binaryPath = options.binaryPath !== undefined ? options.binaryPath : resolveDefaultMcpBinary();
@@ -22,11 +23,12 @@ class Ali1688ProcessManager {
     this.mcpClient = options.mcpClient;
     this.children = new Map();
     this.router = new ShopBrowserRouter(this.runtimeDirectory);
+    this.nativeClient = new NativeShopClient(this.router);
     this.starting = new Map();
   }
 
   hasActiveWork() {
-    return this.starting.size > 0 || this.router.pending.size > 0;
+    return this.starting.size > 0 || this.router.pending.size > 0 || this.nativeClient.active > 0;
   }
 
   _shopKey(shop) {
@@ -41,12 +43,12 @@ class Ali1688ProcessManager {
       String(shop.shop_key || `shop_${shop.id}`)
     );
     const profileDir = this.router.profile(shop);
-    const cookiesPath = path.join(shop.cdp ? path.dirname(profileDir) : profileBase, "cookies_1688.json");
+    const cookiesPath = path.join(profileBase, "cookies_1688.json");
     fs.mkdirSync(profileDir, { recursive: true });
     return {
       ...process.env,
       ALI1688_USER_DATA_DIR: profileDir,
-      STARSPACE_CDP_ID: shop.cdp ? "cdp-"+shop.id : "",
+      STARSPACE_CDP_ID: "",
       ALI1688_COOKIES_PATH: cookiesPath,
       COOKIES_PATH: cookiesPath,
       ALI1688_PROXY: shop.proxy_url || "",
@@ -56,9 +58,13 @@ class Ali1688ProcessManager {
   }
 
   async ensureStarted(shop) {
-    if (!shop || !shop.mcp_url) return false;
-    if (shop.cdp) await this.router.connect(shop);
-    const matches = data => (data?.cdp_id || "") === (shop.cdp ? "cdp-"+shop.id : "");
+    if (!shop) return false;
+    if (shop.cdp) {
+      await this.router.connect(shop);
+      return true;
+    }
+    if (!shop.mcp_url) return false;
+    const matches = data => !data?.cdp_id;
     try {
       return matches(await this.mcpClient.health(shop));
     } catch (_) {
@@ -78,7 +84,7 @@ class Ali1688ProcessManager {
       return false;
     }
 
-    const key = this._shopKey(shop) + (shop.cdp ? ":cdp" : "");
+    const key = this._shopKey(shop);
     if (this.starting.has(key)) {
       return this.starting.get(key);
     }

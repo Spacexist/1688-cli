@@ -606,6 +606,19 @@ CREATE TABLE IF NOT EXISTS ali1688_listing_events (
 );
 CREATE INDEX IF NOT EXISTS idx_listing_event ON ali1688_listing_events(tenant_id,shop_id,kind,target,seq);
 
+CREATE TABLE IF NOT EXISTS ali1688_listing_modules (
+  version INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  target TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((kind='logistics' AND shop_id IS NOT NULL) OR
+         (kind IN ('category','content','rules') AND shop_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_listing_modules ON ali1688_listing_modules(tenant_id,shop_id,kind,target,version);
+
 CREATE TABLE IF NOT EXISTS production_runs (
   id TEXT PRIMARY KEY,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -1050,6 +1063,7 @@ function migrateSchemaColumns(db) {
   ensureColumn("ali1688_shops", "verified_at", "verified_at TEXT");
   ensureColumn("ali1688_shops", "cdp_json", "cdp_json TEXT");
   ensureColumn("production_runs", "existing_draft_id", "existing_draft_id TEXT");
+  ensureColumn("production_runs", "listing_choice_json", "listing_choice_json TEXT");
   ensureColumn("ali1688_publish_tasks", "draft_check_json", "draft_check_json TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_cdp_endpoint ON ali1688_shops(json_extract(cdp_json,'$.ip'),json_extract(cdp_json,'$.port')) WHERE cdp_json IS NOT NULL");
   ensureColumn("ali1688_traffic_snapshots", "reveal_cnt", "reveal_cnt INTEGER NOT NULL DEFAULT 0");

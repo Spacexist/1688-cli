@@ -11,6 +11,7 @@ const product = z.strictObject({
   platform_id: z.string().trim().min(1).max(120),
   version: z.number().int().positive().optional(),
   shop_terms: shopTerms,
+  listing_options: require("../../schemas/ali1688.schemas").listingOptions,
   config_versions: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   cat_id: z.string().trim().max(40).optional(),
   cargo_number: z.string().trim().max(80).optional(),

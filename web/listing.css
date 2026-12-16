@@ -42,6 +42,32 @@
 #listing .ls-tabs button { border:none; background:none; border-radius:0; padding:12px 16px; color:var(--text-2) }
 #listing .ls-tabs button.active { color:#c9bcff; box-shadow:inset 0 -2px #9886ff }
 #lsBody .ls-line { margin:14px 0 }
+#listing .ls-cats { padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-subtle) }
+#listing .ls-cats small { margin-top:4px }
+#listing .ls-cats .ls-line { margin:10px 0 0 }
+#listing .ls-cats button[aria-pressed=true] { color:var(--text-1); background:var(--accent-grad-soft); border-color:var(--accent) }
+#listing .ls-cats :is(input,select) { flex:1 1 105px; width:105px }
+#listing .ls-cats button { flex:auto }
+#listing .ls-manual { margin:10px 0; color:var(--text-1) }
+#listing .ls-manual label { display:grid; gap:5px; margin:8px 0 }
+#listing .ls-manual textarea { font:inherit; color:inherit; background:#101117; border:1px solid var(--border-strong); border-radius:8px; padding:9px; resize:vertical }
+#listing .ls-manual small { margin:8px 0 }
+#listing .ls-modules,.st-rule-panel { margin:12px 0; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--bg-subtle) }
+#listing .ls-modules summary { cursor:pointer; padding:7px 0 }
+#listing .ls-modules input[type=checkbox],.st-rule-panel input[type=checkbox] { width:auto; accent-color:#e58352 }
+#listing .ls-modules label:has(input[type=checkbox]) { display:flex; align-items:center }
+#listing .ls-extra select,#listing .ls-modules :is(input,textarea,select) { min-width:0; max-width:100% }
+.st-rule-panel { display:grid; gap:10px; min-width:0; font-size:12px; overflow-wrap:anywhere }
+.st-rule-panel small { color:var(--text-2); line-height:1.6 }
+.st-rule-line { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.st-rule-line label { display:flex; align-items:center; gap:4px }
+.st-props { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:12px }
+.st-prop,.st-prop label { display:grid; align-content:start; min-width:0; gap:5px }
+.st-prop label { display:block }
+.st-prop em,.st-rule-panel .warn { color:#e58352 }
+.st-rule-panel select,.st-prop input { margin-top:4px; display:block; max-width:100%; min-width:0; color:inherit; background:var(--bg-card,#171721); border:1px solid var(--border-strong); border-radius:7px; padding:7px; font:inherit }
+.st-prop :is(input,select) { width:100% }
+.st-rule-panel p { margin:0; line-height:1.6 }
 #listing summary { cursor:pointer; padding-block:8px }
 #listing .ls-table { overflow:auto; border-radius:12px; border:1px solid var(--border); background:#15161f }
 #listing table { border-collapse:collapse; width:100%; text-align:left }

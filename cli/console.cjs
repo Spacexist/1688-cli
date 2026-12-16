@@ -5,6 +5,8 @@ const { invalid, objectValue, parseJson, numberOption } = require("./studio-inpu
 // Names here are fixed HTTP contracts. The server remains responsible for scopes,
 // versions, tenant identity, approvals and the shop queue. Never replay a POST.
 const listing = {
+  attributes:"listing_attributes",recommend:"recommend_listing",modules:"listing_modules",
+  "save-module":"save_listing_module","sync-modules":"sync_listing_modules",
   preview:"listing_preview", templates:"listing_templates", select:"select_listing_template",
   review:"review_listing", receipt:"record_listing_receipt", center:"delivery_center"
 };
@@ -238,6 +240,7 @@ async function execute(kind, values) {
   }
   if (after.includes(action) || action === "publish") return batch(client,kind,values,body);
   if (kind === "listing") {
+    if (["save-module","sync-modules","recommend"].includes(action)) needApply(values);
     if (["select","review","receipt"].includes(action)) {
       needApply(values);
       needKey(body);

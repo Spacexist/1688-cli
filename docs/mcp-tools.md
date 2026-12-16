@@ -1,6 +1,6 @@
 # MCP 工具索引
 
-由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 83 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/mcp-catalog.cjs --write` 从项目声明生成。服务端注册 88 项，本机桥接另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 调用时使用 `tools/list` 返回的输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -50,6 +50,11 @@
 | `ali1688_update_competitor` | 编辑竞对 | `ali1688:scrape` | write |
 | `ali1688_remove_competitor` | 取消关注竞对 | `ali1688:scrape` | write |
 | `ali1688_check_competitors` | 检查竞对上新 | `ali1688:scrape` | write |
+| `ali1688_listing_attributes` | 读取当前类目的共用属性定义和可选值 | `ali1688:read` | read |
+| `ali1688_recommend_listing` | 读取本店类目规则，可选用已保存的本款平台主图获取推荐 | `ali1688:publish` | write |
+| `ali1688_listing_modules` | 读取工作区共用模板和本店物流 | `ali1688:read` | read |
+| `ali1688_save_listing_module` | 保存共用类目、内容模板或本店运费设置 | `ali1688:publish` | write |
+| `ali1688_sync_listing_modules` | 核验本店地址和运费，读取普通发品类目规则 | `ali1688:publish` | write |
 | `ali1688_listing_preview` | 预览单店上传字段 | `ali1688:read` | read |
 | `ali1688_listing_templates` | 读取店铺类目模板及离线版本 | `ali1688:read` | read |
 | `ali1688_select_listing_template` | 选用离线模板或取消选用 | `ali1688:publish` | write |

@@ -143,9 +143,12 @@ async (fields, request, images, origin) => {
           checks.push(() => row.isConnected && fields.specMatches(row, name, sku[name]));
         }
       }
-      if (!interval) set(one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价"), sku.sku_price, "SKU 价格");
-      if (skuTable) set(column(skuTable, row, "可售数量"), sku.sku_stock, "SKU 库存");
-      else put(sel.sku_stock, sku.sku_stock, "SKU 库存", row);
+      const priceInput = () => one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价");
+      const stockInput = () => skuTable ? column(skuTable, row, "可售数量") : one(row, sel.sku_stock);
+      const price = interval ? null : priceInput(), stock = stockInput();
+      if (!interval) set(price, sku.sku_price, "SKU 价格");
+      set(stock, sku.sku_stock, "SKU 库存");
+      checks.push(() => (interval || priceInput() === price) && stockInput() === stock);
       const code = fields.codeInput(row, skuTable);
       if (code?.value && code.value.trim() !== fields.codeOf(sku)) return "已有商家编码与当前 SKU 不符";
       if (fields.codeOf(sku) && (code || skus.length > 1)) set(code, fields.codeOf(sku), "SKU 编码");
@@ -169,7 +172,9 @@ async (fields, request, images, origin) => {
     if (issues.length) return "请补齐或核对平台字段：" + issues.join("、");
     const button = buttons()[0];
     window.__starspaceOffer = { id: request.task_id, submit() {
-      if (!ready() || uploadError() || missing().length || buttons()[0] !== button || checks.some(check => !check())) return false;
+      try {
+        if (!ready() || uploadError() || missing().length || buttons()[0] !== button || checks.some(check => !check())) return false;
+      } catch { return false; }
       button.click();
       return true;
     }};

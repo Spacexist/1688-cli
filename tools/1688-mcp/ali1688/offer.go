@@ -237,7 +237,17 @@ func newOfferPage(u *url.URL, in OfferRequest) bool {
 		}
 	}
 	if u.Host == "offer-new.1688.com" {
-		return u.Path == "/popular/publish.htm" && in.Mode == "draft" && q.Get("catId") == in.CatID
+		for key, value := range map[string]string{"operator": "new", "edit": "false", "isItemEdit": "false"} {
+			if q.Has(key) && (len(q[key]) != 1 || q.Get(key) != value) {
+				return false
+			}
+		}
+		for _, channel := range q["channelType"] {
+			if channel == "pcExcel" {
+				return false
+			}
+		}
+		return u.Path == "/popular/publish.htm" && q.Get("catId") == in.CatID
 	}
 	return u.Host == "offer.1688.com" && strings.HasPrefix(u.Path, "/offer/post/")
 }

@@ -1,6 +1,8 @@
-const { resolveShopProfileDir, readActiveCdpUrl, connectCdp } = require("./ali1688-traffic.fetcher");
+const { resolveShopProfileDir, readActiveCdpUrl, connectCdp } = require("./ali1688-cdp");
 const { sellerRequest, parseSellerBody, SellerSnapshot } = require("./ali1688-seller-data");
 const { setTimeout: delay } = require("node:timers/promises");
+const { checkFrames } = require("./ali1688-page");
+const { appError } = require("../kernel/errors");
 
 const PAGES = [
   "https://work.1688.com/home/seller.htm",
@@ -18,10 +20,19 @@ async function readSellerPage(cdp, url, snapshot) {
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     const send = (method, params) => cdp.send(method, params, sessionId, 5500);
     let loaded = false;
+    let stopped;
     let lastActivity = Date.now();
     cdp.onEvent = event => {
       if (event.sessionId !== sessionId) return;
       const { method, params: p } = event;
+      if (method === "Network.responseReceived") {
+        if (p.response.status === 429) stopped = appError("平台限流，暂停同步。",429,"RATE_LIMIT");
+        if (p.type === "Document" && p.response.status === 403) stopped = appError("请在店铺窗口完成验证。",409,"VERIFICATION_REQUIRED");
+      }
+      if (method === "Page.frameNavigated") {
+        try { checkFrames({frame:p.frame}); } catch (error) { stopped = error; }
+      }
+      if (stopped) return;
       if (method === "Page.loadEventFired") loaded = true;
       if (method === "Network.requestWillBeSent") {
         const request = sellerRequest(p.request.url, p.request.postData);
@@ -46,6 +57,7 @@ async function readSellerPage(cdp, url, snapshot) {
     await send("Page.navigate", { url });
     for (let i = 0; i < 36; i++) {
       await delay(250);
+      if (stopped) throw stopped;
       if (loaded && reads.length && !pending.size && Date.now() - lastActivity > 1800) break;
     }
     cdp.onEvent = null;
@@ -63,12 +75,15 @@ async function fetchSeller({ shop, runtimeDirectory, mcpClient }) {
   }
   const endpoint = await readActiveCdpUrl(resolveShopProfileDir(shop, runtimeDirectory));
   if (!endpoint) throw Object.assign(new Error("未找到店铺浏览器，请先在多店矩阵登录。"), { statusCode: 503 });
-  const cdp = await connectCdp(endpoint);
+  const cdp = mcpClient.openCdp ? await mcpClient.openCdp(shop, endpoint) : await connectCdp(endpoint);
   const snapshot = new SellerSnapshot();
   try {
     for (const url of PAGES) {
       try { await readSellerPage(cdp, url, snapshot); }
-      catch { /* A failed page must not discard successful, independent groups. */ }
+      catch (error) {
+        if (["LOGIN_REQUIRED","VERIFICATION_REQUIRED","RATE_LIMIT"].includes(error.code)) throw error;
+        // One unavailable page need not discard successful independent groups.
+      }
     }
     const result = snapshot.finish();
     const end = await mcpClient.checkLoginStatus(shop);

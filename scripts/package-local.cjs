@@ -24,7 +24,11 @@ for (const file of ["tools/local-workspace.cjs","server/src/services/review.serv
   if (!files.includes(file)) throw Error("Stage source first: "+file);
 }
 copy("server/node_modules");
-copy("tools/1688-mcp/bin/1688-mcp.exe");
+// Use the same page scripts as the compatibility adapter, without requiring Go.
+for (const name of ["draft_list","draft_read","offer_fields","offer_form","offer_receipt"]) {
+  copy("tools/1688-mcp/ali1688/" + name + ".js");
+}
+if (fs.existsSync("tools/1688-mcp/bin/1688-mcp.exe")) copy("tools/1688-mcp/bin/1688-mcp.exe");
 fs.copyFileSync("scripts/install-local.cjs",path.join(stage,"install.cjs"));
 fs.writeFileSync(path.join(stage,"Install.cmd"),[
   "@echo off",'set "NODE=%USERPROFILE%\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe"',

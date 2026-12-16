@@ -17,6 +17,7 @@ import { libraryGroups, renderMediaMode, reviewScenes, stageUrls } from "./media
 import { installMediaTools } from "./media-tools.js";
 import { renderSkuSection } from "./view-sku.js";
 import { renderHeaderSection, renderListingAndAttributes } from "./view-listing.js";
+import { attributeAssistant } from "./attribute-assistant.js";
 
 const $ = id => document.getElementById(id);
 const state = createStudioState();
@@ -175,9 +176,11 @@ function zoomLightbox(nextZoom) {
 
 /* ==================== Helpers ==================== */
 
+let refreshAttributes;
 function markDirty() {
   state.dirty = true;
   renderSideFooter();
+  if (state.draft?.gallery_image_urls?.[0]!==state.workspace?.product?.gallery_image_urls?.[0]) refreshAttributes?.();
 }
 
 function activeIdentity() {
@@ -310,6 +313,7 @@ function renderWorkspace() {
   renderSkuSection($("sec-sku"), state);
   renderDetailSection($("sec-detail"), state);
   renderListingAndAttributes($("sec-listing"), state);
+  refreshAttributes?.();
 }
 
 /* ==================== Data Loading & Server Actions ==================== */
@@ -325,11 +329,12 @@ async function loadQueue(autoSelect = false) {
   } else if (!state.workspace) renderWorkspace();
 }
 
-async function openProduct(platform, platformId) {
+async function openProduct(platform, platformId, fromEvent=false) {
   const request = ++openRequest;
   notes.sync();
   const data = await api.getWorkspace(platform, platformId);
   if (request !== openRequest || state.disposed) return;
+  if (fromEvent && (state.dirty || state.saving)) return;
   const changed = state.activeKey !== `${data.product.platform}:${data.product.platform_id}`;
   state.workspace = data;
   state.activeKey = `${data.product.platform}:${data.product.platform_id}`;
@@ -547,6 +552,7 @@ function openPasteAttrsModal() {
     closeModal();
     markDirty();
     renderListingAndAttributes($("sec-listing"), state);
+    refreshAttributes?.();
     showToast(`已追加 ${added} 条属性键值对`, "ok");
   };
 }
@@ -1043,10 +1049,12 @@ function bindEvents() {
       state.draft.attributes_json.push({ name: "", value: "" });
       markDirty();
       renderListingAndAttributes($("sec-listing"), state);
+      refreshAttributes?.();
     } else if (act === "attr-del") {
       state.draft.attributes_json.splice(Number(btn.dataset.index), 1);
       markDirty();
       renderListingAndAttributes($("sec-listing"), state);
+      refreshAttributes?.();
     } else if (act === "attr-paste-modal") {
       openPasteAttrsModal();
     } else if (act === "apply-listing-candidate") {
@@ -1059,6 +1067,7 @@ function bindEvents() {
       markDirty();
       renderHeaderSection($("sec-listing-head"), state);
       renderListingAndAttributes($("sec-listing"), state);
+      refreshAttributes?.();
       showToast(`已切换至 ${cand.label}`, "ok");
     } else if (act === "save-only") {
       await saveOnly();
@@ -1120,6 +1129,7 @@ function bindEvents() {
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!state.draft) return;
+    if (el.dataset.field==="category_id" || el.dataset.attrIndex!==undefined) refreshAttributes?.();
     if (el.dataset.skuOptDim !== undefined) {
       const dIdx = Number(el.dataset.skuOptDim);
       const vIdx = Number(el.dataset.skuOptIdx);
@@ -1235,7 +1245,11 @@ function connectLiveSse() {
   if (sse) { try { sse.close(); } catch (_) {} sse = null; }
   sse = api.connectEvents({
     onEvent(ev) {
-      if (!ev || ev.resource !== "studio") return;
+      if (ev?.resource==="ali1688" && ev.action==="listing_module") {
+        if (state.draft && (!ev.ids?.[0] || String(state.draft.category_id)===ev.ids[0])) refreshAttributes?.(true);
+        return;
+      }
+      if (!ev || !["studio","product"].includes(ev.resource)) return;
       const [evPlat, evId] = Array.isArray(ev.ids) ? ev.ids : [];
       const evKey = evPlat && evId ? `${evPlat}:${evId}` : "";
 
@@ -1249,15 +1263,15 @@ function connectLiveSse() {
         return;
       }
 
-      if (ev.action === "stage_ready" || ev.action === "product_initialized") {
+      if (["stage_ready","product_initialized","product_saved","created","updated","restored"].includes(ev.action)) {
         if (state.saving && evKey === state.activeKey) return;
         loadQueue(!state.activeKey).catch(() => {});
         if (evKey && evKey === state.activeKey) {
           if (state.dirty) {
             showToast(`CLI 刚更新了「${ev.step || "商品"}」，你有未保存修改，请点击右上刷新合并`, "warn");
           } else {
-            openProduct(evPlat, evId).then(() => {
-              showToast(`CLI 新产出已就绪：${ev.summary || ev.step}`, "ok");
+            openProduct(evPlat, evId,true).then(() => {
+              if (!state.dirty) showToast(`CLI 已更新${ev.summary || ev.step || "商品资料"}`, "ok");
             }).catch(() => {});
           }
         }
@@ -1281,6 +1295,7 @@ async function bootstrap() {
     getTenantId: () => state.tenantId,
     isDisposed: () => state.disposed
   });
+  refreshAttributes=attributeAssistant(state,()=>renderListingAndAttributes($("sec-listing"),state),markDirty);
 
   notes = createReviewNote({
     api, state, showToast,

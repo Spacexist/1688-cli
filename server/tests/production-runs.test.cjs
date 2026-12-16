@@ -216,6 +216,38 @@ test("禁止额外路由、越权草稿、越租户查询和过期版本，店�
   assert.equal(calls.length, 0);
 });
 
+test("普通发品按店铺保存默认类目和模板，单款指定优先，清空后重新报告缺项", async t => {
+  const {actor,calls}=await setup(t);
+  const a=await actor("category_owner");
+  const {categories,categoryLabel,shopCategory}=await import("../../web/src/ali1688/categories.js");
+  const {manualTemplate}=await import("../../web/src/studio/listing-import.js");
+  const cat=categories.耳饰.耳圈, shop_id=a.shop.id;
+  assert.equal(cat,"202032101");
+  assert.equal(categoryLabel("122700007"),"耳坠 (122700007)");
+  assert.equal(shopCategory(a.shop),"");
+  const config=default_cat_id=>a.mcp("ali1688_update_shop_config",{shop_id,patch:{default_cat_id}});
+  assert.equal(shopCategory((await config(cat)).shop),cat);
+  const snapshot=manualTemplate(a.shop.name,cat,"日常耳圈","单只装","风格：简约\n图案:圆形");
+  assert.throws(()=>manualTemplate(a.shop.name,cat,"重复","","风格：简约\n风格：其他"),/重复/);
+  await a.api("1688/select_listing_template",{shop_id,cat_id:cat,snapshot,expected_version:null,request_key:"manual"});
+  await a.api("canvas/products/save",{...product,category_id:undefined,attributes_json:[{name:"风格",value:"日常"}]},201);
+  const preview=async patch=>(await a.api("1688/listing_preview",{shop_id,products:[{
+    product_platform:"1688",product_platform_id:product.platform_id,version:1,...patch}]})).items[0];
+  const before=await preview({});
+  assert.equal(before.cat_id,cat);
+  assert.equal(before.category_source,"shop");
+  assert.equal(before.template_id,"日常耳圈");
+  assert.equal(before.fields.find(x=>x.field==="attr.风格").final,"日常");
+  assert.equal(before.fields.find(x=>x.field==="attr.图案").final,"圆形");
+  const other=await preview({cat_id:"122700007"});
+  assert.equal(other.category_source,"override");
+  assert.equal(other.cat_id,"122700007");
+  assert.equal(other.template_id,undefined);
+  assert.equal((await config("")).shop.publish_config.default_cat_id,"");
+  assert.ok((await preview({})).blockers.some(x=>x.code==="INVALID_CATEGORY"));
+  assert.equal(calls.length,0);
+});
+
 test("缺图、无规格、库存未填、无有效类目和错误价格均精确报告，零库存与空值区分", async t => {
   const { actor, calls } = await setup(t);
   const a = await actor("missing_inputs");

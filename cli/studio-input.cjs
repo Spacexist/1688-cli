@@ -139,6 +139,12 @@ function normalizeSku(rows) {
 }
 
 function listingFields(body, values) {
+  if (values["category-id"]!==undefined) {
+    const id=values["category-id"].trim();
+    if (!/^[1-9]\d{0,19}$/.test(id)) invalid("--category-id 须为末级类目编号。");
+    if (body.category_id!=null && String(body.category_id)!==id) invalid("文件类目和 --category-id 不一致。");
+    body.category_id=id;
+  }
   const fields = { title: "product_name", cargo: "cargo_number", category: "product_category" };
   for (const [option, key] of Object.entries(fields)) {
     if (values[option] !== undefined) body[key] = values[option].trim();

@@ -813,6 +813,65 @@ test("explicit delisting clears current delivery while retaining the original ve
   assert.equal(sent.length,2);
 });
 
+test("shared category and content, explicit shop freight and rate changes bind the approved draft",async t=>{
+  const {seller,shop,products,api,mcp,center,submit,decide,sent,actor}=await singleShop(t,1);
+  const target={shop_id:shop,cat_id:"333"};
+  const rules={title_limit:60,image_limit:5,axes:[{label:"颜色",image:true}],
+    attributes:[{label:"风格分类",id:"p-3",fid:"3",required:true,options:[["7","简约"]]}]};
+  let rate="one",broken=false;
+  seller.listing.modules.read=async(_,s,cat,selected,opt)=>{
+    assert.equal(cat,"333");
+    if (broken) throw Error("unavailable");
+    if (opt) return {rules,recommendations:{cpv:[{fid:3,name:"风格分类",vids:[7],values:["简约"]}]}};
+    return {rules,address:s.id===shop?"21":"22",addresses:["21","22"],freight:[
+      {id:s.id===shop?"31":"32",name:"同名",weight:true,rate_digest:rate}]};
+  };
+  const sync=()=>api("1688/sync_listing_modules",target);
+  await sync();
+  const rec=await mcp("ali1688_recommend_listing",{...target,platform:"1688",platform_id:products[0].product_platform_id,
+    version:1,recommend:true});
+  assert.equal(rec.suggestions[0].eligible,true);
+  const content={kind:"content",content_id:"饰品",expected_version:null,axes:["颜色"],title_prefix:"新款",
+    description:"内容模板",image_axis:0,require_white:false,require_detail:true};
+  await mcp("ali1688_save_listing_module",content);
+  await api("1688/save_listing_module",content,409);
+  await api("1688/save_listing_module",{kind:"category",cat_id:"333",content_id:"饰品",
+    attributes:{"风格分类":"简约"},expected_version:null});
+  const other=(await api("1688/shops",{name:"second_shop"})).shop.id;
+  await api("1688/shops/"+other+"/status");
+  const b=await api("1688/sync_listing_modules",{...target,shop_id:other});
+  assert.equal(b.content.title_prefix,"新款");
+  assert.equal(b.logistics.address,"22");
+  const foreign=await actor("separate_owner");
+  assert.equal((await foreign.api("1688/listing_attributes",{cat_id:"333"})).category,undefined);
+  const preview=async(product,shop_id=shop)=>(await api("1688/listing_preview",{shop_id,products:[product]})).items[0];
+  const [base]=products;
+  assert.ok((await preview(base)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  assert.ok((await preview({...base,listing_options:{[other]:{freight_id:"31"}}},other)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  const item={...base,listing_options:{[shop]:{freight_id:"31"}}};
+  const row=await preview(item);
+  assert.deepEqual(row.blockers,[]);
+  assert.equal(row.title,"新款饰品1");
+  assert.equal(row.listing_modules.address,"21");
+  await submit("draft",[{...item,final_digest:row.final_digest}]);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].product.shop_config.freight_template,"31");
+  assert.equal(sent[0].product.category_values["p-3"].value,"7");
+  await decide(1);
+  await sync();
+  assert.equal((await center()).items[0].approval,"approved");
+  rate="two";
+  await sync();
+  assert.equal((await center()).items[0].approval,"expired");
+  await api("1688/publish/batch",{mode:"live",confirm:true,items:[{...item,shop_ids:[shop]}]},409);
+  broken=true;
+  await api("1688/sync_listing_modules",target,409);
+  const old=(await api("1688/listing_modules",target)).logistics;
+  assert.ok(old.stale);
+  assert.equal(old.freight[0].id,"31");
+  assert.equal(sent.length,1);
+});
+
 test("offline template conflicts, required data and approval invalidation are scoped to the shop and category",async t => {
   const {shop,products,api,center,submit,decide,sent} = await singleShop(t,1);
   const target = {shop_id:shop,cat_id:"333"};

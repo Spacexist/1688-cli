@@ -7,6 +7,29 @@ const unpack = row => row && ({ ...JSON.parse(row.data), actor:row.actor, at:row
 class ListingRepository {
   constructor(db) { this.db = db; }
 
+  module(tenant, shop, kind, target) {
+    const row = this.db.prepare(`SELECT version,updated_at,data FROM ali1688_listing_modules
+      WHERE tenant_id=? AND shop_id IS ? AND kind=? AND target=? ORDER BY version DESC LIMIT 1`)
+      .get(requireTenantId(tenant), shop, kind, target);
+    return row && {...JSON.parse(row.data), version:row.version, updated_at:row.updated_at};
+  }
+
+  saveModule(tenant, shop, kind, target, data, expected) {
+    return runInTransaction(this.db, () => {
+      const prior = this.module(tenant,shop,kind,target);
+      if ((prior?.version ?? null) !== expected)
+        throw appError("模板已更新，请重新读取后核对。",409,"TEMPLATE_CHANGED");
+      this.db.prepare(`INSERT INTO ali1688_listing_modules(tenant_id,shop_id,kind,target,data,updated_at)
+        VALUES (?,?,?,?,?,?)`).run(requireTenantId(tenant),shop,kind,target,JSON.stringify(data),new Date().toISOString());
+      return this.module(tenant,shop,kind,target);
+    });
+  }
+
+  moduleNames(tenant) {
+    return this.db.prepare(`SELECT target FROM ali1688_listing_modules WHERE tenant_id=? AND shop_id IS NULL
+      AND kind='content' GROUP BY target ORDER BY target`).all(requireTenantId(tenant)).map(row=>row.target);
+  }
+
   history(tenant, shop, kind, target) {
     return this.db.prepare(`SELECT * FROM ali1688_listing_events
       WHERE tenant_id=? AND shop_id=? AND kind=? AND target=? ORDER BY seq DESC`)

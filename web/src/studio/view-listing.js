@@ -1,6 +1,7 @@
 /** Minimal Top Header (Title + Category only) & Bottom Attributes KV + Basic Facts card. */
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG } from "./state.js";
+import { categories } from "../ali1688/categories.js";
 
 export function renderHeaderSection(container, state) {
   const d = state.draft;
@@ -74,6 +75,7 @@ export function renderListingAndAttributes(container, state) {
 
     ${conflictIssue ? `<div class="alert-strip">⚠ ${esc(conflictIssue.message)}</div>` : ""}
 
+    <div id="stCategoryRules"></div>
     <div class="kv-grid">${kvRows}</div>
 
     <div class="facts-divider"></div>
@@ -84,8 +86,10 @@ export function renderListingAndAttributes(container, state) {
     <div class="facts-grid">
       ${facts.map(f => `<div class="fact-cell ${!String(f.val).trim() ? "is-empty" : ""}">
         <label>${esc(f.label)}</label>
-        <input type="text" data-field="${esc(f.key)}" value="${esc(f.val)}" placeholder="${esc(f.placeholder)}">
+        <input type="text" data-field="${esc(f.key)}" ${f.key==="category_id"?'list="stCategoryIds"':""} value="${esc(f.val)}" placeholder="${esc(f.placeholder)}">
       </div>`).join("")}
+      <datalist id="stCategoryIds">${Object.values(categories).flatMap(group=>Object.entries(group))
+        .map(([name,id])=>`<option value="${id}">${name}</option>`).join("")}</datalist>
     </div>
   `;
 }

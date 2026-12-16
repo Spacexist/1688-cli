@@ -34,8 +34,10 @@ function shopProduct(product, item, shopId) {
 function preview(shop, product) {
   const cfg = shop.publish_config;
   const refs = [...productImageRefs(product)];
-  return { template: cfg.template_shop, freight: cfg.freight_template, send_address: cfg.send_address,
-    config_version: configVersion(shop), asset_digest: digest(refs), bound: !!shop.cdp,
+  const applied=product.shop_config || cfg;
+  return { template: cfg.template_shop, freight: applied.freight_template, send_address: applied.send_address,
+    config_version: product.listing_modules ? digest([configVersion(shop),product.listing_modules]) : configVersion(shop),
+    asset_digest: digest(refs), bound: !!shop.cdp,
     images: refs.map(({url, ...ref}) => ({...ref, digest: digest(url)})),
     skus: product.sku.map(s => ({ code: s.sku_id, spec: [s.SubSku1, s.SubSku2].filter(Boolean).join(" / "),
       price: s.sku_price, stock: s.sku_stock })) };
@@ -80,8 +82,10 @@ class MatrixService {
         bound.tenant_id !== shop.tenant_id || routeVersion(bound) !== m.route || routeVersion(shop) !== m.route) {
       throw appError("店铺账号或浏览器绑定已变更，请核对原实例。", 409, "LOGIN_REQUIRED");
     }
-    const template = this.seller.listing.preview(p, bound, task.cat_id).payload.template_version;
-    if (configVersion(bound) !== m.config_version || (p.template_version ?? null) !== template ||
+    const current = this.seller.listing.preview(p,bound,task.cat_id,p.listing_choice);
+    const template = current.payload.template_version;
+    if (preview(bound,current.payload).config_version !== m.config_version || (p.template_version ?? null) !== template ||
+        current.blockers.length ||
         digest([...productImageRefs(p)]) !== m.asset_digest) {
       throw appError("模板、运费或图片已变化，请重新预览。", 409, "SHOP_VERSION_CONFLICT");
     }

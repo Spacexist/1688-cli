@@ -13,7 +13,7 @@ function shopBinding(shop) {
 
 function pauseRequired(code) {
   return ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "CDP_UNBOUND", "CDP_PORT_BUSY", "CDP_NOT_READY",
-    "CDP_ADDRESS_INVALID", "ALI1688_DAEMON_NOT_READY"].includes(code);
+    "CDP_ADDRESS_INVALID", "ALI1688_DAEMON_NOT_READY", "RATE_LIMIT"].includes(code);
 }
 
 function draftReceipt(source) {
@@ -50,7 +50,7 @@ class DraftService {
   async login(task, shop) {
     this.assertBinding(task, shop);
     await this.seller._ensureDaemonReady(shop);
-    const login = await this.seller.mcpClient.checkLoginStatus(shop);
+    const login = await this.seller.clientFor(shop).checkLoginStatus(shop);
     if (login?.is_logged_in !== true || login.username !== shop.login_username) {
       throw appError("请先在该店铺登录原账号并检查登录状态。", 409, "LOGIN_REQUIRED");
     }
@@ -61,7 +61,7 @@ class DraftService {
   async inspect(task, shop, id) {
     this.assertBinding(task, shop);
     if (id && !draftUrl(id)) throw incomplete();
-    const client = this.seller.mcpClient;
+    const client = this.seller.clientFor(shop);
     if (!client.checkDraft) throw appError("请升级店铺适配器后核对草稿。", 409, "DRAFT_CHECK_UNAVAILABLE");
     const result = await client.checkDraft(shop, {
       mode: "draft", shop_id: shop.id, expected_username: shop.login_username,

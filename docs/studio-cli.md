@@ -30,6 +30,8 @@ node tools/starspace.cjs product update --id $id --version $state.data.product.v
 - `gen sku --id <编号> --file <文件>` 使用 JSON 数组、含 `sku` 数组的对象或 CSV。数组表示完整行清单，**漏掉一行表示删除该行**。按 `sku_id` 匹配旧行，未提供的字段沿用旧值。清空整组可使用 `product update --file` 并显式提交空数组。
 - `sku_stock` 或“库存”列留空表示未确认，`0` 表示零库存。带英文逗号的规格写成 `"颜色:红,蓝"`。同一商品内不可重复使用编码，最多 200 行。
 - `gen listing --id <编号> --file <文件>` 可同时写 `product_name`、`attributes_json` 和 `listing_json.description`。顶层名称与内层标题同时提交时，以顶层名称为准。
+- `init`、`product update` 和 `gen listing` 接受 `--category-id` 指定 1688 末级类目编号。`--category` 仍用于文字路径。示例命令为 `node tools/starspace.cjs product update --id A001 --category-id 122700007`。Studio 收到版本更新后刷新当前款的类目、必填项和候选值。有未保存的编辑时先提示核对。
+- 只有一家已核验在线的店铺时，Studio 初次打开有效类目会自动查询推荐，可在商品属性区关闭。多店时先选择店铺。推荐仅使用本款已保存的公开平台主图，缺少合适地址时提示待上传。推荐不会自动上传图片或保存商品。点“仅补空白项”可将核验通过的风格与造型填入编辑区，核对后保存。
 - `compose --id <编号>` 为已选图免费套版，多行 SKU 需要逐行绑定规格图。套版保留额外主图、详情图和 SKU 附图。普通上传和套版都不会启动付费生图。并发提交套版时，本机按队列逐个渲染。重新上传同一张套版图会沿用本商品的干净母版。
 - 套版后若 SKU 名称、尺寸、顺序或底图与在用套图不匹配，`validation.issues` 会出现 `STUDIO_COMPOSE_STALE`。重新套版或移除过期图后再定稿。单改价格、库存不影响套图。
 - 上传素材收到 `429 IMAGE_CPU_BUSY` 时，CLI 对该文件最多退避重试 6 次，累计等待最多 30 秒。商品写入、删除、付费提交都不会因此重放。

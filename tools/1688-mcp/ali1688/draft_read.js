@@ -77,7 +77,8 @@ async (fields, request, verifiedOriginals) => {
 
   const skus = product.sku || [], multi = skus.length > 1;
   const interval = one(document, sel.interval), table = one(document, sel.skuTable);
-  const rows = fields.skuRows(table);
+  let rows;
+  try { rows = fields.skuRows(table); } catch { return null; }
   const tier = interval && one(interval, "tbody tr");
   const orderEl = interval ? tier && column(interval, tier, "购买数量") : one(document, sel.min_order);
   control("min_order", product.min_order, orderEl, true);

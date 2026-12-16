@@ -130,6 +130,18 @@ function openModalHtml(html) {
   const box = document.getElementById("ovModalBox");
   if (!host || !box) return;
   box.innerHTML = html;
+  const category = box.querySelector("#ovCatSelect");
+  if (category) {
+    const id = category.form.elements.default_cat_id;
+    category.onchange = () => {
+      id.value = category.value;
+      if (!id.value) id.focus();
+    };
+    id.oninput = () => {
+      category.value = id.value;
+      if (category.selectedIndex<0) category.value = "";
+    };
+  }
   host.hidden = false;
 }
 
@@ -1035,7 +1047,8 @@ function bindEvents() {
       } else if (form.id === "ovShopCfgForm") {
         await api.patch(`/1688/shops/${form.dataset.shopId}/config`, {
           template_shop: String(fd.get("template_shop") || ""),
-          default_cat_id: String(fd.get("default_cat_id") || "1037271"),
+          ...(form.elements.default_cat_id.value !== form.elements.default_cat_id.defaultValue
+            ? {default_cat_id: String(fd.get("default_cat_id") || "").trim()} : {}),
           send_address: String(fd.get("send_address") || ""),
           freight_template: String(fd.get("freight_template") || ""),
           user_category: String(fd.get("user_category") || "")

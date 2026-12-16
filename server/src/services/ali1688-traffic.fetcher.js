@@ -1,5 +1,5 @@
-const fs = require("node:fs");
 const path = require("node:path");
+const { resolveShopProfileDir, readActiveCdpUrl, connectCdp } = require("./ali1688-cdp");
 
 const BEIJING_OFFSET_MS = 8 * 3600 * 1000;
 
@@ -33,115 +33,6 @@ function round2(n) {
 function round1(n) {
   const v = Number(n);
   return Number.isFinite(v) ? Math.round(v * 10) / 10 : 0;
-}
-
-function resolveShopProfileDir(shop, runtimeDirectory) {
-  if (shop?.cdp) return path.join(runtimeDirectory, "ali1688", "tenant_" + shop.tenant_id, "cdp", String(shop.id), "profile");
-  if (shop && shop.user_data_dir) {
-    return path.join(String(shop.user_data_dir), "profile");
-  }
-  const baseDir = runtimeDirectory || path.resolve(__dirname, "..", "..", "..", "data", "runtime");
-  return path.join(
-    baseDir,
-    "ali1688",
-    `tenant_${shop.tenant_id}`,
-    String(shop.shop_key || `shop_${shop.id}`),
-    "profile"
-  );
-}
-
-async function readActiveCdpUrl(profileDir) {
-  const portFile = path.join(profileDir, "DevToolsActivePort");
-  try {
-    const lines = fs.readFileSync(portFile, "utf8").trim().split(/\r?\n/);
-    const port = Number(lines[0]);
-    if (!Number.isInteger(port) || port < 1024 || port>65535) return "";
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`, { redirect:"error", signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return "";
-    const json = await res.json();
-    const ws = new URL(json.webSocketDebuggerUrl);
-    if (ws.protocol !== "ws:" || ws.hostname !== "127.0.0.1" || Number(ws.port) !== port ||
-        !lines[1] || ws.pathname !== lines[1] || !/^\/devtools\/browser\/[\w-]+$/.test(ws.pathname)) return "";
-    return ws.href;
-  } catch (_) {
-    return "";
-  }
-}
-
-class SimpleCdpClient {
-  constructor(ws) {
-    this.ws = ws;
-    this.onEvent = null;
-    this.seq = 1;
-    this.pending = new Map();
-    ws.addEventListener("message", (ev) => {
-      let msg;
-      try {
-        msg = JSON.parse(String(ev.data));
-      } catch (_) {
-        return;
-      }
-      if (msg.method && this.onEvent) this.onEvent(msg);
-      if (msg.id && this.pending.has(msg.id)) {
-        const entry = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        clearTimeout(entry.timer);
-        if (msg.error) {
-          entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        } else {
-          entry.resolve(msg.result);
-        }
-      }
-    });
-  }
-
-  send(method, params = {}, sessionId, timeoutMs = 20000) {
-    const id = this.seq++;
-    const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id);
-          reject(new Error(`CDP 请求超时: ${method}`));
-        }
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
-      try {
-        this.ws.send(JSON.stringify(payload));
-      } catch (err) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(err);
-      }
-    });
-  }
-
-  close() {
-    for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer);
-      entry.reject(new Error("CDP 连接已关闭"));
-    }
-    this.pending.clear();
-    try { this.ws.close(); } catch (_) {}
-  }
-}
-
-function connectCdp(wsUrl) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
-    const timer = setTimeout(() => {
-      try { ws.close(); } catch (_) {}
-      reject(new Error("连接 1688 浏览器调试端口超时"));
-    }, 6000);
-    ws.addEventListener("open", () => {
-      clearTimeout(timer);
-      resolve(new SimpleCdpClient(ws));
-    }, { once: true });
-    ws.addEventListener("error", () => {
-      clearTimeout(timer);
-      reject(new Error("无法连接 1688 常驻浏览器调试端口"));
-    }, { once: true });
-  });
 }
 
 function parseSycmItems(rawList, mapById) {
@@ -227,7 +118,7 @@ class Ali1688TrafficFetcher {
       });
     }
 
-    const cdp = await connectCdp(wsUrl);
+    const cdp = mcpClient?.openCdp ? await mcpClient.openCdp(shop, wsUrl) : await connectCdp(wsUrl);
     let targetId = "";
 
     try {
@@ -263,7 +154,7 @@ class Ali1688TrafficFetcher {
               code: "VERIFICATION_REQUIRED"
             });
           }
-          if (info.ready === "complete" && curHref.includes("sycm.1688.com") && curHref.includes("dateRange=")) {
+          if (info.ready === "complete" && new URL(curHref).origin === "https://sycm.1688.com" && curHref.includes("dateRange=")) {
             stableCount = curHref === settledHref ? stableCount + 1 : 1;
             settledHref = curHref;
             if (stableCount >= 2) break;
@@ -280,11 +171,18 @@ class Ali1688TrafficFetcher {
 
       const rangeDays = Number(days) === 30 ? 30 : 7;
       const evalExpr = `(async () => {
+          if (location.origin !== "https://sycm.1688.com") return JSON.stringify({error:"LOGIN_REQUIRED"});
+          let blocked = "";
           const getJ = async (u, ms = 7000) => {
+            if (blocked) return {};
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), ms);
             try {
-              const r = await fetch(u, { credentials: "include", signal: ctrl.signal, headers: { Accept: "application/json, text/plain, */*" } });
+              const r = await fetch(u, { credentials: "include", redirect:"manual", signal: ctrl.signal, headers: { Accept: "application/json, text/plain, */*" } });
+              if (r.status === 429) blocked = "RATE_LIMIT";
+              else if (!blocked && (r.status === 401 || r.type === "opaqueredirect")) blocked = "LOGIN_REQUIRED";
+              else if (!blocked && r.status === 403) blocked = "VERIFICATION_REQUIRED";
+              if (blocked) return {};
               const t = await r.text();
               try { return JSON.parse(t); } catch { return { _raw: t.slice(0, 160), _status: r.status }; }
             } catch (e) {
@@ -297,7 +195,7 @@ class Ali1688TrafficFetcher {
           const comm = await getJ("/ms/common/commDate.json?targetUrl=" + encodeURIComponent("http://sycm.1688.com/ms/home/home"), 8000);
           const day = (comm && comm.data && comm.data.updateDay) || "";
           if (!day) {
-            return JSON.stringify({ error: "SYCM_NO_DATE", href: location.href, comm });
+            return JSON.stringify({ error: blocked || "SYCM_NO_DATE" });
           }
           const dr = encodeURIComponent(day + "|" + day);
           const spanDays = ${rangeDays};
@@ -342,6 +240,7 @@ class Ali1688TrafficFetcher {
             getJ("/ms/item/itemTop.json?order=desc&orderBy=payAmt&device=0&dateRange=" + drRange + "&dateType=" + dateTypeRange + "&pageSize=20&page=1&indexCode=" + itemIdx)
           ]);
 
+          if (blocked) return JSON.stringify({error:blocked});
           return JSON.stringify({
             day,
             liveToday: live?.data?.data?.today || null,
@@ -390,6 +289,11 @@ class Ali1688TrafficFetcher {
         throw new Error(evalRes.exceptionDetails.text || "生意参谋页面脚本执行失败");
       }
       const raw = JSON.parse(String(evalRes?.result?.value || "{}"));
+      if (["RATE_LIMIT","LOGIN_REQUIRED","VERIFICATION_REQUIRED"].includes(raw.error)) {
+        const limited = raw.error === "RATE_LIMIT";
+        throw Object.assign(new Error(limited ? "平台限流，已暂停流量同步。" : "请在店铺窗口核对登录和验证。"),
+          {code:raw.error,statusCode:limited ? 429 : 409});
+      }
       if (raw.error) {
         throw Object.assign(new Error("无法从生意参谋读取店铺数据，请确认该账号已开通生意参谋并处于登录状态。"), {
           statusCode: 502,

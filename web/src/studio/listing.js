@@ -1,7 +1,9 @@
 import { panelHead } from "./panel-head.js";
 import { esc } from "../shared-app/bootstrap.js";
-import { snapshotChoices } from "./listing-import.js";
+import { manualTemplate, snapshotChoices } from "./listing-import.js";
+import {modulePanel,moduleChange,freightOptions} from "./listing-modules.js";
 import { createScopedApi } from "../shared-app/http.js";
+import { categoryLabel, categoryId, categoryOptions, commonCategories, shopCategory } from "../ali1688/categories.js";
 import { labels, key, time, btn, listingTable, detail, templatePanel } from "./listing-view.js";
 
 const tabs = {upload:"商品预检", approval:"上架审批", delivery:"交付中心", template:"店铺模板"};
@@ -14,6 +16,23 @@ export function installListing(shared) {
   const api = createScopedApi({getTenantId:()=>state.tenantId,isDisposed:()=>state.disposed});
   const get = id => root.querySelector("#ls"+id);
   let imports = [], shops = [], shop, records = [], center, rows = [], focus, templates;
+  const choices=new Map();
+  let modules;
+  const optionsFor=r=>{
+    const choice=r.listing_choice || choices.get(key(r));
+    return choice && Object.keys(choice).length?{listing_options:{[shop.id]:choice}}:{};
+  };
+  function options(r) {
+    const choice=choices.get(key(r)) || {};
+    const galleryCount=r.main_images ?? r.gallery_count ?? r.gallery_image_urls?.length ?? (r.main_image_url?1:0);
+    return `<div class="ls-extra ls-line">
+      ${modules?.logistics?`<select aria-label="本款运费" data-choice="freight_id">${freightOptions(modules,choice.freight_id)}</select>`:""}
+      ${modules?.content_ids?.length?`<select aria-label="本款内容" data-choice="content_id"><option value="">跟随类目</option>
+        ${modules.content_ids.map(id=>`<option ${id===choice.content_id?"selected":""} value="${esc(id)}">${esc(id)}</option>`).join("")}</select>`:""}
+      <select data-choice="white_index" aria-label="本款白底图"><option value="">未标白底图</option>
+        ${Array.from({length:galleryCount},(_,i)=>`<option value="${i}" ${choice.white_index===i?"selected":""}>第 ${i+1} 张排最后</option>`).join("")}
+      </select></div>`;
+  }
   let tab = "upload", filters = emptyFilters(), busy = false, previews = new Map(), timer;
   const post = (path,body) => api.post("/1688/"+path,body);
   const request = () => crypto.randomUUID();
@@ -83,7 +102,7 @@ export function installListing(shared) {
     previews.clear();
     close();
     get("Body").innerHTML="";
-    [records,center] = await Promise.all([products(),read()]);
+    [records,center,modules] = await Promise.all([products(),read(),post("listing_modules",{shop_id:shop.id})]);
     await render();
     if (center.items.some(t=>["queued","running"].includes(t.status) || t.stage==="draft_received")) {
       timer=setTimeout(()=> {
@@ -99,7 +118,19 @@ export function installListing(shared) {
       `<button data-op="card-${k}" class="${k===filters.status || k===tab && !filters.status?"active":""}">${labels[k]}<b>${n}</b></button>`).join("")}</div>
       <div class="ls-tabs">${Object.entries(tabs).map(([k,v])=>`<button class="${tab===k?"active":""}" data-op="tab-${k}">${v}</button>`).join("")}</div>`;
     if (tab==="template") {
-      get("Body").innerHTML=nav+`<div class="ls-line"><input id="lsCat" aria-label="类目编号" placeholder="输入类目编号" value="${esc(templates?.cat_id || state.workspace?.product?.category_id || shop.publish_config?.default_cat_id)}">${btn("templates","读取模板")}</div><section id="lsTemplate"></section>`;
+      const preferred=shopCategory(shop);
+      const cat=templates?.cat_id || preferred || state.workspace?.product?.category_id || "";
+      get("Body").innerHTML=nav+`
+        <div class="ls-cats">
+          <div class="ls-line"><strong id="lsDefault">本店默认类目　${esc(categoryLabel(preferred) || "未设置")}</strong>
+            <button type="button" data-op="clear-cat" ${preferred ? "" : "hidden"}>清空默认</button></div>
+          <small>仅在商品没有类目时使用。切换下方类目可查看各自的模板。</small>
+          <div class="ls-line" aria-label="常用类目">${commonCategories.map(name=>
+            `<button type="button" data-op="category" data-id="${categoryId(name)}" aria-pressed="${categoryId(name)===cat}">${name}</button>`).join("")}</div>
+          <div class="ls-line"><select id="lsCategory" aria-label="选择饰品类目">${categoryOptions(cat)}</select>
+            <input id="lsCat" aria-label="类目编号" inputmode="numeric" maxlength="20" placeholder="输入类目编号" value="${esc(cat)}">
+            ${btn("templates","读取模板")}${btn("default-cat","设为本店默认",true)}</div>
+        </div><section id="lsTemplate"></section>`;
       if (get("Cat").value) await loadTemplates();
       return;
     }
@@ -108,7 +139,8 @@ export function installListing(shared) {
       [r.product_name,r.cargo_number,r.platform_id].some(v=>String(v||"").includes(filters.query)))
       .map(r=>({...r,...previews.get(key(r))}));
     else rows = result.items.filter(r=>delivery || r.stage==="draft_verified" && (!filters.status || r.group===filters.status));
-    const actions = up ? btn("preview","本地预检",true)+btn("draft","保存并核验草稿") :
+    const bulk=up && modules?.logistics?`<select id="lsFreight" aria-label="批量运费">${freightOptions(modules)}</select>${btn("apply-rate","仅填所选空白项")}`:"";
+    const actions = up ? bulk+btn("preview","本地预检",true)+btn("draft","保存并核验草稿") :
       delivery ? btn("export","导出 CSV")+btn("reconcile","只读回查") : btn("approve","批准所选")+btn("return","退回")+btn("publish","正式上架",true);
     const filterBar = `<div class="ls-line"><input id="lsSearch" maxlength="120" placeholder="货号、商品名${delivery?"、任务号或平台编号":""}" value="${esc(filters.query)}">
       ${delivery ? `<select id="lsStatus" aria-label="状态"><option value="">全部状态</option>${["approval","approved","returned","attention","check","paused_human","draft_mismatch","unconfirmed","failed","submitted","delivered"].map(k=>
@@ -118,17 +150,37 @@ export function installListing(shared) {
     const batches = delivery ? `<details><summary>${result.batches.length} 个批次 · ${result.counts.total} 款 · 已核实在售 ${result.counts.verified} 款</summary>
       ${result.batches.map(b=>`<p><button data-op="batch" data-id="${esc(b.batch_id)}">${esc(b.batch_id)}</button>　${b.total} 款 / ${b.sku_count} SKU　已核实 ${b.verified}　异常 ${b.exceptions}　${time(b.updated_at)}</p>`).join("")}</details>` : "";
     get("Body").innerHTML=nav+(up || delivery ? filterBar : "")+batches+
-      `<div class="ls-line"><span id="lsCount">共 ${rows.length} 款</span>${actions}</div>`+listingTable(rows,up);
+      `<div class="ls-line"><span id="lsCount">共 ${rows.length} 款</span>${actions}</div>`+listingTable(rows,up,options);
   }
 
-  async function loadTemplates() {
+  function syncCategory() {
+    const id=get("Cat").value.trim();
+    get("Category").value=id;
+    if (get("Category").selectedIndex<0) get("Category").value="";
+    for (const b of root.querySelectorAll('[data-op="category"]')) b.setAttribute("aria-pressed",String(b.dataset.id===id));
+    get("Template").replaceChildren();
     imports=[];
-    templates = await post("listing_templates",{shop_id:shop.id,cat_id:get("Cat").value.trim()});
-    get("Template").innerHTML=templatePanel(templates);
+    templates=null;
+  }
+  function selectedCategory() {
+    const id=get("Cat").value.trim();
+    if (!/^[1-9]\d{0,19}$/.test(id)) throw Error("请选择类目或填写有效的 1688 类目编号。");
+    return id;
+  }
+  async function loadTemplates() {
+    const cat_id=selectedCategory();
+    imports=[];
+    const data=await post("listing_templates",{shop_id:shop.id,cat_id});
+    if (get("Cat")?.value.trim()!==cat_id || data.shop_id!==shop.id || data.cat_id!==cat_id) return;
+    templates=data;
+    modules=data.modules;
+    get("Template").innerHTML=modulePanel(modules)+templatePanel(templates);
     tableLabels(get("Template"));
   }
   async function selectShop(id) {
     shop = shops.find(s=>s.id===Number(id));
+    choices.clear();
+    modules=null;
     clearTimeout(timer);
     templates=null;
     filters=emptyFilters();
@@ -164,7 +216,32 @@ export function installListing(shared) {
       root.removeAttribute("aria-busy");
     }
   }
+  root.oninput=e=>{
+    if (e.target===get("Cat")) syncCategory();
+  };
   root.onchange=e=>{
+    if (e.target===get("ContentSelect")) return run(async()=>{
+      const data=await post("listing_modules",{shop_id:shop.id,cat_id:templates.cat_id,content_id:e.target.value});
+      if (templates?.cat_id!==data.cat_id) return;
+      templates.modules=modules=data;
+      get("Template").innerHTML=modulePanel(modules)+templatePanel(templates);
+      get("ContentEditor").open=true;
+    });
+    if (e.target.dataset.choice) {
+      const r=rows[e.target.closest("[data-row]").dataset.row];
+      const choice={...choices.get(key(r))},name=e.target.dataset.choice;
+      if (e.target.value==="") delete choice[name];
+      else choice[name]=name==="white_index"?Number(e.target.value):e.target.value;
+      choices.set(key(r),choice);
+      previews.delete(key(r));
+      return run(()=>redrawSelected(selected()));
+    }
+    if (e.target===get("Category")) {
+      get("Cat").value=e.target.value;
+      syncCategory();
+      if (!get("Cat").value) return get("Cat").focus();
+      return run(loadTemplates);
+    }
     if (e.target===get("Shop")) {
       if (busy) { e.target.value=shop?.id || ""; return; }
       return run(()=>selectShop(e.target.value));
@@ -178,7 +255,7 @@ export function installListing(shared) {
       get("Import").innerHTML=imports.map((s,i)=>`<option value="${i}">${esc(s.id)} · ${esc(s.modified)}</option>`).join("");
       notify("读取到 "+imports.length+" 个候选模板。请选择一个，导入后再预检。");
     });
-    if (e.target.type!=="checkbox") return;
+    if (e.target.type!=="checkbox" || tab==="template") return;
     if (e.target===get("All")) root.querySelectorAll(".ls-entry input").forEach(el=>{ el.checked=e.target.checked; });
     get("Count").textContent="已选 "+selected().length+" 款";
   };
@@ -190,6 +267,12 @@ export function installListing(shared) {
     run(()=>handle(op,button));
   };
 
+  async function redrawSelected(list) {
+    const saved=new Set(list.map(key));
+    await render();
+    for (const box of root.querySelectorAll(".ls-entry input")) box.checked=saved.has(key(rows[box.value]));
+    get("Count").textContent="已选 "+selected().length+" 款";
+  }
   async function handle(op,button) {
     if (op==="back") return back();
     if (op==="close") return close();
@@ -219,12 +302,44 @@ export function installListing(shared) {
       setTimeout(()=>URL.revokeObjectURL(a.href),2000);
       return;
     }
+    if (op==="category") {
+      get("Cat").value=button.dataset.id;
+      syncCategory();
+      return loadTemplates();
+    }
+    if (op==="default-cat" || op==="clear-cat") {
+      const cat=op==="clear-cat" ? "" : selectedCategory();
+      if (cat===shopCategory(shop)) return notify("该类目已是本店默认。");
+      if (!cat && !confirm("确认清空"+shop.name+"的默认类目？已保存的类目模板会保留。")) return;
+      const result=await api.patch("/1688/shops/"+shop.id+"/config",{default_cat_id:cat});
+      if (result.shop?.id!==shop.id || shopCategory(result.shop)!==cat) throw Error("未能核对店铺配置，请刷新后检查。");
+      Object.assign(shop,result.shop);
+      previews.clear();
+      get("Default").textContent="本店默认类目　"+(categoryLabel(cat) || "未设置");
+      root.querySelector('[data-op="clear-cat"]').hidden=!cat;
+      if (cat && !templates) await loadTemplates();
+      return notify(shop.name+" 的默认类目"+(cat?"已保存为"+categoryLabel(cat):"已清空")+"，请重新预检。");
+    }
     if (op==="templates") return loadTemplates();
-    if (op==="choose" || op==="import") {
-      const snapshot=op==="import"?imports[get("Import").value]:templates.versions[get("Version").value]?.snapshot || null;
+    if (["sync-modules","save-content","save-category","save-logistics"].includes(op)) {
+      if (!templates || templates.cat_id!==selectedCategory()) return notify("请重新读取模板。");
+      if (op==="sync-modules") {
+        await post("sync_listing_modules",{shop_id:shop.id,cat_id:templates.cat_id,refresh_rules:true});
+      } else {
+        const data=moduleChange(op,button,templates.modules,get);
+        if (data.kind!=="logistics" && !confirm("确认更新当前工作区共用模板？相关商品需重新预检。")) return;
+        await post("save_listing_module",data);
+      }
+      previews.clear();
+      await loadTemplates();
+      return notify("模板已更新，请重新预检相关商品。");
+    }
+    if (op==="choose" || op==="import" || op==="manual") {
+      if (!templates || templates.cat_id!==get("Cat").value.trim()) return notify("请重新读取当前类目。");
+      const snapshot=op==="manual" ? manualTemplate(shop.name,templates.cat_id,get("Name").value,get("Desc").value,get("Attrs").value) :
+        op==="import"?imports[get("Import").value]:templates.versions[get("Version").value]?.snapshot || null;
       if (op==="import" && !snapshot) return notify("请先读取快照文件并选择模板。");
-      if (templates.cat_id!==get("Cat").value.trim()) return notify("请重新读取当前类目。");
-      if (!confirm(`${shop.name} · ${templates.cat_id} · ${snapshot?.id || "取消选用"}，确认更新模板并重新预检？`)) return;
+      if (!confirm(`${shop.name} · ${categoryLabel(templates.cat_id)} · ${snapshot?.id || "取消选用"}，确认更新本店模板？更新后需要重新预检。`)) return;
       await post("select_listing_template",{shop_id:shop.id,cat_id:templates.cat_id,snapshot,
         expected_version:templates.versions[0]?.event_id ?? null,request_key:request()});
       notify("模板已更新，请重新预检受影响商品。");
@@ -233,7 +348,9 @@ export function installListing(shared) {
     if (op==="status") {
       const result = await api.get("/1688/shops/"+shop.id+"/status");
       await openShops();
-      return notify(result.status.is_logged_in?"已核对平台账号。":"请完成登录或平台验证。");
+      const status={ready:"已核对账号并同步本店物流。",category_required:"已核对账号，请选择类目后同步本店物流。",
+        refresh_required:"已核对账号，物流同步失败，请检查店铺模板。",rules_changed:"已同步物流，类目规则有变化，请刷新模板。"};
+      return notify(result.status.is_logged_in?status[result.status.logistics_status] || "已核对平台账号。":"请完成登录或平台验证。");
     }
     if (op==="login") {
       close();
@@ -251,8 +368,17 @@ export function installListing(shared) {
     const list=selected();
     if (!list.length || list.length>50) return notify("请选择 1 至 50 款商品。");
     const scope = shop.name+" · "+(shop.login_username || "未绑定账号")+"\n"+list.map(r=>(r.cargo_number || r.platform_id)+" v"+r.version).join("、");
+    if (op==="apply-rate") {
+      const freight_id=get("Freight").value;
+      if (!freight_id) return notify("请先选择本店运费模板。");
+      for (const r of list) if (!choices.get(key(r))?.freight_id) {
+        choices.set(key(r),{...choices.get(key(r)),freight_id});
+        previews.delete(key(r));
+      }
+      return redrawSelected(list);
+    }
     if (op==="preview") {
-      const result=await post("listing_preview",{shop_id:shop.id,products:list.map(identity)});
+      const result=await post("listing_preview",{shop_id:shop.id,products:list.map(r=>({...identity(r),...optionsFor(r)}))});
       for (const r of result.items) previews.set(key(r),r);
       close();
       await render();
@@ -275,7 +401,7 @@ export function installListing(shared) {
       if (list.some(r=>live?r.approval!=="approved":!r.final_digest || r.blockers?.length)) throw Error("请先完成所选款的预检或审批。");
       if (!confirm(scope+"\n"+(live?"确认正式上架所选商品？":"仅保存并重开核验草稿，已知草稿只回查。"))) return;
       const result=await publish({mode:live?"live":"draft",confirm:live,items:list.map(r=>({
-        ...identity(r),cat_id:r.cat_id,final_digest:r.final_digest,shop_ids:[shop.id],...(live?{min_order:r.min_order,cargo_number:r.cargo_number}:{})}))});
+        ...identity(r),...optionsFor(r),cat_id:r.cat_id,final_digest:r.final_digest,shop_ids:[shop.id],...(live?{min_order:r.min_order,cargo_number:r.cargo_number}:{})}))});
       tab="delivery";
       filters=emptyFilters();
       notify("已接单 · "+result.batch_id);

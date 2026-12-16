@@ -95,6 +95,7 @@ class ProductionRunService {
   async execute(row, requestId) {
     const { platform, platform_id, shop_id, version, tenant_id: tenant } = row;
     const item = { product_platform: platform, product_platform_id: platform_id, version, shop_ids: [shop_id],
+      ...(row.listing_choice_json?{listing_options:{[shop_id]:JSON.parse(row.listing_choice_json)}}:{}),
       existing_draft_id: row.existing_draft_id || undefined };
     const check = await this.seller.preparePublish({ items: [item] }, tenant, { production: true });
     const result = check.items[0];
