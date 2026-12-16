@@ -649,6 +649,8 @@ class Ali1688Service {
           { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
+    if (input.draft_concurrency===2 && (mode!=="draft" || multi || input.items.some(p=>p.existing_draft_id)))
+      throw appError("两路并发只支持单店批量新建草稿。",400,"DRAFT_CONCURRENCY_INVALID");
     const actor = multi && mode === "draft" && this.matrix.actor(tenantId, false);
     const identity = productionRun ? [tenantId, "production", productionRun.id] : [tenantId, key];
     const batchId = "pub1688_" + (key ? digest(identity) : randomUUID().replace(/-/g, "")).slice(0, 16);
@@ -789,24 +791,29 @@ class Ali1688Service {
       this._enqueueShopPublishLane(shopId, () => runWithTenantContext(authSnapshot, async () => {
         let shopPausedError = null;
         let submitted = false;
-        for (const entry of entries) {
+        const run=async entry=>{
           if (shopPausedError) {
             this.flow("paused_human",{tenant_id:tenantId,shop_id:shopId,task_id:entry.task.id,batch_id:batchId,mode,code:shopPausedError.code});
             this.images?.releaseAssets([...inputRefs(entry.task.payload).values()], entry.task.id);
             this.repository.updatePublishTask(entry.task.id, {
-              status: "paused_human",
-              stage: "paused_human",
-              error_code: shopPausedError.code,
-              error_message: shopPausedError.message
-            }, tenantId);
-            continue;
+              status:"paused_human",stage:"paused_human",error_code:shopPausedError.code,error_message:shopPausedError.message
+            },tenantId);
+            return;
           }
-          const outcome = await this._executeSinglePublishTask(entry.task.id, entry.shop, tenantId, requestId, productionRun, actor);
-          if (outcome?.task?.status === "submitted") submitted = true;
-          if (outcome && outcome.paused) {
-            shopPausedError = outcome;
-          }
-        }
+          const outcome=await this._executeSinglePublishTask(entry.task.id,entry.shop,tenantId,requestId,productionRun,actor);
+          if(outcome?.task?.status==="submitted")submitted=true;
+          if(outcome?.paused)shopPausedError??=outcome;
+        };
+        // Keep one shop lane. Each worker gets its own page, task and receipt.
+        // Do not release a lane while its other worker is still writing.
+        const width=input.draft_concurrency===2?2:1;
+        let cursor=0;
+        const worker=async()=>{
+          while(cursor<entries.length)await run(entries[cursor++]);
+        };
+        const results=await Promise.allSettled(Array.from({length:Math.min(width,entries.length)},worker));
+        const failed=results.find(r=>r.status==="rejected");
+        if(failed)throw failed.reason;
         if (submitted && !shopPausedError && input.verify_after_submit) {
           // A read failure must never cause a second listing attempt.
           try {

@@ -57,6 +57,14 @@ test("new draft maps SKU prices, one dispatch, private freight and escaped detai
   assert.deepEqual(f.skuTable.map(s=>s.sku_price),[6.46,4.24]);
   assert.equal(f.skuTable[0].sku_amountOnSale,0);
   assert.equal(f.officialLogistics.skuInfo[1].weight,6);
+  assert.equal(f.officialLogistics.skuInfo[1].volume,undefined);
+  const measured=structuredClone(product);
+  Object.assign(measured.sku[0],{sku_length:"8",sku_width:"6",sku_height:"2"});
+  Object.assign(measured.sku[1],{sku_length:0.1,sku_width:0.2,sku_height:3});
+  const result=formFields({...req,product:measured},modules,{},images);
+  assert.deepEqual(result.officialLogistics.skuInfo.map(x=>[x.key,x.volume]),[[result.skuTable[0].key,96],[result.skuTable[1].key,0.06]]);
+  delete measured.sku[0].sku_width;
+  assert.throws(()=>formFields({...req,product:measured},modules,{},images),{code:"PUBLISH_FORM_INVALID"});
   assert.equal(f.buyerProtection.selectedServices.dsc[0].steps.length,1);
   assert.equal(f.freight.freightId,25);
   assert.equal(f.catProp["p-1398"],"A");
@@ -98,7 +106,8 @@ test("shop cookies reads stdin, deduplicates equal header pairs and keeps creden
 test("readback compares colour images, detail HTML, SKU price and dispatch from the reopened draft",async()=>{
   const {readSaved}=require("../src/services/ali1688-popular-read");
   const vm=require("node:vm");
-  const sku={sku_id:"A",SubSku1:"颜色:银",sku_price:"4.24",sku_stock:0,sku_weight:6,sku_image_url:"image"};
+  const sku={sku_id:"A",SubSku1:"颜色:银",sku_price:"4.24",sku_stock:0,sku_weight:6,
+    sku_length:8,sku_width:6,sku_height:2,sku_image_url:"image"};
   const req={mode:"draft",cat_id:"1037271",cargo_number:"ABC",draft_id:"456",
     product:{title:"耳钉",unit:"只",min_order:2,sku:[sku],gallery_image_urls:["image"],detail_image_urls:["image"],
       listing_json:{description:"银色"},sale_terms:{dispatch:[{code:"ssbxsfh"}]}}};
@@ -119,6 +128,9 @@ test("readback compares colour images, detail HTML, SKU price and dispatch from 
   };
   const initial=await run();
   assert.equal(initial.missing.length+initial.differences.length,0);
+  delete fields.officialLogistics.skuInfo[0].volume;
+  assert.deepEqual([...(await run()).missing],["sku[0].volume"]);
+  fields.officialLogistics.skuInfo[0].volume=96;
   fields.skuTable[0].sku_price=2;
   fields.primaryPicture.imageList[0].url="img/ibank/wrong.jpg";
   fields.buyerProtection.selectedServices.dsc[0].steps.push({value:"drfh"});

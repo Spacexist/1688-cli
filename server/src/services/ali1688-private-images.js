@@ -73,6 +73,8 @@ async function upload(page, file, album, sha) {
   }finally{page.onNetwork=null;}
 }
 
+// Sharing is limited to identical files in the same account and private album.
+const pendingUploads=new Map();
 async function uploadImages(page,images,album,binding,verify,log,white){
   if(!album||!binding)throw fail();
   const mapped={};
@@ -91,19 +93,26 @@ async function uploadImages(page,images,album,binding,verify,log,white){
       const saved=fs.readFileSync(filePath,"utf8");
       if(/^https:\/\/cbu\d+\.alicdn\.com\/[A-Za-z0-9/_.!-]+$/.test(saved))url=saved;
     }
+    const keyOfUpload=JSON.stringify([binding,album,sha256]);
+    const pending=pendingUploads.get(keyOfUpload);
+    if(!url && pending)url=await pending;
     const hit=Boolean(url);
-    if(!url){
-      if(!count)await openPicker(page);
-      await verify();
-      log("image_upload",{count:count+1});
-      url=await upload(page,file,album,sha256);
-      count++;
-      if(filePath) {
-        fs.mkdirSync(path.dirname(filePath),{recursive:true});
-        fs.writeFileSync(filePath,url,{mode:0o600});
-      }
-    }
-    if(hit)cached++;
+    if(!hit){
+      const work=(async()=>{
+        if(!count)await openPicker(page);
+        await verify();
+        log("image_upload",{count:count+1});
+        const uploaded=await upload(page,file,album,sha256);
+        if(filePath){
+          fs.mkdirSync(path.dirname(filePath),{recursive:true});
+          fs.writeFileSync(filePath,uploaded,{mode:0o600});
+        }
+        return uploaded;
+      })();
+      pendingUploads.set(keyOfUpload,work);
+      try{url=await work;count++;}
+      finally{pendingUploads.delete(keyOfUpload);}
+    }else cached++;
     log(hit?"image_cached":"image_uploaded",{total,cached,uploaded:count,item_ms:Date.now()-start});
     mapped[key]={url,imageWidth:width,imageHeight:height,scale:1};
   }

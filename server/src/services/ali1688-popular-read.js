@@ -107,6 +107,10 @@ async function readSaved(req,modules,attributes,pictures){
       s.sku_props.every((v,j)=>v.text===row.sku_props[j]?.text));
     for(const key of ["weight","width","height","length"])if(item["sku_"+key])
       compare(prefix+key,item["sku_"+key],ship?.[key],true);
+    if(+item.sku_length && +item.sku_width && +item.sku_height){
+      const volume=Number((item.sku_length*item.sku_width*item.sku_height).toPrecision(15));
+      compare(prefix+"volume",volume,ship?.volume,true);
+    }
   }
   const detail=get("description")?.detailList?.[0];
   let html=detail?.content;

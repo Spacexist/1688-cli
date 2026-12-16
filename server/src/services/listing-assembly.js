@@ -108,6 +108,10 @@ function assembleFields(product, shop, cat, selected, modules, choice) {
     if (choice.address_id && !logistics?.addresses?.includes(address)) fail("ADDRESS_INVALID","请重新选择本店发货地址。");
     if (free ? !logistics?.modes?.includes("F") || choice.freight_id : !shipping)
       fail("FREIGHT_REQUIRED","请选择本店有效的运费方式和模板。");
+    if (cat==="1037271" && p.sku.some(row=>{
+      const dims=[row.sku_length,row.sku_width,row.sku_height];
+      return dims.some(v=>v!=null && v!=="") && !dims.every(v=>Number.isFinite(+v)&&+v>0);
+    })) fail("SKU_DIMENSIONS_INCOMPLETE","请同时填写 SKU 包装长、宽、高，或同时留空。");
     if (shipping?.weight && !p.sku.every(r=>Number(r.sku_weight)>0))
       fail("WEIGHT_REQUIRED","计重运费需要填写每个 SKU 的重量。");
   }

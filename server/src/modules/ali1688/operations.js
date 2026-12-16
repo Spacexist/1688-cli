@@ -125,6 +125,7 @@ function registerOperations(registry, service) {
       mode: z.enum(["draft", "publish"]).optional(),
       confirm: z.boolean().optional(),
       request_key: z.string().trim().min(1).max(120).optional(),
+      draft_concurrency: z.number().int().min(1).max(2).optional().describe("Parallel new drafts per single shop batch. Defaults to 1. Live and matrix operations stay serial within each shop."),
       wait_seconds: z.number().int().min(0).max(900).optional().describe("Wait up to 900 seconds for delivery. CLI --wait polls the same batch without resending."),
       verify_after_submit: z.boolean().optional().describe("Sync after live receipt. Requires ali1688:read and ali1688:traffic.")
     }),
@@ -137,7 +138,7 @@ function registerOperations(registry, service) {
       return service.startMultiShopPublish({
         items: items(input), multi_shop: input.multi_shop, mode: input.mode === "publish" ? "live" : "draft",
         confirm: input.confirm === true, verify_after_submit: input.verify_after_submit === true,
-        request_key: input.request_key, wait_seconds: input.wait_seconds
+        request_key: input.request_key, wait_seconds: input.wait_seconds, draft_concurrency: input.draft_concurrency
       }, ctx.tenantId, ctx.requestId);
     }
   });

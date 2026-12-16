@@ -46,9 +46,20 @@ function formFields(req,modules,attributes,images) {
     seen.add(key);
     const row={sku_status:1,key,values,sku_props:props};
     skuTable.push({...row,sku_cargoNumber:s.sku_id,sku_price:Number(s.sku_price),sku_amountOnSale:Number(s.sku_stock),sku_barcode:""});
-    skuInfo.push({...row,weightMeasureImageUrl:null,dimensionMeasureImageUrl:null,
-      ...(s.sku_weight?{weight:+s.sku_weight}:{}),...(s.sku_length?{length:+s.sku_length}:{}),
-      ...(s.sku_width?{width:+s.sku_width}:{}),...(s.sku_height?{height:+s.sku_height}:{})});
+    const shipping={...row,weightMeasureImageUrl:null,dimensionMeasureImageUrl:null};
+    if(+s.sku_weight>0)shipping.weight=Number(s.sku_weight);
+    if(modules.weight && !shipping.weight)throw invalid();
+    const dimensions=[s.sku_length,s.sku_width,s.sku_height];
+    if(dimensions.some(v=>v!=null && v!=="")){
+      if(!dimensions.every(v=>Number.isFinite(+v)&&+v>0))
+        throw appError("请同时填写 SKU 包装长、宽、高，或同时留空。",409,"PUBLISH_FORM_INVALID");
+      const [length,width,height]=dimensions.map(Number);
+      // The platform drops the entire SKU logistics group if volume is absent.
+      const volume=Number((length*width*height).toPrecision(15));
+      if(!Number.isFinite(volume)||volume<=0)throw invalid();
+      Object.assign(shipping,{length,width,height,volume});
+    }
+    skuInfo.push(shipping);
   }
   const imageList=p.gallery_image_urls.map(key=>({...images[key],key:randomUUID().slice(0,11)}));
   if(p.white_image_url && (imageList.length<2 || p.gallery_image_urls.at(-1)!==p.white_image_url))throw invalid();

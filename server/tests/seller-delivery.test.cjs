@@ -622,6 +622,31 @@ async function singleShop(t,count) {
   return {seller,shop,products,api,cli,center,submit,decide,sent,actor};
 }
 
+test("two single-shop draft workers overlap, preserve receipts and keep live operations serial",async t=>{
+  const {seller,shop,products,cli,sent}=await singleShop(t,4);
+  const original=seller.shopClient.publishOffer;
+  let active=0,peak=0;
+  seller.shopClient.publishOffer=async(...args)=>{
+    peak=Math.max(peak,++active);
+    try{
+      await new Promise(resolve=>setTimeout(resolve,40));
+      return await original(...args);
+    }finally{active--;}
+  };
+  const input={shop_ids:[shop],request_key:"concurrency-two",mode:"draft",draft_concurrency:2,wait_seconds:3,
+    products:products.map(p=>({platform:p.product_platform,platform_id:p.product_platform_id,version:p.version}))};
+  const batch=await cli("ali1688_publish_batch",input);
+  assert.equal(peak,2);
+  assert.equal(sent.length,4);
+  assert.equal(batch.delivery.counts.verified_drafts,4);
+  for(const row of batch.delivery.items)assert.equal(row.draft_id,String(1000+Number(row.cargo_number.slice(1))));
+  assert.equal((await cli("ali1688_publish_batch",input)).replayed,true);
+  assert.equal(sent.length,4);
+  const live=await cli("ali1688_publish_batch",{...input,mode:"publish",confirm:true,request_key:"not-allowed"},true);
+  assert.equal(live.code,"DRAFT_CONCURRENCY_INVALID");
+  assert.equal(sent.length,4);
+});
+
 test("same shop approves A only, binds version and never resubmits the draft or live offer",async t => {
   const {shop,products,api,cli,center,submit,decide,sent,actor} = await singleShop(t,2);
   const draft = await submit("draft",products);

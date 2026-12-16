@@ -155,6 +155,7 @@ async function execute(args, {studioOnly = false} = {}) {
     if(args[0]==="listing")return {kind,data:{help:consoleCli.help+"\n"+[
       '  listing --action draft --file draft.json --apply --wait --timeout 300 --json',
       '  draft.json 示例 {"shop_ids":[1],"products":[{"platform":"1688","platform_id":"A1","version":1}],"mode":"draft","request_key":"A1-v1-draft"}',
+      '  单店批量新建可在上述 JSON 加 "draft_concurrency":2，同时处理两款，默认 1。',
       '  也可传旧格式 items，逐款提供 shop_ids、product_platform、product_platform_id、version、final_digest。',
       '  listing --action delivery --file batch.json --wait --json',
       '  batch.json 示例 {"batch_id":"pub1688_0123456789abcdef"}',
