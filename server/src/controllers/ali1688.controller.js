@@ -120,6 +120,26 @@ class Ali1688Controller {
     }
   }
 
+  configureShopPolling(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const result = this.service.configureShopPolling(Number(request.params.shopId), request.validatedBody, tenantId);
+      response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async autoFillAttributes(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const result = await this.service.autoFillAttributes(request.validatedBody, tenantId, request.requestId);
+      response.json({ ok: true, data: result, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   listPublishTasks(request, response, next) {
     try {
       const tenantId = requireTenantId();
@@ -214,6 +234,19 @@ class Ali1688Controller {
       const shopId = request.query.shop_id ? Number(request.query.shop_id) : null;
       const overview = this.service.getTrafficOverview({ days, shop_id: shopId }, tenantId);
       response.json({ ok: true, data: overview, error: null, meta: { request_id: request.requestId } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  operationsOverview(request, response, next) {
+    try {
+      const tenantId = requireTenantId();
+      const q = request.validatedQuery || request.query || {};
+      const days = Number(q.days) === 30 ? 30 : 7;
+      const shopId = q.shop_id ? Number(q.shop_id) : null;
+      const data = this.service.getOperationsOverview({ days, shop_id: shopId }, tenantId);
+      response.json({ ok: true, data, error: null, meta: { request_id: request.requestId } });
     } catch (err) {
       next(err);
     }

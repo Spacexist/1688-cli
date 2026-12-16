@@ -214,18 +214,24 @@ class ToolboxService {
     return out;
   }
 
-  /** Preserve raw collector fields while accepting the current editable product snapshot (or standalone canvas context). */
+  /** Preserve raw collector fields while accepting the current editable product snapshot (or standalone workflow context). */
   resolveContext(input) {
-    if (String(input && input.platform || "") === "canvas") {
+    const standaloneTitles = {
+      canvas: "自由画布创作",
+      derivation: "爆款衍生",
+      scene_swap: "批量换场景"
+    };
+    const platformKey = String(input && input.platform || "");
+    if (Object.prototype.hasOwnProperty.call(standaloneTitles, platformKey)) {
       const boardId = String(input.platform_id || "default").slice(0, 120);
       return {
         schema_version: 1,
-        identity: { platform: "canvas", platform_id: boardId, main_id: "canvas:" + boardId },
+        identity: { platform: platformKey, platform_id: boardId, main_id: platformKey + ":" + boardId },
         product: {
-          platform: "canvas",
+          platform: platformKey,
           platform_id: boardId,
-          main_id: "canvas:" + boardId,
-          product_name: String(input.board_title || "自由画布创作").slice(0, 80)
+          main_id: platformKey + ":" + boardId,
+          product_name: String(input.board_title || standaloneTitles[platformKey]).slice(0, 80)
         }
       };
     }
@@ -281,6 +287,11 @@ class ToolboxService {
   readTask(id, explicitTenantId) {
     if (!/^batch-[a-zA-Z0-9-]+$/.test(String(id || ""))) throw fail("批量任务 ID 无效。", 400);
     return this.taskStore.read(id, explicitTenantId);
+  }
+
+  getTask(id, explicitTenantId) {
+    const task = this.readTask(id, explicitTenantId);
+    return task ? this.publicTask(task) : null;
   }
 
   writeTask(task, explicitTenantId) { return this.taskStore.save(task, explicitTenantId); }
@@ -422,21 +433,31 @@ class ToolboxService {
     const rotateReferences = input.reference_mode === "rotate";
     const useSharedRefs = !rotateReferences;
     const isStoryboard = Array.isArray(input.storyboard_pages) && input.storyboard_pages.length > 0;
-    const maxPageRefCount = isStoryboard
-      ? Math.max(0, ...input.storyboard_pages.map(page => Array.isArray(page.reference_images) ? page.reference_images.filter(Boolean).length : 0))
-      : 0;
-    this.providers?.assertImageCapabilities?.(Math.max(useSharedRefs ? input.reference_images.length : 1, maxPageRefCount));
-    if (useSharedRefs) this.providers?.assertImageInputs?.(input.reference_images);
-    else for (const image of input.reference_images) this.providers?.assertImageInputs?.([image]);
+    const perPageRefs = isStoryboard
+      ? input.storyboard_pages.map(page => Array.isArray(page.reference_images) ? page.reference_images.map(u => String(u || "").trim()).filter(Boolean) : [])
+      : [];
+    const allPagesHaveCustomRefs = isStoryboard && perPageRefs.every(refs => refs.length > 0);
+    const maxPageRefCount = isStoryboard ? Math.max(0, ...perPageRefs.map(refs => refs.length)) : 0;
+    const requiredRefCount = allPagesHaveCustomRefs
+      ? maxPageRefCount
+      : Math.max(useSharedRefs ? input.reference_images.length : 1, maxPageRefCount);
+    this.providers?.assertImageCapabilities?.(requiredRefCount);
+    if (allPagesHaveCustomRefs) {
+      for (const refs of perPageRefs) this.providers?.assertImageInputs?.(refs);
+    } else if (useSharedRefs) {
+      this.providers?.assertImageInputs?.(input.reference_images);
+    } else {
+      for (const image of input.reference_images) this.providers?.assertImageInputs?.([image]);
+    }
     const now = new Date().toISOString();
     const maskUrls = isStoryboard
       ? input.storyboard_pages.map(page => String(page.mask_url || "").trim()).filter(Boolean)
       : [];
-    const pageRefUrls = isStoryboard
-      ? input.storyboard_pages.flatMap(page => Array.isArray(page.reference_images) ? page.reference_images.map(u => String(u || "").trim()).filter(Boolean) : [])
-      : [];
+    const pageRefUrls = isStoryboard ? perPageRefs.flat() : [];
     for (const maskUrl of maskUrls) this.providers?.assertImageInputs?.([maskUrl]);
-    for (const pageRefUrl of pageRefUrls) this.providers?.assertImageInputs?.([pageRefUrl]);
+    if (!allPagesHaveCustomRefs) {
+      for (const pageRefUrl of pageRefUrls) this.providers?.assertImageInputs?.([pageRefUrl]);
+    }
     const retainedAssets = [...new Set([...input.reference_images, ...maskUrls, ...pageRefUrls])];
     const promptConfig = isStoryboard && input.use_system_prompt !== false && typeof this.readDefaultPromptConfig === "function"
       ? (this.readDefaultPromptConfig() || {})
@@ -532,13 +553,14 @@ class ToolboxService {
       this.writeTask(task);
       this.providers?.retainImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id);
     };
+    const keepInputs = ["derivation", "scene_swap"].includes(task.identity?.platform) ? true : task.production;
     try { if (this.db) runInTransaction(this.db, reserve); else reserve(); }
-    catch (error) { this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, task.production); throw error; }
+    catch (error) { this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, keepInputs); throw error; }
     // The outer Studio transaction may still roll back: reload committed ownership before dispatch.
     setImmediate(() => {
       const saved = this.readTask(task.id, task.tenant_id);
       if (saved && saved.status === "queued") this.runBatch(saved, requestId).catch(error => this.failBatch(saved, error));
-      else this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, task.production);
+      else this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images, "batch:" + task.id, keepInputs);
     });
     return production ? task : this.publicTask(task);
   }
@@ -712,7 +734,11 @@ class ToolboxService {
       }
     } finally {
       this.running.delete(key);
-      this.providers?.releaseImageInputs?.(task.retained_assets || task.reference_images || [], "batch:" + task.id, task.production);
+      this.providers?.releaseImageInputs?.(
+        task.retained_assets || task.reference_images || [],
+        "batch:" + task.id,
+        ["derivation", "scene_swap"].includes(task.identity?.platform) ? true : task.production
+      );
     }
   }
 

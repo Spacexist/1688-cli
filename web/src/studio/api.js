@@ -50,12 +50,48 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/compose`, payload);
     },
 
+    saveCustomCoverTemplate(payload) {
+      return api.post("/canvas/cover-templates", payload);
+    },
+
+    deleteCustomCoverTemplate(templateId) {
+      return api.delete(`/canvas/cover-templates/${encodeURIComponent(templateId)}`);
+    },
+
+    composeCover(payload) {
+      return api.post("/production/images/compose", payload);
+    },
+
+    adoptCover(payload) {
+      return api.post("/production/images/adopt", payload);
+    },
+
     attachScene(platform, platformId, payload) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/stages/images`, payload);
     },
 
     submitDecision(platform, platformId, payload) {
       return api.post(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}/decision`, payload);
+    },
+
+    list1688Shops() {
+      return api.get("/1688/shops");
+    },
+
+    getListingModules(payload) {
+      return api.post("/1688/listing_modules", payload);
+    },
+
+    saveListingModule(payload) {
+      return api.post("/1688/save_listing_module", payload);
+    },
+
+    syncListingModules(payload) {
+      return api.post("/1688/sync_listing_modules", payload);
+    },
+
+    autoFillAttributes(payload) {
+      return api.post("/1688/auto_fill_attributes", payload);
     },
 
     async uploadAsset(file) {

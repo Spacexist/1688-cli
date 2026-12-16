@@ -137,6 +137,15 @@ class Ali1688Service {
     this.pendingPublishReads = new Map();
     this.sellerFetcher = options.sellerFetcher || fetchSeller;
     this.sellerSyncs = new Map();
+    this.openedBrowserShops = new Set();
+    this.autoAttr = options.autoAttr || null;
+  }
+
+  async autoFillAttributes(input, explicitTenantId, requestId) {
+    if (!this.autoAttr || typeof this.autoAttr.autoFill !== "function") {
+      throw appError("AI 自动选属性服务未初始化。", 503, "AUTO_ATTR_UNAVAILABLE");
+    }
+    return this.autoAttr.autoFill(input, explicitTenantId, requestId);
   }
 
   hasActiveWork() {
@@ -159,15 +168,104 @@ class Ali1688Service {
       (ctx.role === "admin" || (ctx.role === "owner" && !ctx.isSubAccount));
   }
 
+  shopPollingState(shop) {
+    const emptySlot = (defHours) => ({ enabled: false, hours: 0, default_hours: defHours, next_at: null, last_at: null, last_error: "" });
+    const result = {
+      data: emptySlot(1),
+      template: emptySlot(24),
+      competitors_count: 0,
+      logistics_synced_at: null,
+      albums: [],
+      paused_sources: []
+    };
+    const db = this.repository?.db;
+    if (!db || !shop?.id || !shop?.tenant_id) return result;
+    try {
+      const rows = db.prepare(
+        "SELECT record_key, data FROM shop_operations WHERE tenant_id = ? AND shop_id = ? AND kind = 'schedule' AND record_key IN ('data', 'template')"
+      ).all(shop.tenant_id, shop.id);
+      for (const row of rows) {
+        const job = JSON.parse(row.data || "{}");
+        const hours = Math.max(0, Number(job.hours || 0));
+        const slot = row.record_key === "template" ? result.template : result.data;
+        slot.enabled = hours > 0 && Boolean(job.next);
+        slot.hours = hours;
+        slot.next_at = job.next ? new Date(job.next).toISOString() : null;
+        slot.last_at = job.last_at || null;
+        slot.last_error = String(job.last_error || "");
+      }
+      const sourceRows = db.prepare(
+        "SELECT record_key, data FROM shop_operations WHERE tenant_id = ? AND shop_id = ? AND kind = 'source'"
+      ).all(shop.tenant_id, shop.id);
+      for (const row of sourceRows) {
+        const st = JSON.parse(row.data || "{}");
+        if (st.paused) {
+          result.paused_sources.push({
+            source: String(st.source || row.record_key || ""),
+            awaiting_login: Boolean(st.awaiting_login),
+            result: String(st.result || "")
+          });
+        }
+      }
+      const watchCount = db.prepare(
+        "SELECT COUNT(*) AS n FROM ali1688_competitor_watch w JOIN ali1688_scrape_templates t ON t.id = w.template_id AND t.tenant_id = w.tenant_id WHERE w.tenant_id = ? AND t.shop_id = ? AND w.interval_hours > 0"
+      ).get(shop.tenant_id, shop.id);
+      result.competitors_count = Number(watchCount?.n || 0);
+      const logi = this.listing?.modules?.logistics?.(shop);
+      if (logi && !logi.stale) {
+        result.logistics_synced_at = logi.checked_at || logi.updated_at || null;
+        if (Array.isArray(logi.albums)) result.albums = logi.albums;
+      }
+    } catch {
+      // Ignore in partial unit test stubs without full sqlite schema.
+    }
+    return result;
+  }
+
   publicShop(shop) {
     if (!shop) return shop;
     const can_configure = this.canManageRoutes();
     const router = this.processManager?.router;
     const connected = !!router?.listeners?.has(router.key(shop));
     const connection = !shop.cdp ? "unbound" : connected ? "connected" : shop.login_status === "offline" ? "offline" : "unchecked";
-    if (can_configure) return { ...shop, can_configure, connection };
+    const polling = this.shopPollingState(shop);
+    if (can_configure) return { ...shop, can_configure, connection, polling };
     const { cdp, ...safe } = shop;
-    return { ...safe, can_configure, connection, cdp: cdp ? { bound: true } : null };
+    return { ...safe, can_configure, connection, polling, cdp: cdp ? { bound: true } : null };
+  }
+
+  configureShopPolling(shopId, input = {}, explicitTenantId) {
+    const tenantId = requireTenantId(explicitTenantId);
+    const ctx = getTenantContext();
+    const shop = this.sellerShop(shopId, tenantId);
+    const binding = shopBinding(shop) || "unbound";
+    if (!ctx?.userId || !(ctx.apiTokenId || ctx.deviceId)) {
+      throw appError("请先登录账号后再配置自动轮询。", 403, "POLLING_ACTOR_REQUIRED");
+    }
+    if (((input.data_hours ?? 0) > 0 || (input.template_hours ?? 0) > 0) && binding === "unbound") {
+      throw appError("请先核验店铺登录账号，再开启自动轮询。", 409, "SHOP_UNBOUND");
+    }
+    const { ShopRecords } = require("../repositories/shop-operations.repository");
+    const store = new ShopRecords(this.repository.db, tenantId, shop.id);
+    const actor = JSON.parse(this.repository.production.actor(ctx, binding));
+    const saveSlot = (source, hours) => {
+      if (hours === undefined) return;
+      const h = Math.max(0, Number(hours || 0));
+      const prior = store.get("schedule", source) || {};
+      store.put("schedule", source, {
+        source,
+        hours: h,
+        next: h > 0 ? Date.now() + h * 3600000 : null,
+        last_at: prior.last_at || null,
+        last_error: "",
+        binding,
+        actor
+      });
+    };
+    saveSlot("data", input.data_hours);
+    saveSlot("template", input.template_hours);
+    const refreshed = this.publicShop(shop);
+    return { shop: refreshed, polling: refreshed.polling };
   }
 
   listShops(explicitTenantId) {
@@ -214,7 +312,7 @@ class Ali1688Service {
       throw Object.assign(new Error("仅可绑定本机直连店铺，请勿覆盖自定义代理或远端配置。"),{statusCode:409});
     }
     if (action==="config" || !shop.cdp) {
-      const config=cdpConfigSchema.parse(action==="config"?input:{ip:"127.0.0.1",port:9221+shopId%5000});
+      const config=cdpConfigSchema.parse(action==="config"?input:{ip:"127.0.0.1",port:this._pickFreeCdpPort(shopId)});
       if (this.shopPublishQueues.has(String(shopId)) || this.sellerSyncs.has(tenant+":"+shopId) ||
           this.repository.shopScraping(shopId,tenant) || router.pending.has(router.key(shop)) || await router.endpoint(shop)) {
         throw Object.assign(new Error("请先等待任务结束并关闭该实例再修改配置。"),{statusCode:409,code:"CDP_BUSY"});
@@ -223,8 +321,27 @@ class Ali1688Service {
       shop=this.repository.saveBrowserRoute(shopId,config,tenant);
     }
     const result={id,shop_id:shop.id,config:this.publicShop(this.repository.findShopById(shopId,tenant)).cdp};
-    if (action==="login") return {...result,...await router.connect(shop,true),status:"window_ready"};
+    if (action==="login") {
+      this.openedBrowserShops.add(shop.id);
+      return {...result,...await router.connect(shop,true),status:"window_ready"};
+    }
     return result;
+  }
+
+  _pickFreeCdpPort(shopId) {
+    const used = new Set();
+    try {
+      const rows = this.repository?.db?.prepare("SELECT cdp_json FROM ali1688_shops WHERE cdp_json IS NOT NULL AND cdp_json != ''").all() || [];
+      for (const r of rows) {
+        try {
+          const parsed = JSON.parse(r.cdp_json);
+          if (parsed?.port) used.add(Number(parsed.port));
+        } catch {}
+      }
+    } catch {}
+    let port = 9221 + (Number(shopId) % 5000);
+    while (used.has(port) && port < 60000) port += 1;
+    return port;
   }
 
   upsertShop(input, explicitTenantId) {
@@ -328,7 +445,8 @@ class Ali1688Service {
       if (data?.is_logged_in === true && updated?.login_status === "online") {
         this.operations?.guard?.verified?.(tenantId, shop.id);
         if (hold) this.repository.matrix.releasePublish(tenantId, shop.id, hold.revision);
-        if (changing || !shop.login_username)
+        const openedFresh = this.openedBrowserShops.delete(shop.id);
+        if (changing || !shop.login_username || openedFresh)
           data.logistics_status = await this.listing.modules.afterLogin(this.sellerShop(shop.id,tenantId));
       }
       assertCurrent();
@@ -368,7 +486,7 @@ class Ali1688Service {
     try {
       if (!shop.cdp && !cookies) throw Object.assign(new Error("此店尚未绑定浏览器。"),{statusCode:409,code:"CDP_UNBOUND"});
       if (!shop.cdp) await this.browserRoute("cdp-"+shop.id,"config",
-        {ip:"127.0.0.1",port:9221+shop.id%5000},tenant);
+        {ip:"127.0.0.1",port:this._pickFreeCdpPort(shop.id)},tenant);
       shop=this.sellerShop(shop.id,tenant);
       await this.processManager.router.connect(shop,Boolean(cookies));
       const client=this.clientFor(shop);
@@ -1571,6 +1689,130 @@ class Ali1688Service {
     };
   }
 
+  getOperationsOverview(options = {}, explicitTenantId) {
+    const tenantId = requireTenantId(explicitTenantId);
+    const days = Number(options.days) === 30 ? 30 : 7;
+    const shopId = options.shop_id ? Number(options.shop_id) : null;
+    const allTraffic = this.getTrafficOverview({ days, shop_id: null }, tenantId);
+    const sellerRows = this.repository.sellerSummaries(tenantId);
+    const sellerByShop = new Map(sellerRows.map(s => [s.shop_id, s]));
+    const offerStats = this.repository.sellerOfferStats(tenantId);
+    const numVal = (groups, key) => {
+      const v = groups?.[key]?.value;
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    };
+
+    const totalTodo = { shipping: 0, urgent: 0, urged: 0, unpaid: 0, receiving: 0, refunds: 0, low_stock: 0, live_offers: 0, suggestions_count: 0 };
+    const shops = (allTraffic.shops || []).map(sh => {
+      const sl = sellerByShop.get(sh.shop_id) || null;
+      const st = offerStats.get(sh.shop_id) || { live_offers: 0, low_stock: 0, suggestions_count: 0 };
+      const g = sl?.groups || {};
+      const todo = {
+        shipping: numVal(g, "shipping"),
+        urgent: numVal(g, "urgent"),
+        urged: numVal(g, "urged"),
+        unpaid: numVal(g, "unpaid"),
+        receiving: numVal(g, "receiving"),
+        refunds: numVal(g, "refunds"),
+        low_stock: st.low_stock,
+        live_offers: st.live_offers,
+        suggestions_count: st.suggestions_count
+      };
+      for (const k of Object.keys(totalTodo)) {
+        if (typeof todo[k] === "number") totalTodo[k] += todo[k];
+      }
+      return {
+        ...sh,
+        seller_synced_at: sl?.synced_at || "",
+        seller_source: sl?.source || "",
+        todo,
+        day_totals: g.day?.value || null,
+        hourly: g.hour?.value || null
+      };
+    });
+
+    const activeShopId = shopId && shops.some(s => s.shop_id === shopId)
+      ? shopId
+      : (shops[0]?.shop_id || null);
+
+    let cockpit = null;
+    if (activeShopId) {
+      const shopTraffic = shopId
+        ? this.getTrafficOverview({ days, shop_id: activeShopId }, tenantId)
+        : (shops.length === 1 ? allTraffic : this.getTrafficOverview({ days, shop_id: activeShopId }, tenantId));
+      const shopRow = shops.find(s => s.shop_id === activeShopId) || null;
+      let sellerDiagOffers = [];
+      try {
+        sellerDiagOffers = (this.repository.sellerOffers(activeShopId, { filter: "suggestions", page: 1, query: "" }, tenantId)?.items || []).slice(0, 12);
+      } catch {}
+      const shopItems = shopTraffic.items || [];
+      const payRank = [...shopItems].sort((a, b) => (b.pay_amt - a.pay_amt) || (b.pay_count - a.pay_count)).slice(0, 8);
+      const newBuyerRank = [...shopItems].sort((a, b) => (b.pay_buyers - a.pay_buyers) || (b.uv - a.uv)).slice(0, 8);
+      const peer = shopTraffic.peer_benchmark || null;
+      const insights = [];
+      if (Number(shopRow?.todo?.urgent || 0) > 0) insights.push(`有 ${shopRow.todo.urgent} 笔即将超时发货订单，请优先履约。`);
+      if (Number(shopRow?.todo?.low_stock || 0) > 0) insights.push(`有 ${shopRow.todo.low_stock} 款商品库存偏低，建议及时补库存。`);
+      if (peer?.click_rate?.my != null && peer?.click_rate?.peer != null) {
+        if (Number(peer.click_rate.my) < Number(peer.click_rate.peer)) {
+          insights.push(`本店点击率 ${peer.click_rate.my}% 低于同行均值 ${peer.click_rate.peer}%，建议用「批量换场景」优化主图首图。`);
+        } else {
+          insights.push(`本店点击率 ${peer.click_rate.my}% 优于同行均值 ${peer.click_rate.peer}%，主图吸引力不错，可重点拉升展现。`);
+        }
+      }
+      if (peer?.pay_rate?.my != null && peer?.pay_rate?.peer != null && Number(peer.pay_rate.my) < Number(peer.pay_rate.peer)) {
+        insights.push(`支付转化率 ${peer.pay_rate.my}% 低于同行 ${peer.pay_rate.peer}%，建议核对 SKU 阶梯价、起订量与详情图。`);
+      }
+      if (payRank[0]?.pay_amt > 0) {
+        insights.push(`主力爆款「${payRank[0].title.slice(0, 18)}」成交 ¥${payRank[0].pay_amt}，可送入「爆款衍生」做同元素新款。`);
+      }
+      cockpit = {
+        shop: shopRow,
+        todo: shopRow?.todo || null,
+        sycm: {
+          synced_at: shopTraffic.synced_at || "",
+          live_today: shopTraffic.live_today || null,
+          live_yesterday: shopTraffic.live_yesterday || null,
+          peer_benchmark: peer,
+          shop_rank: shopTraffic.shop_rank || null,
+          summary: shopTraffic.summary || null,
+          labels: shopTraffic.labels || [],
+          flow_sources: shopTraffic.flow_sources || [],
+          search_keywords: shopTraffic.search_keywords || [],
+          pay_rank: payRank,
+          new_buyer_rank: newBuyerRank,
+          anomalies: shopTraffic.anomalies || [],
+          day_totals: shopRow?.day_totals || null,
+          hourly: shopRow?.hourly || null,
+          ads: {
+            status: "pending_capture",
+            spend: null,
+            impressions: null,
+            clicks: null,
+            roi: null,
+            note: "1688 数字营销（全站推/精准获客）抓包接入后自动展示"
+          },
+          insights
+        },
+        items: shopItems.slice(0, 20),
+        seller_suggestions: sellerDiagOffers
+      };
+    }
+
+    return {
+      mode: shopId ? "shop" : "all",
+      days,
+      labels: allTraffic.labels,
+      synced_at: allTraffic.synced_at || "",
+      summary: {
+        ...allTraffic.summary,
+        todo: totalTodo
+      },
+      shops,
+      items: (allTraffic.items || []).slice(0, 30),
+      cockpit
+    };
+  }
+
   getScrapeJob(jobId, explicitTenantId) {
     const tenantId = requireTenantId(explicitTenantId);
     const job = this.repository.findScrapeJob(jobId, tenantId);
@@ -1592,10 +1834,11 @@ class Ali1688Service {
       this.checkDueCompetitor(authService).catch(() => console.warn("竞对定时检查暂不可用"));
     };
     check();
+    const tickMs = Math.max(5000, Math.min(30000, Number(process.env.STARSPACE_COMPETITOR_WATCH_TICK_MS) || 30000));
     this.watchTimer = setInterval(() => {
       check();
       if (!this.hasActiveWork()) this.operations?.tick().catch(() => console.warn("店铺同步暂不可用"));
-    }, 30000);
+    }, tickMs);
     this.watchTimer.unref();
   }
 
@@ -1640,7 +1883,7 @@ class Ali1688Service {
         throw Object.assign(new Error("找不到指定的 1688 店铺账号。"), { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
-    const options=input.share_new ? {interval_hours:1,max_pages:1,max_products:40,...input,include_details:false,ingest_to_pool:false} : input;
+    const options=input.share_new ? {interval_hours:3,max_pages:1,max_products:40,...input,include_details:false,ingest_to_pool:false} : input;
     return this.repository.saveCompetitor(null, { ...options, company_url: companyUrl }, tenantId);
   }
 
@@ -1880,6 +2123,17 @@ class Ali1688Service {
           last_status: status,
           last_count: boundedProducts.length
         }, tenantId);
+        // Cache resolved real shop URL on templates created from a detail.1688.com/offer/ link
+        // so subsequent hourly polls skip redundant offer-page resolution.
+        if (/^https:\/\/detail\.1688\.com\/offer\//i.test(targetUrl) &&
+            company.shop_url && /^https:\/\/[\w.-]+\.1688\.com\//i.test(company.shop_url) &&
+            !/^https:\/\/detail\.1688\.com\//i.test(company.shop_url)) {
+          try {
+            this.repository.updateScrapeTemplate(input.template_id, {
+              company_url: normalize1688CompanyUrl(company.shop_url)
+            }, tenantId);
+          } catch {}
+        }
       }
       this._publish({
         resource: "ali1688",

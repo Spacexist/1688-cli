@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>星绘空间 · 精编工作台</title>
+  <link rel="icon" href="/icon.ico" type="image/x-icon">
+  <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/listing.css">
   <link rel="stylesheet" href="/operations.css">
@@ -51,16 +53,20 @@
       <div class="tb-center">
         <nav class="space-switch" aria-label="工作区">
           <a id="backOverview" href="/overview">经营总览</a>
-          <a href="/studio" aria-current="page">商品精编</a>
+          <a href="/overview#sourcing">1. 盯竞品</a>
+          <a href="/overview#derivations">2. 爆款衍生</a>
+          <a href="/overview#scene-swap">3. 批量换场景</a>
+          <a href="/studio" aria-current="page">4. 商品精编</a>
+          <a href="/overview#publish">5. 多店管理</a>
         </nav>
       </div>
 
       <div class="tb-right">
-        <div id="stAgentBadge" class="agent-pill is-offline" title="当 Agent 运行 starspace review wait 时实时亮绿并同步接收退回意见">
+        <div id="stAgentBadge" class="agent-pill is-offline" hidden>
           <span class="live-dot off" id="stAgentDot"></span>
-          <span id="stAgentText">Agent 离线</span>
+          <span id="stAgentText"></span>
         </div>
-        <button id="btnRefresh" class="icon-btn" type="button" title="从服务器刷新同步">
+        <button id="btnRefresh" class="icon-btn" type="button" title="刷新同步">
           <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         </button>
         <span class="user-chip">
@@ -85,7 +91,7 @@
       <button type="button" class="fc-rail-btn" data-panel="ops" title="店铺运营" aria-label="店铺运营" aria-controls="ops" hidden>
         <svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18M19 9l-5 5-4-4-4 4"/></svg>
       </button>
-      <button type="button" class="fc-rail-btn" data-panel="matrix" title="多店管理" aria-label="多店管理" aria-controls="matrix" hidden>
+      <button type="button" class="fc-rail-btn" data-panel="matrix" title="批量铺货" aria-label="批量铺货" aria-controls="matrix" hidden>
         <svg class="ico" viewBox="0 0 24 24"><path d="M4 12v8h16v-8M5 4h14l3 5a3 3 0 0 1-6 1 4 4 0 0 1-8 0 3 3 0 0 1-6-1zM10 20v-5h4v5"/></svg>
       </button>
     </nav>
@@ -131,10 +137,9 @@
             <!-- 1. Minimal Header (Platform + Title + Category) -->
             <div id="sec-listing-head" class="prod-header-bar"></div>
             <nav id="mediaModes" class="media-modes" aria-label="商品制图">
-              <button type="button" data-media-mode="review">成图对照</button>
-              <button type="button" data-media-mode="library">素材与套版</button>
-              <button type="button" data-media-mode="assembly">商品组装</button>
-              <button type="button" data-media-tool="attach">＋ 添加对照</button>
+              <button type="button" data-media-mode="assembly">商品主图</button>
+              <button type="button" data-media-mode="review">三图对照</button>
+              <button type="button" data-media-tool="attach">＋ 补录原图</button>
             </nav>
             <div id="mediaLibrary" hidden></div>
 
@@ -153,24 +158,28 @@
               <div id="stShipping"><div class="sec-title">物流信息</div></div>
               <div class="trade-row" id="stDispatch"></div>
             </section>
+            <section id="sec-publish-bar" class="studio-publish-bar" aria-label="1688 快捷发品" hidden></section>
           </div>
         </div>
       </section>
 
-      <!-- RIGHT DOCK: Unified Full-Height Note & Submit Panel -->
+      <!-- RIGHT DOCK: Template Studio + Revision & Finalize -->
       <aside id="stNote" class="panel right-dock" aria-labelledby="stNoteTitle" hidden>
-        <header class="dock-header">
-          <div class="dock-title-wrap">
-            <svg class="ico dock-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/><path d="m16 5 3 3M9 15l1-4 8-8a2.12 2.12 0 0 1 3 3l-8 8-4 1Z"/></svg>
-            <label id="stNoteTitle" for="stNoteText">商品笔记</label>
+        <header class="dock-header dock-tabs-head">
+          <div class="dock-tabs" role="tablist" aria-label="右侧工具栏">
+            <button type="button" class="dock-tab active" data-dock-tab="templates" aria-selected="true">套图模板</button>
+            <button type="button" class="dock-tab" data-dock-tab="review" aria-selected="false"><label id="stNoteTitle" for="stNoteText">返工与定稿</label></button>
           </div>
           <span id="stNoteState" class="note-state" role="status"></span>
         </header>
 
-        <div class="dock-body">
+        <div id="stDockTemplates" class="dock-body dock-tpl-body"></div>
+
+        <div id="stDockReview" class="dock-body" hidden>
+          <div class="issue-chips" id="stIssueChips" aria-label="快捷问题标记"></div>
           <div class="note-editor-wrap">
-            <textarea id="stNoteText" maxlength="600" rows="10" spellcheck="false"
-              aria-describedby="stNoteState" placeholder="记下这款商品的问题或修改意见…"></textarea>
+            <textarea id="stNoteText" maxlength="600" rows="9" spellcheck="false"
+              aria-describedby="stNoteState" placeholder="记录当前图位或商品的修改要求…"></textarea>
             <div class="note-meta">
               <span id="stNoteId"></span>
               <span id="stNoteCount">0 / 600</span>
@@ -254,6 +263,7 @@
 
   <dialog id="matrix" aria-label="多店管理"></dialog>
   <dialog id="listing" aria-label="单店上传控制台"></dialog>
+  <dialog id="quickPublishDialog" class="qp-dialog" aria-label="1688 一键发草稿与正式上架"></dialog>
   <script type="module" src="/src/studio/main.js"></script>
 </body>
 </html>

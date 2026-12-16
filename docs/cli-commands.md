@@ -1,6 +1,6 @@
 # CLI 工具索引
 
-由 `node scripts/cli-catalog.cjs --write` 从项目声明生成。服务端注册 77 项，本机 CLI 另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
+由 `node scripts/cli-catalog.cjs --write` 从项目声明生成。服务端注册 94 项，本机 CLI 另提供 3 项。实际可见工具取决于当前账号、功能开关和本机配置。
 
 使用 `tool show --name <命令>` 查看输入结构。下列权限是入口权限，部分操作还会核验附加权限。
 
@@ -81,8 +81,25 @@
 | `ali1688_get_seller_offer` | 查询单品状态与诊断 | `ali1688:read` | read |
 | `ali1688_sync_seller` | 同步单店卖家数据 | `ali1688:traffic` | write |
 | `ali1688_get_publish_delivery` | 查询铺货批次交付单 | `ali1688:read` | read |
+| `ali1688_operations_overview` | Get Converged 1688 Operations Overview | `ali1688:read` | read |
 | `ali1688_traffic_overview` | Get 1688 Multi-Shop Traffic Overview | `ali1688:read` | read |
+| `ali1688_auto_fill_attributes` | AI 识图自动选择 1688 商品属性 | `products:write` | write |
+| `ali1688_configure_shop_polling` | Configure 1688 Shop 3-Tier Polling | `ali1688:traffic` | write |
 | `ali1688_sync_shop_traffic` | Sync 1688 Shop Business Advisor Traffic | `ali1688:traffic` | write |
+| `derivations_list` | 查看爆款衍生列表 | `products:read` | read |
+| `derivations_list_picked` | 读取已勾选的爆款衍生图 | `products:read` | read |
+| `derivations_create` | 创建爆款衍生行（提交衍生图或发起批量生图） | `products:write` | write |
+| `derivations_generate` | 调用 image2.6 批量衍生生图或单格重画 | `canvas:run` | write |
+| `derivations_append_items` | 向爆款衍生行追加衍生图 | `products:write` | write |
+| `derivations_pick` | 勾选或取消爆款衍生图 | `products:write` | write |
+| `derivations_delete` | 删除爆款衍生行 | `products:write` | write |
+| `scene_swap_list` | 查看批量换场景矩阵批次 | `products:read` | read |
+| `scene_swap_get` | 读取单个批量换场景矩阵详情 | `products:read` | read |
+| `scene_swap_create` | 创建双文件夹产品换场景批量任务 | `products:write` | write |
+| `scene_swap_pick` | 勾选或取消换场景成图 | `products:write` | write |
+| `scene_swap_retry_cell` | 单格重画换场景成图 | `canvas:run` | write |
+| `scene_swap_to_product` | 把换场景产品行转为 1688 精编商品 | `products:write` | write |
+| `scene_swap_delete` | 删除批量换场景批次 | `products:write` | write |
 
 ## 本机工具
 

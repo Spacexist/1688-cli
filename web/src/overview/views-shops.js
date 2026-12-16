@@ -24,26 +24,16 @@ function taskBadge(status) {
 
 export function renderPublishMatrixView() {
   const shops = store.shops || [];
-  const scope = store.publisher.scope;
-  const matches = row => scope === "all" || String(row.shop_id) === scope;
-  const history = (store.publishTasks || []).filter(matches);
-  const promoted = new Set(history.map(t => t.payload?.matrix?.approval?.task_id));
-  const tasks = history.filter(t => !promoted.has(t.id));
-  const summaries = store.matrixSummary?.shops?.filter(matches);
-  const live = tasks.filter(t => t.status === "live" && t.stage === "seller_verified").length;
-  const drafts = tasks.filter(t => t.status === "draft" && t.draft_id).length;
-
 
   return `
-    <!-- 1. Multi-Shop Session Management -->
+    <!-- Multi-Shop Isolated CDP Session Management (ports, freight & private albums auto-managed) -->
     <section class="ov-card">
       <div class="ov-card-head">
         <div>
-          <h2 class="ov-card-title">店铺连接 · ${shops.length} 家</h2>
-
+          <h2 class="ov-card-title">多店管理 · ${shops.length} 家</h2>
         </div>
         <div class="ov-row">
-          <button class="ov-btn-primary ov-btn-sm" type="button" data-act="new-shop-modal">+ 添加 1688 店铺</button>
+          <button class="ov-btn-secondary ov-btn-sm" type="button" data-act="new-shop-modal">+ 添加 1688 店铺</button>
         </div>
       </div>
 
@@ -52,10 +42,10 @@ export function renderPublishMatrixView() {
           ${shops.map(s => {
             const st = statusMeta(s.login_status);
             const cfg = s.publish_config || {};
-            const cap = Math.max(1, Number(cfg.album_capacity || 500));
-            const used = Number(cfg.album_used || 0);
-            const rem = Math.max(0, cap - used);
-            const pct = Math.min(100, Math.round((used / cap) * 100));
+            const poll = s.polling || { data: { enabled: false, hours: 0 }, template: { enabled: false, hours: 0 }, competitors_count: 0, paused_sources: [] };
+            const pausedSources = Array.isArray(poll.paused_sources) ? poll.paused_sources : [];
+            const pausedNeedsLogin = pausedSources.some(x => x.awaiting_login) || s.login_status !== "online";
+            const autoPollOn = Boolean(poll.data?.enabled || poll.template?.enabled);
             return `
               <div class="ov-tpl-card">
                 <div class="ov-row between">
@@ -63,86 +53,43 @@ export function renderPublishMatrixView() {
                     <span class="ov-dot" style="background:${esc(cfg.accent_color || "#e58352")};width:9px;height:9px;"></span>
                     <div style="min-width:0;">
                       <div class="ov-ellipsis" style="font-weight:700;">${esc(s.name)}</div>
-                      <div style="font-size:11px;color:var(--text-3);">${esc(s.login_username || "账号待核验")} · ${s.cdp ? (s.connection === "connected" ? "已连接" : s.connection === "offline" ? "连接中断" : "已绑定，待检查") : "未绑定"}</div>
+                      <div style="font-size:11px;color:var(--text-3);">${esc(s.login_username || "未登录")} · ${s.verified_at ? `更新于 ${fmtTime(s.verified_at)}` : "首次登录自动分配独立浏览器"}</div>
                     </div>
                   </div>
                   <span class="ov-badge ${st.cls}">${esc(st.text)}</span>
                 </div>
 
-                <div class="matrix-meta">最近身份核验 · ${s.verified_at ? fmtTime(s.verified_at) : "暂无记录"}</div>
-                <div class="ov-row wrap" style="gap:6px;">
-                  ${cfg.template_shop ? `<span class="ov-badge ac">套版: ${esc(cfg.template_shop)}</span>` : ""}
-                  <span class="ov-badge ov-mono">默认类目 ${esc(categoryLabel(shopCategory(s)) || "未设置")}</span>
-                  <span class="ov-badge ov-mono">相册余 ${rem}/${cap}</span>
-                </div>
-                <div class="ov-prog"><span style="width:${pct}%;${rem < 60 ? "background:var(--warn);" : ""}"></span></div>
+                ${pausedSources.length ? `
+                  <div class="matrix-alert" style="margin:2px 0;padding:7px 9px;border-radius:8px;font-size:11.5px;line-height:1.45;">
+                    采集已暂停（${esc(pausedSources.map(x => x.source === "seller" ? "卖家" : x.source === "traffic" ? "流量" : "竞品").join("/"))}）：${pausedNeedsLogin ? "请先点「浏览器登录」或「导入 Cookie」，再点「刷新状态」自动恢复" : "请点「刷新状态」自动恢复采集"}
+                  </div>
+                ` : ""}
 
-                <div class="ov-row wrap" style="justify-content:flex-end;gap:5px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
-                  ${s.cdp || s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>` : ""}
-                  ${s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cdp="${s.id}">管理连接</button>` : ""}
-                  ${s.cdp || s.can_configure ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">Cookie</button>` : ""}
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cfg="${s.id}">模板</button>
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">核验账号</button>
+                <div class="shop-poll-strip">
+                  <div class="shop-poll-row">
+                    <span>后台自动轮询 <b>1h 经营 · 3h 竞品 · 24h 运费</b></span>
+                    <div class="shop-poll-ops">
+                      <button type="button" class="ov-btn-secondary ov-btn-sm ${autoPollOn ? "is-poll-on" : ""}" data-shop-poll-all="${s.id}" data-enabled="${autoPollOn ? "1" : "0"}">${autoPollOn ? "自动中" : "开启"}</button>
+                      <button type="button" class="ov-btn-secondary ov-btn-sm" data-shop-sync-data="${s.id}">立即同步</button>
+                    </div>
+                  </div>
+                  <div class="shop-poll-meta">
+                    <span>已盯竞品 ${Number(poll.competitors_count || 0)} 家 · 后台静默拉起无头浏览器（免手动开窗）</span>
+                    ${poll.data?.last_error || poll.template?.last_error ? `<span class="is-warn">${esc(poll.data?.last_error || poll.template?.last_error)}</span>` : poll.data?.next_at ? `<span>下次 ${fmtTime(poll.data.next_at)}</span>` : ""}
+                  </div>
+                </div>
+
+                <div class="ov-row wrap" style="justify-content:flex-end;gap:6px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">导入 Cookie</button>
+                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">刷新状态</button>
                   <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
                 </div>
               </div>
             `;
           }).join("")}
         </div>
-      ` : '<div class="ov-empty">暂无 1688 店铺，点击右上角「+ 添加 1688 店铺」配置你的多店发品矩阵</div>'}
-    </section>
-
-    <!-- 2. Batch Multi-Shop Publish Launcher & Queue -->
-    <section class="ov-grid ov-g2 matrix-work">
-      <div class="ov-card ov-publisher">
-        ${renderPublisher(store.publisher, store, { esc, safeUrl })}
-      </div>
-
-      <div class="ov-card">
-        <div class="ov-card-head">
-          <div>
-            <h2 class="ov-card-title">最近任务 · ${tasks.length} 行</h2>
-            <div class="matrix-meta">已核实在售 ${live} · 保留草稿 ${drafts} · 随店铺筛选</div>
-          </div>
-          <button class="ov-btn-secondary ov-btn-sm" type="button" data-act="refresh-publish">刷新</button>
-        </div>
-        <div class="ov-list" style="max-height:310px;overflow-y:auto;">
-          ${tasks.length ? tasks.map(t => {
-            const shop = shops.find(s => Number(s.id) === Number(t.shop_id));
-            return `
-              <div class="ov-list-item matrix-task">
-                <div style="min-width:0;flex:1;">
-                  <div class="ov-row" style="gap:6px;">
-                    <span class="ov-badge">${esc(shop?.name || `店铺#${t.shop_id}`)}</span>
-                    <span class="ov-ellipsis" style="font-weight:600;">${esc(t.product_name || t.product_platform_id)}</span>
-                  </div>
-                  <div style="font-size:11px;color:var(--text-3);margin-top:3px;">
-                    ${t.error_message ? `<div class="matrix-alert">${esc(t.error_message)}</div>` : ""}
-                    ${esc(t.cargo_number)} · ${t.offer_id ? `商品号 ${esc(t.offer_id)}` : t.draft_id ? `草稿 ${esc(t.draft_id)}` : esc(t.stage)} · ${fmtTime(t.updated_at)}
-                  </div>
-                </div>
-                <div class="ov-row">
-                  ${t.stage === "draft_verified" ? '<span class="ov-badge ok">草稿已核验</span>' : taskBadge(t.status)}
-                  ${t.stage === "draft_verified" && t.payload?.matrix ? `<button type="button" class="ov-btn-primary ov-btn-sm" data-matrix-approve="${esc(t.id)}">审批上架</button>` : ""}
-                  ${t.batch_id && (t.status === "unconfirmed" || (t.status === "draft" && t.stage !== "draft_verified")) ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-matrix-check="${esc(t.batch_id)}">回查批次</button>` : ""}
-                  ${t.status === "submitted" ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-verify-offer="${esc(t.shop_id)}">同步核对</button>` : ""}
-                  ${t.batch_id ? `<button type="button" class="ov-btn-secondary ov-btn-sm" data-delivery="${esc(t.batch_id)}">交付单</button>` : ""}
-                  ${t.status === "failed" || (t.status === "paused_human" && shop?.login_status === "online")
-                    ? `<button class="ov-btn-secondary ov-btn-sm" type="button" data-retry-pub="${esc(t.id)}">${t.status === "failed" ? "重试" : "继续"}${t.mode === "live" ? "上架" : "草稿"}</button>` : ""}
-                </div>
-              </div>
-            `;
-          }).join("") : '<div class="ov-empty">暂无多店发品任务记录</div>'}
-        </div>
-      </div>
-    </section>
-    <section class="ov-card">
-      <h2 class="ov-card-title">分店经营与订单</h2>
-      <p class="matrix-meta">卖家快照和人工导入分列。未提供的数据以「—」标示。</p>
-      <div class="matrix-summary">${summaries?.length ? summaries.map(r => `<article>
-        <strong>${esc(r.shop_name)}</strong><div>待发货 ${r.shipping ?? "—"} · 待付款 ${r.unpaid ?? "—"} · 退款中 ${r.refunds ?? "—"}</div>
-        <div class="matrix-meta">${r.synced_at ? (r.source === "archive" ? "归档 " : "卖家快照 ") + fmtTime(r.synced_at) : "尚无快照"} · 导入订单 ${r.imported_orders ?? "—"}</div>
-      </article>`).join("") : "暂无可查看的分店数据"}</div>
+      ` : '<div class="ov-empty">暂无 1688 店铺，点右上角「+ 添加 1688 店铺」，支持扫码登录或粘贴 Cookie</div>'}
     </section>
   `;
 }
@@ -516,15 +463,25 @@ export function renderShopModal(mode, shop = null) {
   if (mode === "cfg" && shop) {
     const cfg = shop.publish_config || {};
     const tShops = ["", "恒光", "夜兰", "芙宁娜1", "晴光", "正樾"];
+    const albums = Array.isArray(shop.polling?.albums) ? shop.polling.albums : [];
+    const curAlbum = String(cfg.album_name || "").trim();
+    const albumIsDefault = !curAlbum || curAlbum === "默认相册";
     return `
-      <div class="ov-row between"><h2 class="ov-card-title">发品模板配置 · ${esc(shop.name)}</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
+      <div class="ov-row between"><h2 class="ov-card-title">发品模板与相册 · ${esc(shop.name)}</h2><button class="ov-btn-secondary ov-btn-sm" type="button" data-close-modal="1">关闭</button></div>
       <form id="ovShopCfgForm" class="ov-list" data-shop-id="${shop.id}">
         <div class="ov-form-grid">
           <div class="ov-field"><label>主图套版店</label><select class="ov-select" name="template_shop">${tShops.map(t => `<option value="${esc(t)}" ${cfg.template_shop === t ? "selected" : ""}>${t || "不绑定"}</option>`).join("")}</select></div>
           <div class="ov-field"><label for="ovCatSelect">默认类目</label>
             <select id="ovCatSelect" class="ov-select">${categoryOptions(shopCategory(shop))}</select>
             <input type="hidden" name="default_cat_id" value="${esc(shopCategory(shop))}"></div>
-          <div class="ov-field full"><label>发货地址</label><input class="ov-input" name="send_address" value="${esc(cfg.send_address || "")}" placeholder="如：浙江义乌 907932049"></div>
+          <div class="ov-field full"><label>不公开相册（新版 1688 草稿必填，不能用默认相册）</label>
+            ${albums.length ? `<select class="ov-select" name="album_name">
+              ${albumIsDefault ? `<option value="默认相册" selected>默认相册（请改为下方不公开相册）</option>` : ""}
+              ${!albumIsDefault && !albums.some(a => a.name === curAlbum) ? `<option value="${esc(curAlbum)}" selected>${esc(curAlbum)}（当前）</option>` : ""}
+              ${albums.map(a => `<option value="${esc(a.name)}" ${a.name === curAlbum ? "selected" : ""} ${a.full ? "disabled" : ""}>${esc(a.name)}${a.used != null && a.capacity != null ? ` · 余 ${Math.max(0, a.capacity - a.used)}/${a.capacity}` : ""}${a.full ? " · 已满" : ""}</option>`).join("")}
+            </select>` : `<input class="ov-input" name="album_name" value="${esc(curAlbum)}" placeholder="填图片管家「不公开」分组下的相册名（点卡片「模板底座 · 同步」可自动拉取）">`}
+          </div>
+          <div class="ov-field full"><label>发货地址</label><input class="ov-input" name="send_address" value="${esc(cfg.send_address || "")}" placeholder="同步模板底座后自动带出"></div>
           <div class="ov-field"><label>运费模板</label><input class="ov-input" name="freight_template" value="${esc(cfg.freight_template || "")}"></div>
           <div class="ov-field"><label>店铺自定义分类</label><input class="ov-input" name="user_category" value="${esc(cfg.user_category || "")}"></div>
         </div>

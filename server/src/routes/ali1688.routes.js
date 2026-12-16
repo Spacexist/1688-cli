@@ -11,6 +11,9 @@ const {
   productionRunSchema, productionRunParams, productionRunQuery, reconcileSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
+  operationsOverviewQuerySchema,
+  shopPollingSchema,
+  autoFillAttributesSchema,
   competitorQuerySchema, scrapeTemplateSchema,
   updateScrapeTemplateSchema,
   runBatchTemplatesSchema
@@ -43,6 +46,7 @@ function createAli1688Router(options = {}) {
   router.get("/1688/shops", read1688, controller.listShops.bind(controller));
   router.post("/1688/shops", [...authed, ...scope("ali1688:publish")], validate(upsertShopSchema, "body"), controller.upsertShop.bind(controller));
   router.patch("/1688/shops/:shopId/config", [...authed, ...scope("ali1688:publish")], validate(publishConfigSchema, "body"), controller.updateShopConfig.bind(controller));
+  router.post("/1688/shops/:shopId/polling", traffic1688, validate(sellerShopSchema, "params"), validate(shopPollingSchema, "body"), controller.configureShopPolling.bind(controller));
   router.delete("/1688/shops/:shopId", [...authed, ...scope("ali1688:publish")], controller.deleteShop.bind(controller));
   router.get("/1688/shops/:shopId/status", read1688, controller.getShopStatus.bind(controller));
   router.post("/1688/shops/:shopId/cookies", publish1688, validate(importCookiesSchema, "body"), controller.importShopCookies.bind(controller));
@@ -98,6 +102,8 @@ function createAli1688Router(options = {}) {
   router.post("/1688/shops/:shopId/seller/sync", [...traffic1688, ...scope("ali1688:read")],
     validate(sellerShopSchema, "params"), controller.syncSeller.bind(controller));
 
+  router.post("/1688/auto_fill_attributes", [...authed, ...scope("products:write")], validate(autoFillAttributesSchema, "body"), controller.autoFillAttributes.bind(controller));
+  router.get("/1688/overview", read1688, validate(operationsOverviewQuerySchema, "query"), controller.operationsOverview.bind(controller));
   router.get("/1688/traffic/overview", read1688, controller.getTrafficOverview.bind(controller));
   router.post("/1688/traffic/ingest", [...authed, ...scope("ali1688:traffic")], validate(ingestTrafficSchema, "body"), controller.ingestTraffic.bind(controller));
   router.post("/1688/shops/:shopId/traffic/sync", traffic1688, validate(syncTrafficSchema, "body"), controller.syncShopTraffic.bind(controller));

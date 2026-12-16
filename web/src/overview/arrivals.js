@@ -1,7 +1,7 @@
 import { api, apiBase } from "./api.js";
 import { store, esc } from "./store.js";
 
-const filters = { period: "recent", signal: "all", source: "", q: "", page: 1 };
+const filters = { period: "recent", date_from: "", date_to: "", signal: "all", source: "", q: "", page: 1 };
 let current = null, error = "", request = 0, reading;
 export const browsing = () => store.activeNav === "sourcing" && !store.manageSources;
 
@@ -26,7 +26,12 @@ export async function loadArrivals(patch = {}) {
   reading?.abort();
   reading = new AbortController();
   const params = new URLSearchParams();
-  params.set("period", filters.period);
+  if (filters.date_from || filters.date_to) {
+    if (filters.date_from) params.set("date_from", filters.date_from);
+    if (filters.date_to) params.set("date_to", filters.date_to);
+  } else {
+    params.set("period", filters.period);
+  }
   if (filters.signal && filters.signal !== "all") params.set("signal", filters.signal);
   if (filters.source) params.set("source", filters.source);
   if (filters.q) params.set("q", filters.q);
@@ -44,7 +49,7 @@ export async function loadArrivals(patch = {}) {
   }
 }
 
-const periods = [["recent", "近两天"], ["today", "今天"], ["yesterday", "昨天"], ["history", "全部历史"]];
+const periods = [["recent", "近 2 天"], ["7d", "近 7 天"], ["30d", "近 30 天"], ["history", "全部"]];
 const signalTabs = [
   ["all", "全部"],
   ["resonance", "多店撞款"],
@@ -93,11 +98,9 @@ function productCard(row) {
       <span>${row.image ? "" : "暂无主图"}</span>
       ${row.image ? `<img data-cover="${esc(row.image)}" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer">` : ""}
       <time>${esc(timeText)}</time>
-      ${pills ? `<div class="ar-pills">${pills}</div>` : ""}
       <a class="ar-ext" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer" title="打开 1688 原商品" aria-label="打开 1688 原商品">↗</a>
     </div>
     <div class="ar-text">
-      <div class="ar-title" title="${esc(row.listing)}">${esc(row.listing)}</div>
       <div class="ar-line">
         <div class="ar-price-wrap">
           <strong>${row.price ? `<small>¥</small>${esc(row.price)}` : "询价"}</strong>
@@ -105,6 +108,8 @@ function productCard(row) {
         </div>
         ${cat}
       </div>
+      <div class="ar-title" title="${esc(row.listing)}">${esc(row.listing)}</div>
+      ${pills ? `<div class="ar-pills-row">${pills}</div>` : ""}
       <div class="ar-sub">
         <span class="ov-ellipsis" title="${esc(row.shop)}">${esc(shortShop(row.shop))}</span>
         ${metaParts.length ? `<em class="ar-meta-num">${esc(metaParts.join(" · "))}</em>` : ""}
@@ -150,25 +155,39 @@ function renderResonanceStrip(clusters) {
 }
 
 export function renderArrivals() {
-  const { counts = {}, sources = [], items = [], total = 0, limit = 30, today = "", signals = null, clusters = [] } = current || {};
-  const { period, signal, source, q, page } = filters;
+  const { counts = {}, range_counts = {}, sources = [], items = [], total = 0, limit = 30, today = "", signals = null, clusters = [] } = current || {};
+  const { period, date_from, date_to, signal, source, q, page } = filters;
   const pages = Math.ceil(total / limit);
-  const hasFilters = Boolean(source || q || period !== "recent" || signal !== "all");
+  const customRange = Boolean(date_from || date_to);
+  const hasFilters = Boolean(source || q || customRange || period !== "recent" || signal !== "all");
+  const tabCount = key => key === "7d" ? (range_counts.d7 ?? "") : key === "30d" ? (range_counts.d30 ?? "") : (counts[key] ?? 0);
 
   return `<div class="ar-panel">
     <header class="ar-head">
-      <div><div class="ar-label"><span></span> 全站共享选款雷达　/　${esc(today.replaceAll("-", "."))}</div>
-        <h1>竞对上新 <sup>${total} 款</sup></h1>
+      <div>
+        <h1>竞品新品库 <sup>${total}</sup></h1>
       </div>
-      <button type="button" class="ov-btn-secondary" data-ar-manage>管理竞对 <span>→</span></button>
+      <div class="ov-row" style="gap:8px;">
+        <button type="button" class="ov-btn-primary ov-btn-sm" data-act="open-tpl-modal">+ 贴链接监控（3h）</button>
+        <button type="button" class="ov-btn-secondary ov-btn-sm" data-ar-manage>管理已监控竞品</button>
+      </div>
     </header>
     <div class="ar-tools">
-      <div class="ar-tabs" role="group" aria-label="上新日期">
-        ${periods.map(([key, label]) => `<button type="button" data-ar-period="${key}" aria-pressed="${period === key}">${label} <b>${counts[key] ?? 0}</b></button>`).join("")}
+      <div class="ar-tabs" role="group" aria-label="入库时间">
+        ${periods.map(([key, label]) => `<button type="button" data-ar-period="${key}" aria-pressed="${!customRange && period === key}">${label}${tabCount(key) !== "" ? ` <b>${tabCount(key)}</b>` : ""}</button>`).join("")}
       </div>
-      <select class="ov-select" data-ar-shop aria-label="竞对店铺"><option value="">全部店铺</option>
-        ${sources.map(s => `<option value="${esc(s.source)}" ${s.source === source ? "selected" : ""}>${esc(s.shop)}</option>`).join("")}
-      </select>
+      <div class="ar-tools-right">
+        <div class="ar-date-box">
+          <span>入库日期</span>
+          <input type="date" class="ar-date-input" data-ar-date="from" value="${esc(date_from)}" aria-label="起始日期">
+          <span>–</span>
+          <input type="date" class="ar-date-input" data-ar-date="to" value="${esc(date_to)}" aria-label="截止日期">
+          ${customRange ? `<button type="button" class="ov-btn-soft" data-ar-clear-dates>清除</button>` : ""}
+        </div>
+        <select class="ov-select" data-ar-shop aria-label="竞对店铺"><option value="">全部店铺</option>
+          ${sources.map(s => `<option value="${esc(s.source)}" ${s.source === source ? "selected" : ""}>${esc(s.shop)}</option>`).join("")}
+        </select>
+      </div>
     </div>
     ${signals ? `<div class="ar-signals" role="group" aria-label="雷达信号筛选">
       ${signalTabs.map(([key, label]) => {
@@ -177,17 +196,16 @@ export function renderArrivals() {
         return `<button type="button" class="ar-sig-btn${tone}" data-ar-signal="${key}" aria-pressed="${signal === key}">${label} <b>${count}</b></button>`;
       }).join("")}
     </div>` : ""}
-    ${q ? `<button type="button" class="ar-key" data-ar-clear>搜索「${esc(q)}」　×</button>` : ""}
+    ${q ? `<button type="button" class="ar-key" data-ar-clear>搜索「${esc(q)}」 ×</button>` : ""}
   </div>
   ${!error ? renderResonanceStrip(clusters) : ""}
   ${error ? `<div class="ov-empty">${esc(error)} <button class="ov-btn-secondary" data-ar-page="${page}">重试</button></div>` :
     items.length ? `<section class="ar-grid" aria-label="竞对商品">${items.map(productCard).join("")}</section>` :
-      `<div class="ov-empty ar-empty"><strong>${hasFilters ? "当前雷达条件下暂无匹配新品" : "近两天暂无新品"}</strong>
-      <p>${hasFilters ? "试试切换其他信号、日期或清除筛选" : "采集完成后，新品会显示在这里。可在管理竞对中设置采集店铺。"}</p>
-      <button type="button" class="ov-btn-secondary" data-ar-clear>查看全部历史</button></div>`}
+      `<div class="ov-empty ar-empty"><strong>${hasFilters ? "当前条件下暂无匹配新品" : "近两天暂无新品"}</strong>
+      <p>${hasFilters ? "切换时间范围或清除筛选条件" : "采集完成后新品将自动入库展示"}</p>
+      <button type="button" class="ov-btn-secondary" data-ar-clear>查看全部</button></div>`}
   ${pages > 1 ? `<div class="ar-pages"><button class="ov-btn-secondary" data-ar-page="${page - 1}" ${page === 1 ? "disabled" : ""}>上一页</button>
-     ${page} / ${pages}<button class="ov-btn-secondary" data-ar-page="${page + 1}" ${page >= pages ? "disabled" : ""}>下一页</button></div>` : ""}
-  <div class="ar-foot">按北京时间上新日期排序 · 撞款、异动脉冲与本店缺口基于真实扫描快照比对</div>`;
+     ${page} / ${pages}<button class="ov-btn-secondary" data-ar-page="${page + 1}" ${page >= pages ? "disabled" : ""}>下一页</button></div>` : ""}`;
 }
 
 function eventLabel(ev) {
@@ -274,7 +292,8 @@ function renderItemDrawer(row) {
     </div>
     <footer class="ar-dw-foot">
       <button type="button" class="ov-btn-secondary" data-close-drawer>关闭</button>
-      <a class="ov-btn-primary" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">打开 1688 原商品 ↗</a>
+      <button type="button" class="ov-btn-primary" data-ar-to-drv="${esc(row.offer_id)}" data-drv-title="${esc(row.listing)}" data-drv-img="${esc(row.image || "")}">送入爆款衍生（image2.6 生 5 张）</button>
+      <a class="ov-btn-secondary" href="${esc(safeUrl(row.url))}" target="_blank" rel="noopener noreferrer">1688 原品 ↗</a>
     </footer>
   </div>`;
 }
@@ -436,9 +455,10 @@ export function bindArrivals(main, render, manage, openDrawer) {
     if (el.hasAttribute("data-ar-clear")) {
       const search = document.getElementById("ovGlobalSearch");
       if (search) search.value = "";
-      return update({ q: "", source: "", signal: "all", period: "history" });
+      return update({ q: "", source: "", signal: "all", period: "history", date_from: "", date_to: "" });
     }
-    if (el.dataset.arPeriod) update({ period: el.dataset.arPeriod });
+    if (el.hasAttribute("data-ar-clear-dates")) return update({ date_from: "", date_to: "", period: "recent" });
+    if (el.dataset.arPeriod) update({ period: el.dataset.arPeriod, date_from: "", date_to: "" });
     if (el.dataset.arSignal) update({ signal: el.dataset.arSignal });
     if (el.dataset.arPage) update({ page: +el.dataset.arPage });
   });
@@ -452,5 +472,7 @@ export function bindArrivals(main, render, manage, openDrawer) {
   });
   main.addEventListener("change", e => {
     if (e.target.matches("[data-ar-shop]")) update({ source: e.target.value });
+    if (e.target.matches('[data-ar-date="from"]')) update({ date_from: e.target.value });
+    if (e.target.matches('[data-ar-date="to"]')) update({ date_to: e.target.value });
   });
 }

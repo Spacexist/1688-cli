@@ -24,6 +24,7 @@ class ShopBrowserRouter {
     this.runtimeDirectory=runtimeDirectory;
     this.listeners=new Map();
     this.pending=new Map();
+    this.idleMs = Math.max(15000, Number(process.env.STARSPACE_HEADLESS_IDLE_MS) || 60000);
   }
   key(shop) { return shop.tenant_id+":"+shop.id; }
   profile(shop) { return resolveShopProfileDir(shop,this.runtimeDirectory); }
@@ -36,8 +37,22 @@ class ShopBrowserRouter {
     this.listeners.delete(key);
     item.transport?.close();
     clearInterval(item.timer);
+    if (item.idleTimer) clearTimeout(item.idleTimer);
     item.server.close();
     for (const socket of item.sockets) socket.destroy();
+    if (item.headlessChild && item.headlessChild.exitCode === null) {
+      try { item.headlessChild.kill(); } catch {}
+    }
+  }
+  _touchIdle(item) {
+    if (!item?.headlessChild) return;
+    if (item.idleTimer) clearTimeout(item.idleTimer);
+    item.idleTimer = setTimeout(() => {
+      if (this.listeners.get(this.key(item.shop)) === item && !item.activeLeases) {
+        this.release(item.shop);
+      }
+    }, this.idleMs);
+    item.idleTimer.unref();
   }
   close() {
     for (const item of this.listeners.values()) this.release(item.shop);
@@ -57,7 +72,22 @@ class ShopBrowserRouter {
       }).finally(() => { item.opening = null; });
       await item.opening;
     }
-    return item.transport.lease();
+    item.activeLeases = (item.activeLeases || 0) + 1;
+    if (item.idleTimer) { clearTimeout(item.idleTimer); item.idleTimer = null; }
+    const leased = item.transport.lease();
+    const origClose = typeof leased?.close === "function" ? leased.close.bind(leased) : null;
+    if (origClose) {
+      let closed = false;
+      leased.close = (...args) => {
+        if (!closed) {
+          closed = true;
+          item.activeLeases = Math.max(0, (item.activeLeases || 1) - 1);
+          if (!item.activeLeases) this._touchIdle(item);
+        }
+        return origClose(...args);
+      };
+    }
+    return leased;
   }
   connect(shop,interactive=false) {
     const key=this.key(shop);
@@ -85,8 +115,13 @@ class ShopBrowserRouter {
     let ws=await this.endpoint(shop);
     if (old && ws && old.ws===ws && old.port===port && old.ip===ip) return {reused:true};
     this.release(shop);
-    if (!ws && interactive !== true) throw failure("LOGIN_REQUIRED","请先手动打开 cdp-"+shop.id+" 登录窗口。");
+    const onDemandHeadless = interactive !== true && process.env.STARSPACE_ON_DEMAND_HEADLESS !== "0"
+      && fs.existsSync(this.profile(shop));
+    if (!ws && interactive !== true && !onDemandHeadless) {
+      throw failure("LOGIN_REQUIRED", "该店铺尚未登录，请先点「浏览器登录」或「导入 Cookie」完成首次登录。");
+    }
     const reused=Boolean(ws);
+    let headlessChild = null;
     const sockets=new Set();
     const server=net.createServer({pauseOnConnect:true},socket=>{
       sockets.add(socket);
@@ -111,17 +146,25 @@ class ShopBrowserRouter {
       if (!ws) {
         const dir=this.profile(shop);
         fs.mkdirSync(dir,{recursive:true});
-        const child=spawn(chromeBinary(),["--user-data-dir="+dir,"--remote-debugging-port=0",
-          "--no-first-run","--no-default-browser-check","--lang="+language,"--window-size="+width+","+height,
-          "https://login.1688.com/member/signin.htm"],{stdio:"ignore",detached:true,windowsHide:false});
+        const args = onDemandHeadless
+          ? ["--headless=new","--user-data-dir="+dir,"--remote-debugging-port=0",
+            "--no-first-run","--no-default-browser-check","--lang="+language,"--window-size="+width+","+height,"about:blank"]
+          : ["--user-data-dir="+dir,"--remote-debugging-port=0",
+            "--no-first-run","--no-default-browser-check","--lang="+language,"--window-size="+width+","+height,
+            "https://login.1688.com/member/signin.htm"];
+        const child=spawn(chromeBinary(),args,{stdio:"ignore",detached:!onDemandHeadless,windowsHide:onDemandHeadless});
         let failed=false;
         child.once("error",()=>{failed=true;});
-        child.unref();
+        if (onDemandHeadless) headlessChild = child;
+        else child.unref();
         for (let i=0; i<80 && !failed && !ws; i++) {
           await delay(125);
           ws=await this.endpoint(shop);
         }
-        if (!ws) throw failure("CDP_NOT_READY","未连接到该实例。请核对 Chrome 和独立用户目录。");
+        if (!ws) {
+          if (headlessChild && headlessChild.exitCode === null) { try { headlessChild.kill(); } catch {} }
+          throw failure("CDP_NOT_READY","未连接到该实例。请核对 Chrome 和独立用户目录。");
+        }
       }
       const timer=setInterval(async()=>{
         const current=await this.endpoint(shop).catch(()=>"");
@@ -131,8 +174,10 @@ class ShopBrowserRouter {
         }
       },10000);
       timer.unref();
-      this.listeners.set(key,{server,shop,timer,ip,port,ws,sockets});
-      return {reused};
+      const entry = {server,shop,timer,ip,port,ws,sockets,headlessChild,activeLeases:0,idleTimer:null};
+      this.listeners.set(key,entry);
+      if (headlessChild) this._touchIdle(entry);
+      return {reused, headless: Boolean(headlessChild)};
     } catch (err) {
       server.close();
       for (const socket of sockets) socket.destroy();

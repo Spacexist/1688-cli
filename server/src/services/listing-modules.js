@@ -180,9 +180,19 @@ class ListingModules {
       rows.set(row.id,{...row,alias:prior?.alias || "",note:prior?.note || "",enabled:prior?.enabled ?? true,removed:false});
     }
     const next={address:remote.address,addresses:remote.addresses,region:remote.region,locations:remote.locations,
-      modes:remote.modes,freight:[...rows.values()],stale:false,
+      modes:remote.modes,freight:[...rows.values()],
+      albums:Array.isArray(remote.albums)?remote.albums:(old?.albums || []),
+      stale:false,
       checked_at:new Date().toISOString()};
     save(next);
+    // Auto-select the first non-full private album if shop hasn't configured one yet, so users never need manual album setup.
+    const curAlbum = String(shop.publish_config?.album_name || "").trim();
+    if ((!curAlbum || curAlbum === "默认相册") && next.albums.length) {
+      const picked = next.albums.find(a => a && a.name && a.name !== "默认相册" && !a.full) || next.albums.find(a => a && a.name && a.name !== "默认相册");
+      if (picked) {
+        try { this.seller.repository.updateShopPublishConfig(shop.id, { album_name: picked.name }, tenant); } catch {}
+      }
+    }
     const signature=digest(remote.rules);
     if (!rules || refresh_rules && rules.signature!==signature) {
       const latest=this.store.module(tenant,null,"rules",cat_id);

@@ -11,6 +11,9 @@ const HTTP_HEADERS_TIMEOUT_MS = 665000;
 /** Start the unified single-port Express workbench + auth + API + CLI server. */
 async function startServer() {
   const config = configModule.readServerConfig();
+  if (config.runtimeMode === "desktop" && !config.storage.privateImagesDirectory && String(process.env.STARSPACE_IMAGE_DIR || "").toLowerCase() !== "none") {
+    config.storage.privateImagesDirectory = path.join(config.storage.storageRoot, "private-images");
+  }
   validateStartupSecurity(config);
   const app = appModule.createApp({ config: config });
 

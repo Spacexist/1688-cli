@@ -29,16 +29,18 @@ export function renderMainStage(container, state) {
       </div>`
     : "";
 
+  const previewTpl = !review && state.previewTemplate ? state.previewTemplate : null;
+  const fallbackOrig = origUrl || (state.scenes || []).find(s => s?.original_url)?.original_url || "";
   let centerMediaHtml = "";
   if (review && !currentUrl) {
     centerMediaHtml = '<div class="media-blank"><strong>还没有对照图</strong><p>添加一组商品原图、场景参考图和成图，即可并排查看。</p><button type="button" class="pill-btn primary" data-media-tool="attach">添加对照图</button></div>';
   } else if (!currentUrl) {
     centerMediaHtml = `<div style="text-align:center;color:var(--text-3);font-size:12.5px;padding:24px;">
-      暂无主图，点击下方「上传主图」或运行 <code>starspace gen images</code>
+      暂无主图，点击下方「上传主图」
     </div>`;
   } else if (state.stageMode === "trio") {
     const cells = [
-      { label: "商品原图", url: origUrl, cls: "" },
+      { label: "商品原图", url: fallbackOrig, cls: "" },
       { label: "场景参考图", url: refUrl, cls: "" },
       { label: lineage?.composed ? "套版成品" : "当前成图", url: currentUrl, cls: "is-result" }
     ];
@@ -53,18 +55,28 @@ export function renderMainStage(container, state) {
   } else {
     centerMediaHtml = `
       ${gallery.length > 1 ? `<button class="stage-nav-btn prev" type="button" data-act="stage-prev" title="上一张主图 (←)">‹</button><button class="stage-nav-btn next" type="button" data-act="stage-next" title="下一张主图 (→)">›</button>` : ""}
-      <div class="compare-wrap ${state.compareEnabled ? "" : "no-compare"}" id="compareWrap" ${state.compareEnabled ? "" : `data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="单击放大预览"`}>
-        <img class="compare-img" src="${esc(state.compareEnabled ? origUrl : currentUrl)}" alt="主图预览" draggable="false">
-        ${state.compareEnabled ? `
-          <div class="compare-after-clip" id="compareAfter" style="clip-path: inset(0 0 0 ${state.comparePct}%);">
-            <img class="compare-img" src="${esc(currentUrl)}" alt="当前成图" draggable="false">
+      <div class="stage-dual">
+        ${fallbackOrig && !state.compareEnabled ? `
+          <div class="orig-pin-card" data-orig-url="${esc(fallbackOrig)}" title="双击放大原图">
+            <div class="orig-pin-head"><span>常驻原图</span></div>
+            <img src="${esc(fallbackOrig)}" alt="商品原图" draggable="false">
+            <div class="orig-pin-foot">双击放大</div>
           </div>
-          <div class="compare-divider" id="compareDivider" style="left:${state.comparePct}%;">
-            <div class="compare-handle">⇄</div>
-          </div>
-          <span class="compare-tag left">原图</span>
-          <span class="compare-tag right">当前成图</span>
         ` : ""}
+        <div class="compare-wrap ${state.compareEnabled ? "" : "no-compare"}" id="compareWrap" ${state.compareEnabled ? "" : `data-act="open-gallery-lightbox" data-index="${state.stageIndex}" title="单击放大预览"`}>
+          <img class="compare-img" src="${esc(state.compareEnabled ? origUrl : currentUrl)}" alt="主图预览" draggable="false">
+          ${previewTpl && !state.compareEnabled && previewTpl.blank ? `<img class="stage-tpl-overlay" src="${esc(previewTpl.blank)}" alt="" draggable="false">` : ""}
+          ${state.compareEnabled ? `
+            <div class="compare-after-clip" id="compareAfter" style="clip-path: inset(0 0 0 ${state.comparePct}%);">
+              <img class="compare-img" src="${esc(currentUrl)}" alt="当前成图" draggable="false">
+            </div>
+            <div class="compare-divider" id="compareDivider" style="left:${state.comparePct}%;">
+              <div class="compare-handle">⇄</div>
+            </div>
+            <span class="compare-tag left">原图</span>
+            <span class="compare-tag right">当前成图</span>
+          ` : ""}
+        </div>
       </div>
     `;
   }
