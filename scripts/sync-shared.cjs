@@ -6,6 +6,7 @@ const requiredShared = [
   "shared/http-client.js",
   "shared/image-transfer.js",
   "shared/api-policy.js",
+  "shared/ali1688-trade.mjs",
   "shared/product-contract.js"
 ];
 

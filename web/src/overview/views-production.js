@@ -1,4 +1,5 @@
 import { esc, fmtTime, store } from "./store.js";
+import { categoryLabel } from "../ali1688/categories.js";
 
 const statuses = {
   queued: ["排队中", "info"], blocked: ["预检受阻", "warn"], completed: ["预检完成", ""],
@@ -52,7 +53,7 @@ function draftDetails(check, stage) {
     ${differences.length ? `<table class="ov-run-diff" aria-label="草稿字段差异">
       <thead><tr><th>字段</th><th>本地商品</th><th>草稿回读</th></tr></thead>
       <tbody>${differences.map(d => `<tr><th scope="row">${esc(fieldLabel(d.field))}</th>
-        <td>${value(d.expected)}</td><td>${value(d.actual)}</td></tr>`).join("")}</tbody>
+        <td>${value(d.field==="cat_id"?categoryLabel(d.expected):d.expected)}</td><td>${value(d.field==="cat_id"?categoryLabel(d.actual):d.actual)}</td></tr>`).join("")}</tbody>
     </table>` : ""}
     ${missing.length ? `<div><b>缺失或无法核对</b><ul>${missing.map(f => `<li>${esc(fieldLabel(f))}</li>`).join("")}</ul></div>` : ""}`;
 }
@@ -64,7 +65,7 @@ function issues(label, list) {
 
 function renderRun(run) {
   const [label, tone] = runStatus(run);
-  const pending = run.unverified?.map(fieldLabel).join("、");
+  const pending = run.unverified?.filter(k=>!["process","packed_weight_g"].includes(k)).map(fieldLabel).join("、");
   const stock = [run.stock != null && "库存 " + run.stock, run.min_order != null && "起订 " + run.min_order]
     .filter(Boolean).join(" · ");
   const decision = run.existing_draft_id ? "已有草稿，后续仅回查" : run.can_queue_draft === false ? "暂不能存草稿" :

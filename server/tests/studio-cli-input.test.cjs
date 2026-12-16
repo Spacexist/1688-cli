@@ -14,6 +14,17 @@ const { parse, isLegacy } = require("../../cli/commands.cjs");
 
 const invalid = { code: "CLI_ARGUMENTS" };
 
+test("Studio CLI keeps leaf category IDs separate from display paths",()=>{
+  for (const action of [["product","update"],["gen","listing"],["init"]]) {
+    const {values}=parse([...action,"--id","one","--category-id","122700007","--category","耳饰"]);
+    const body={};
+    listingFields(body,values);
+    assert.deepEqual(body,{category_id:"122700007",product_category:"耳饰"});
+    assert.throws(()=>listingFields({category_id:"333"},values),invalid);
+  }
+  assert.throws(()=>listingFields({},{"category-id":"0"}),invalid);
+});
+
 test("Studio CSV preserves quoted fields, stock 0, unverified stock and omitted values", () => {
   const rows = parseSkuCsv('\uFEFFSKU编码,规格1,规格2,价格,库存\r\nP-G,"颜色:红,蓝",36,4.24,58\r\nP-Y,"颜色:""奶黄""\n大号",38,5.5,0\r\nP-W,白,39,5,');
   normalizeSku(rows);

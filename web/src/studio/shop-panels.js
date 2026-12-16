@@ -1,6 +1,7 @@
 import { installListing } from "./listing.js";
 import { setupOperations } from "./operations.js";
 import { setupMatrix } from "./shop-matrix.js";
+import { installProductLogistics } from "./product-logistics.js";
 
 export function installShopPanels({state, notes, showToast}) {
   const byId = id => document.getElementById(id);
@@ -23,6 +24,7 @@ export function installShopPanels({state, notes, showToast}) {
     rail.querySelectorAll('[data-panel]:not([data-panel="ops"])').forEach(el=>{el.hidden=true;});
   }
   const panels = {listing:installListing(shared), ops:setupOperations(shared), matrix:setupMatrix(shared)};
+  const logistics=user?.role!=="operator" && installProductLogistics(byId("stShipping"),shared,showToast);
   let active = "", opening = false;
   const busy = () => active && byId(active).hasAttribute("aria-busy");
   function paint() {
@@ -38,6 +40,7 @@ export function installShopPanels({state, notes, showToast}) {
     panels[old].close();
     active = "";
     paint();
+    if (logistics) logistics();
     rail.querySelector('[data-panel="'+old+'"]').focus({preventScroll:true});
   }
   function back() {
@@ -95,5 +98,7 @@ export function installShopPanels({state, notes, showToast}) {
     else back();
   });
   paint();
+  if (logistics) logistics();
   if (history.state?.shopPanel) activate(history.state.shopPanel,true);
+  return logistics || undefined;
 }

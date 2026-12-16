@@ -59,7 +59,12 @@ func TestDraftPageAndMeasurements(t *testing.T) {
 	require.Empty(t, in.Product.PackedWeightG)
 	require.ErrorContains(t, in.validateDraftFields(), "完整货号、销售单位、主图、起订量")
 	const base = "https://offer-new.1688.com/popular/publish.htm?catId=123"
+	ordinary, err := url.Parse(base + "&operator=new&channelType=pcDefault")
+	require.NoError(t, err)
+	require.True(t, newOfferPage(ordinary, in))
 	for _, address := range []string{base, base + "&draftId=555", base + "&offerDraftId=555",
+		base + "&operator=edit", base + "&operator=new&operator=edit", base + "&isItemEdit=true",
+		base + "&channelType=pcExcel", "https://offer-new.1688.com/aigc/publish.htm?catId=123",
 		base + "&offerId=666", base + "&catId=999", "https://offer-new.1688.com/popular/publish.htm?catId=999",
 		"https://offer.1688.com/offer/post/fillProductInfo.htm?operator=draft2offer&offerDraftId=555"} {
 		u, err := url.Parse(address)
@@ -67,7 +72,7 @@ func TestDraftPageAndMeasurements(t *testing.T) {
 		require.Equal(t, address == base, newOfferPage(u, in), address)
 	}
 	in.DraftID = "555"
-	_, err := PublishOffer(context.Background(), nil, in)
+	_, err = PublishOffer(context.Background(), nil, in)
 	require.ErrorContains(t, err, "回查")
 	in.DraftID = ""
 	in.Product.PackedWeightG = "0"
@@ -227,6 +232,29 @@ func TestMerchantForm(t *testing.T) {
 			p.MustEval(`() => [...document.querySelectorAll("[name]")].map(el=>el.value).join("|")`).Str())
 		require.Equal(t, "image/png|image/png|image/gif,image/png", p.MustEval(`() =>
 		  [window.uploadedFile, ...[...document.querySelectorAll(".sku-image input,#guid-detail input")].map(el=>[...el.files].map(f=>f.type).join(","))].join("|")`).Str())
+	})
+	t.Run("quantity prices and dispatch tiers", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		p := browser.MustPage(srv.URL + "?catId=123")
+		defer p.MustClose()
+		p.MustWaitLoad()
+		p.MustEval(`() => {
+		  document.body.innerHTML = '<input name="subject"><input name="unit"><input name="stock"><input type="checkbox" name="customSupply">'+
+		    '<table class="module-cbu-interval-table"><thead><tr><th>购买数量</th><th>单价</th></tr></thead>'+
+		    '<tbody><tr><td><input></td><td><input></td></tr><tr><td><input></td><td><input></td></tr></tbody></table>'+
+		    '<table data-field="dispatch"><tbody><tr><td><input name="end"><select name="serviceCode"><option value="ssbxsfh">48小时发货</option></select></td></tr>'+
+		    '<tr><td><select name="serviceCode"><option value="wtfh">5天发货</option></select></td></tr></tbody></table>'+
+		    '<button>保存草稿</button>';
+		  document.querySelector("button").onclick = () => document.body.insertAdjacentHTML("beforeend",'<output role="status" data-draft-id="888">草稿保存成功</output>');
+		}`)
+		in := OfferRequest{TaskID: "terms", Mode: "draft", CatID: "123"}
+		require.NoError(t, json.Unmarshal([]byte(`{"title":"耳钉","min_order":2,"unit":"对","sku":[{"sku_price":"8","sku_stock":50}],
+		  "sale_terms":{"mode":"quantity","custom":true,"prices":[{"from":"2","price":"8"},{"from":"10","price":"7"}],
+		  "dispatch":[{"end":"12","code":"ssbxsfh"},{"end":"","code":"wtfh"}]}}`), &in.Product))
+		_, err := fillAndSubmit(ctx, p, in, srv.URL)
+		require.NoError(t, err)
+		require.Equal(t, "2|8|10|7|12", p.MustEval(`() => [...document.querySelectorAll("table input")].map(el=>el.value).join("|")`).Str())
 	})
 	t.Run("no default specification and no retry on lost receipt", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

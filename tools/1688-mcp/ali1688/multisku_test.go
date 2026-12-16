@@ -104,4 +104,40 @@ func TestTwoSKUs(t *testing.T) {
 	require.Contains(t, bad.Missing, "sku[gold].sku_stock")
 	p.MustEval(`()=>document.querySelector(".sku-row").remove()`)
 	require.Contains(t, read().Missing, "sku[silver].row")
+
+	t.Run("merged colour cells and reordered size rows", func(t *testing.T) {
+		p.MustEval(`() => {
+			history.replaceState(null,"","?catId=123&operator=new");
+			document.body.innerHTML = '<input name="subject"><input name="cargoNumber"><input name="unit"><input name="minOrder">'+
+			  '<table class="module-sku-table-container"><thead><tr><th>颜色</th><th>尺码</th><th>单价</th><th>可售数量</th><th>商家编码</th></tr></thead>'+
+			  '<tbody>'+["银色","金色"].map(color=>[10,8].map(size=>"<tr>"+(size===10?'<td rowspan="2">'+color+'</td>':'')+
+			    "<td>"+size+"mm</td><td><input></td><td><input></td><td><input></td></tr>").join("")).join("")+
+			  '</tbody></table><button onclick="window.saves++">保存草稿</button>';
+			window.saves=0;
+		}`)
+		var matrix OfferRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"mode":"draft","cat_id":"123","cargo_number":"A","task_id":"matrix","product":{
+			"title":"耳圈","unit":"只","min_order":1,"sku":[
+			{"sku_id":"G8","SubSku1":"颜色:金色","SubSku2":"尺码:8mm","sku_price":"4.2","sku_stock":21},
+			{"sku_id":"G10","SubSku1":"颜色:金色","SubSku2":"尺码:10mm","sku_price":"4.5","sku_stock":22},
+			{"sku_id":"S8","SubSku1":"颜色:银色","SubSku2":"尺码:8mm","sku_price":"5.2","sku_stock":31},
+			{"sku_id":"S10","SubSku1":"颜色:银色","SubSku2":"尺码:10mm","sku_price":"5.5","sku_stock":32}]}}`), &matrix))
+		require.Empty(t, p.MustEval(withOfferFields(offerForm), matrix, images, origin).Str())
+		require.Equal(t, "5.5|32|S10|5.2|31|S8|4.5|22|G10|4.2|21|G8",
+			p.MustEval(`()=>[...document.querySelectorAll("tbody input")].map(el=>el.value).join("|")`).Str())
+		require.True(t, p.MustEval(`()=>window.__starspaceOffer.submit()`).Bool())
+		p.MustEval(`()=>history.replaceState(null,"","?catId=123&offerDraftId=456")`)
+		matrix.DraftID = "456"
+		var check DraftCheck
+		require.NoError(t, p.MustEval(withOfferFields(draftRead), matrix).Unmarshal(&check))
+		require.True(t, check.Reopened)
+		require.Empty(t, check.Missing)
+		require.Empty(t, check.Differences)
+		p.MustEval(`() => {
+			history.replaceState(null,"","?catId=123&operator=new");
+			document.querySelector("td").rowSpan=1;
+		}`)
+		require.False(t, p.MustEval(`()=>window.__starspaceOffer.submit()`).Bool())
+		require.Equal(t, 1, p.MustEval(`()=>window.saves`).Int())
+	})
 }

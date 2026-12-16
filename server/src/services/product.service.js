@@ -797,6 +797,11 @@ class ProductService {
     prepared.main_id = prepared.main_id || platformId;
     prepared.product_id = prepared.product_id || platformId;
     Object.assign(prepared, productFactsSchema.parse(input));
+    if (prepared.sale_terms?.mode==="quantity") {
+      const min=Number(prepared.sale_terms.prices[0].from);
+      if (Number.isSafeInteger(min) && min>0 && min<=2147483647) prepared.min_order=min;
+      else delete prepared.min_order;
+    }
     prepared.product_name = productName;
     if (platform === "1688") prepared.workspace_edited = true;
     prepared.product_category = String(input.product_category ?? existing?.product_category ?? "").trim().slice(0, 400);

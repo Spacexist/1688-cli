@@ -74,7 +74,8 @@ function normalizePublishConfig(raw, shopRow) {
     album_id: String(parsed.album_id || "").trim(),
     album_used: Math.max(0, Number(parsed.album_used || 0)),
     album_capacity: Math.max(1, Number(parsed.album_capacity || 500)),
-    default_cat_id: String(parsed.default_cat_id || "1037271").trim(),
+    // Only legacy batches for never-configured shops use the old fallback. Preserve explicit clearing.
+    default_cat_id: String(parsed.default_cat_id ?? "1037271").trim(),
     accent_color: /^#[0-9a-fA-F]{6}$/.test(String(parsed.accent_color || ""))
       ? String(parsed.accent_color)
       : SHOP_ACCENT_PALETTE[Math.max(0, (idNum || 1) - 1) % SHOP_ACCENT_PALETTE.length]
@@ -83,6 +84,7 @@ function normalizePublishConfig(raw, shopRow) {
 
 function toShopRecord(row, includeSecrets = false, masterKey = "") {
   if (!row) return null;
+  const config = safeJsonParse(row.publish_config_json, {}) || {};
   const rawToken = unsealField(row.auth_token, masterKey);
   const rawProxy = unsealField(row.proxy_url, masterKey);
   const record = {
@@ -100,7 +102,8 @@ function toShopRecord(row, includeSecrets = false, masterKey = "") {
     cdp: safeJsonParse(row.cdp_json, null),
     login_status: String(row.login_status || "unknown"),
     login_username: String(row.login_username || ""),
-    publish_config: normalizePublishConfig(row.publish_config_json, row),
+    has_default_category: Boolean(String(config.default_cat_id || "").trim()),
+    publish_config: normalizePublishConfig(config, row),
     verified_at: row.verified_at || null,
     last_checked_at: row.last_checked_at || null,
     created_at: row.created_at,

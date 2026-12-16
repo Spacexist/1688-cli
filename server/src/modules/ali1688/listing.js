@@ -17,7 +17,37 @@ const row = z.strictObject({
   decision:z.enum(["approved","returned"]),reason:z.string().trim().max(300).optional()
 }).refine(r => r.decision !== "returned" || r.reason, "退回请填写原因");
 
+const version = z.number().int().positive().nullable();
+const templateText = z.string().trim().max(2000).refine(v=>!/data:|blob:|https?:\/\/|[a-z0-9+/]{128}/i.test(v));
+const contentId = z.string().trim().min(1).max(60);
+const freightId = z.string().regex(/^[1-9]\d{0,23}$/);
+const moduleInput = z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("product_freight"),shop_id,expected_version:z.number().int().positive(),
+    product_platform_id:short,product_version:z.number().int().positive(),previous_id:freightId.nullable(),freight_id:freightId.nullable(),
+    address_id:freightId.nullable().optional(),previous_address:freightId.nullable().optional(),
+    freight_type:z.enum(["T","C","F"]).optional(),previous_type:z.enum(["T","C","F"]).optional()}),
+  z.strictObject({kind:z.literal("category"),cat_id,expected_version:version,content_id:contentId,
+    attributes:z.record(z.string().trim().min(1).max(60),templateText).refine(o=>Object.keys(o).length<=80 &&
+      !Object.keys(o).some(k=>/货号|商家编码|库存|单价|价格|运费|地址|相册|图片|草稿/.test(k))),
+    required:z.array(short).max(80).optional()}),
+  z.strictObject({kind:z.literal("content"),content_id:contentId,expected_version:version,
+    title_prefix:templateText.pipe(z.string().max(60)),description:templateText,
+    axes:z.array(z.string().trim().min(1).max(40)).max(2),image_axis:z.number().int().min(0).max(1).optional(),
+    require_white:z.boolean(),require_detail:z.boolean(),unit:z.string().trim().max(12).optional()}),
+  z.strictObject({kind:z.literal("logistics"),shop_id,expected_version:version,
+    freight_id:z.string().regex(/^[1-9]\d{0,23}$/),alias:z.string().trim().max(60),
+    note:z.string().trim().max(160),enabled:z.boolean()})
+]);
 const actions = [
+  ["listing_attributes","读取当前类目的共用属性定义和可选值","read",z.strictObject({cat_id,parent:short.optional()}),
+    (s,i,t)=>s.listing.modules.attributes(i,t)],
+  ["listing_modules","读取工作区共用模板和本店物流","read",z.union([
+    z.strictObject({shop_id,cat_id:cat_id.optional(),content_id:contentId.optional()}),z.strictObject({archive:z.literal(true)})]),
+    (s,i,t)=>s.listing.modules.get(i,t)],
+  ["save_listing_module","保存共用类目、内容模板或本店运费设置","publish",moduleInput,
+    (s,i,t)=>s.listing.modules.save(i,t)],
+  ["sync_listing_modules","核验本店地址和运费，读取普通发品类目规则","publish",z.strictObject({shop_id,cat_id,parent:short.optional(),refresh_rules:z.boolean().optional()}),
+    (s,i,t)=>s.listing.modules.sync(i,t)],
   ["listing_preview","预览单店上传字段","read",z.strictObject({shop_id,
     products:z.array(publishBatchSchema.shape.items.element.omit({shop_ids:true}).extend({
       version:z.number().int().positive()}).strict()).min(1).max(50)}),

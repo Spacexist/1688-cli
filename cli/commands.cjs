@@ -8,12 +8,12 @@ const studioUsage = `精编流水线（纯 HTTP，无需 MCP，每步自动推�
   init        [--id <编号>] [--folder <原图目录>] [--file <资料.json>] [--title <标题>] [--cargo <货号>] [--wait]
   product get    --id <编号>                读取商品、检查结果、进度、待修单和 Agent 状态
   product list   [--q <关键词>] [--status all|pending|rework|approved] [--platform <平台>] [--limit 1-100] [--offset 0]
-  product update --id <编号> [--file <更新.json>] [--title <标题>] [--attrs <属性>] [--version <预期版本>]
+  product update --id <编号> [--file <更新.json>] [--title <标题>] [--category-id <末级类目ID>] [--attrs <属性>] [--version <预期版本>]
   product delete --id <编号> [--version <预期版本>]  仅删除当前工作区的指定商品，不操作店铺
   task status --id <编号> 或 status --id <编号>   与 product get 相同
   gen images  --id <编号> [--folder <图目录> | --files <图1,图2> | --replace <索引:图>] [--original <原图>] [--scene <场景>] [--wait]
   gen sku     --id <编号> --file <skus.json|csv> [--wait]
-  gen listing --id <编号> [--file <listing.json>] [--title <标题>] [--attrs <材质:F136;工艺:抛光>] [--auto] [--wait]
+  gen listing --id <编号> [--file <listing.json>] [--category-id <末级类目ID>] [--title <标题>] [--attrs <材质:F136;工艺:抛光>] [--auto] [--wait]
   gen detail  --id <编号> [--folder <详情目录> | --files <图1,图2> | --replace <索引:图>] [--wait]
   compose     --id <编号> [--series <系列>] [--frame 0.9] [--ring] [--ring-text <17+7cm>] [--wait]
   review wait --id <编号> [--step <步骤>] [--timeout <秒>]   等待审核反馈，默认接收所有步骤的决定
@@ -63,14 +63,14 @@ const studioCommands = new Set([
 const flags = {
   ...consoleCli.flags,
   login:[...studioConn,"username","password"],
-  init:[...studioCommon,"folder","file","title","cargo","category","attrs"],
+  init:[...studioCommon,"folder","file","title","cargo","category","category-id","attrs"],
   "product get":[...studioConn,"id"],
   "product list":[...studioConn,"q","status","limit","offset"],
-  "product update":[...studioConn,"id","file","title","cargo","category","attrs","version"],
+  "product update":[...studioConn,"id","file","title","cargo","category","category-id","attrs","version"],
   "product delete":[...studioConn,"id","version"],
   "gen images":[...studioCommon,"folder","files","file","original","scene","replace"],
   "gen sku":[...studioCommon,"file"],
-  "gen listing":[...studioCommon,"file","title","category","cargo","attrs","auto","language","brief"],
+  "gen listing":[...studioCommon,"file","title","category","category-id","cargo","attrs","auto","language","brief"],
   "gen detail":[...studioCommon,"folder","files","file","replace"],
   compose:[...studioCommon,"template","series","frame","ring","ring-text"],
   "review wait":[...studioConn,"id","step","since","timeout"],
@@ -84,7 +84,7 @@ const stringOptions = [
   "action","name",
   "recipe","source","workspace","preset","version","out","max-credits",
   "url","token","platform","username","password","id","folder","file","files",
-  "title","cargo","category","attrs","original","scene","replace","revision",
+  "title","cargo","category","category-id","attrs","original","scene","replace","revision",
   "summary","language","brief","template","series","frame","ring-text","step","since","timeout","rev",
   "q","status","limit","offset"
 ];

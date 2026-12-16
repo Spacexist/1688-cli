@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
-const { resolveShopProfileDir, readActiveCdpUrl } = require("./ali1688-traffic.fetcher");
+const { resolveShopProfileDir, readActiveCdpUrl, openTransport } = require("./ali1688-cdp");
 
 function failure(code, message) {
   return Object.assign(new Error(message), { code, statusCode:409 });
@@ -34,12 +34,30 @@ class ShopBrowserRouter {
     const key=this.key(shop), item=this.listeners.get(key);
     if (!item) return;
     this.listeners.delete(key);
+    item.transport?.close();
     clearInterval(item.timer);
     item.server.close();
     for (const socket of item.sockets) socket.destroy();
   }
   close() {
     for (const item of this.listeners.values()) this.release(item.shop);
+  }
+  async lease(shop, expected) {
+    const key = this.key(shop);
+    const item = this.listeners.get(key);
+    if (!item || (expected && item.ws !== expected) || item.ws !== await this.endpoint(shop) ||
+        this.listeners.get(key) !== item) throw failure("CDP_NOT_READY", "店铺窗口已断开，请重新检查账号。");
+    if (item.transport?.ws.readyState !== WebSocket.OPEN) {
+      item.opening ??= openTransport(item.ws).then(transport => {
+        if (this.listeners.get(key) !== item) {
+          transport.close();
+          throw failure("CDP_NOT_READY", "店铺连接已更换。");
+        }
+        item.transport = transport;
+      }).finally(() => { item.opening = null; });
+      await item.opening;
+    }
+    return item.transport.lease();
   }
   connect(shop,interactive=false) {
     const key=this.key(shop);

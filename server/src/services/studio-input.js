@@ -51,7 +51,7 @@ function cleanSku(skus) {
 }
 
 // Restrict stage writes to their own fields. Validate before the storage layer can coerce or truncate data.
-const facts = ["cargo_number", "category_id", "process", "unit", "min_order", "packed_weight_g"];
+const facts = ["cargo_number", "category_id", "process", "unit", "min_order", "packed_weight_g","sale_terms"];
 const stageKeys = {
   images: ["main_image_url", "gallery_image_urls"],
   detail: ["detail_image_urls"],

@@ -1,4 +1,5 @@
 import { renderPublisher } from "../ali1688/publish.js";
+import { categoryLabel, categoryOptions, shopCategory } from "../ali1688/categories.js";
 import { safeUrl } from "./api.js";
 import { esc, fmtNum, fmtTime, store } from "./store.js";
 
@@ -71,7 +72,7 @@ export function renderPublishMatrixView() {
                 <div class="matrix-meta">最近身份核验 · ${s.verified_at ? fmtTime(s.verified_at) : "暂无记录"}</div>
                 <div class="ov-row wrap" style="gap:6px;">
                   ${cfg.template_shop ? `<span class="ov-badge ac">套版: ${esc(cfg.template_shop)}</span>` : ""}
-                  <span class="ov-badge ov-mono">类目 ${esc(cfg.default_cat_id || "1037271")}</span>
+                  <span class="ov-badge ov-mono">默认类目 ${esc(categoryLabel(shopCategory(s)) || "未设置")}</span>
                   <span class="ov-badge ov-mono">相册余 ${rem}/${cap}</span>
                 </div>
                 <div class="ov-prog"><span style="width:${pct}%;${rem < 60 ? "background:var(--warn);" : ""}"></span></div>
@@ -521,7 +522,9 @@ export function renderShopModal(mode, shop = null) {
       <form id="ovShopCfgForm" class="ov-list" data-shop-id="${shop.id}">
         <div class="ov-form-grid">
           <div class="ov-field"><label>主图套版店</label><select class="ov-select" name="template_shop">${tShops.map(t => `<option value="${esc(t)}" ${cfg.template_shop === t ? "selected" : ""}>${t || "不绑定"}</option>`).join("")}</select></div>
-          <div class="ov-field"><label>默认类目 ID</label><input class="ov-input" name="default_cat_id" value="${esc(cfg.default_cat_id || "1037271")}"></div>
+          <div class="ov-field"><label for="ovCatSelect">默认类目</label>
+            <select id="ovCatSelect" class="ov-select">${categoryOptions(shopCategory(shop))}</select>
+            <input type="hidden" name="default_cat_id" value="${esc(shopCategory(shop))}"></div>
           <div class="ov-field full"><label>发货地址</label><input class="ov-input" name="send_address" value="${esc(cfg.send_address || "")}" placeholder="如：浙江义乌 907932049"></div>
           <div class="ov-field"><label>运费模板</label><input class="ov-input" name="freight_template" value="${esc(cfg.freight_template || "")}"></div>
           <div class="ov-field"><label>店铺自定义分类</label><input class="ov-input" name="user_category" value="${esc(cfg.user_category || "")}"></div>

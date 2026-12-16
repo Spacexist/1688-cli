@@ -1,4 +1,5 @@
 /** Pure client state store for the Obsidian Atelier Studio Workbench (/studio). */
+import {unitsFor} from "../../../shared/ali1688-trade.mjs";
 
 export const CLOSE_X_SVG = '<svg class="ico-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
@@ -138,7 +139,17 @@ export function cloneProductToDraft(product) {
   clone.gallery_image_urls = Array.isArray(clone.gallery_image_urls) ? clone.gallery_image_urls : [];
   clone.detail_image_urls = Array.isArray(clone.detail_image_urls) ? clone.detail_image_urls : [];
   clone.sku = Array.isArray(clone.sku) ? clone.sku : [];
+  if (clone.platform==="1688") {
+    clone.unit ||= unitsFor(clone.category_id)[0];
+    clone.sale_terms={mode:"sku",custom:clone.sale_terms?.custom ?? false,
+      dispatch:clone.sale_terms?.dispatch || [{end:"",code:""}]};
+  }
   clone.attributes_json = Array.isArray(clone.attributes_json) ? clone.attributes_json : [];
+  if (clone.process && !clone.attributes_json.some(a=>["处理工艺","工艺"].includes(a.name) && a.value)) {
+    const field=clone.attributes_json.find(a=>a.name==="工艺");
+    if (field) field.value=clone.process;
+    else clone.attributes_json.push({name:"工艺",value:clone.process});
+  }
   clone.listing_json = clone.listing_json && typeof clone.listing_json === "object" ? clone.listing_json : {};
   return clone;
 }
@@ -150,12 +161,12 @@ export function buildSavePayload(state) {
     version: Number(state.workspace.product.version || 1),
     product_name: String(d.product_name || "").trim(),
     product_category: String(d.product_category || "").trim(),
-    cargo_number: d.cargo_number || undefined,
+    cargo_number: d.cargo_number?.trim() || (state.workspace.product.cargo_number ? null : undefined),
     category_id: d.category_id || undefined,
     min_order: d.min_order ? Number(d.min_order) : undefined,
+    ...(d.sale_terms?{sale_terms:d.sale_terms}:{}),
     unit: d.unit || undefined,
-    process: d.process === "" ? null : d.process,
-    packed_weight_g: d.packed_weight_g === "" || d.packed_weight_g == null ? null : Number(d.packed_weight_g),
+    ...(state.workspace.product.process ? {process:cleanAttrs.find(a=>["处理工艺","工艺"].includes(a.name) && a.value)?.value || null}:{}),
     main_image_url: d.gallery_image_urls[0] || d.main_image_url || "",
     gallery_image_urls: d.gallery_image_urls,
     detail_image_urls: d.detail_image_urls,

@@ -22,11 +22,12 @@ class ProductionRunRepository {
 
   reserve(input, auth, binding) {
     const tenant = requireTenantId(auth.tenantId);
+    const choice=input.listing_choice ? JSON.stringify(input.listing_choice) : null;
     return runInTransaction(this.db, () => {
       const prior = this.db.prepare(withReceipt + " WHERE r.tenant_id=? AND r.request_key=?")
         .get(tenant, input.request_key);
       if (prior) {
-        if (["platform", "platform_id", "version", "shop_id", "goal", "existing_draft_id"]
+        if (prior.listing_choice_json!==choice || ["platform", "platform_id", "version", "shop_id", "goal", "existing_draft_id"]
           .some(key => prior[key] !== (input[key] ?? null))) {
           throw appError("请求标识已用于其他生产任务，请核对原任务。", 409, "PRODUCTION_REQUEST_CONFLICT");
         }
@@ -35,10 +36,10 @@ class ProductionRunRepository {
       const id = "run_" + randomUUID().replaceAll("-", "");
       const now = new Date().toISOString();
       const row = this.db.prepare(`INSERT INTO production_runs
-        (id, tenant_id, actor_json, request_key, platform, platform_id, version, shop_id, goal, existing_draft_id, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(id, tenant,
+        (id, tenant_id, actor_json, request_key, platform, platform_id, version, shop_id, goal, existing_draft_id, created_at, updated_at,listing_choice_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(id, tenant,
         this.actor(auth, binding), input.request_key,
-        input.platform, input.platform_id, input.version, input.shop_id, input.goal, input.existing_draft_id ?? null, now, now);
+        input.platform, input.platform_id, input.version, input.shop_id, input.goal, input.existing_draft_id ?? null, now, now,choice);
       return { row, replayed: false };
     });
   }

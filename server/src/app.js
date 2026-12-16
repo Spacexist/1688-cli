@@ -297,7 +297,8 @@ function createApp(appOptions) {
     db, products, images, templates: canvasBoardService, toolbox, billing: authService.billing
   });
   const studioService = new StudioService({
-    db, products, images, imageProduction, toolbox, events
+    db, products, images, imageProduction, toolbox, events,
+    categoryTemplates:ali1688Service.listing.modules
   });
 
   const dev3dService = new Dev3dService({

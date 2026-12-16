@@ -39,6 +39,8 @@ async (fields, request, verifiedOriginals) => {
   control("cargo_number", request.cargo_number, one(document, sel.cargo));
   control("title", product.title, subject);
   control("unit", product.unit, one(document, sel.unit));
+  const freightType=product.shop_config?.freight_type,method=one(document,'select[name="freightType"]');
+  if (freightType && (method || freightType!=="T")) control("freight_type",freightType,method);
   for (const [key, name] of [["send_address","sendAddress"],["freight_template","freightTemplate"],["user_category","userCategory"]]) {
     const value = product.shop_config?.[key];
     if (value) control(key, value, one(document, '[name="'+name+'"],[name="'+name+'Id"]'));
@@ -77,8 +79,27 @@ async (fields, request, verifiedOriginals) => {
 
   const skus = product.sku || [], multi = skus.length > 1;
   const interval = one(document, sel.interval), table = one(document, sel.skuTable);
-  const rows = fields.skuRows(table);
-  const tier = interval && one(interval, "tbody tr");
+  let rows;
+  try { rows = fields.skuRows(table); } catch { return null; }
+  const terms=product.sale_terms,tiers=fields.tierRows(interval);
+  if (terms) {
+    if (terms.mode==="quantity") {
+      compare("priceRange.length",terms.prices.length,tiers.length);
+      terms.prices.forEach((r,i)=>{
+        control("priceRange["+i+"].from",r.from,tiers[i] && column(interval,tiers[i],"购买数量"),true);
+        control("priceRange["+i+"].price",r.price,tiers[i] && column(interval,tiers[i],"单价"),true);
+      });
+    } else if (interval) missing.add("quotationType");
+    const slots=fields.tierRows(one(document,sel.dispatch));
+    const custom=one(document,'input[type="checkbox"][name="customSupply"]');
+    if (custom || terms.custom) compare("customSupply",terms.custom,custom?.checked);
+    compare("dispatch.length",terms.dispatch.length,slots.length);
+    terms.dispatch.forEach((s,i)=>{
+      if (s.end) control("dispatch["+i+"].end",s.end,slots[i] && one(slots[i],sel.end),true);
+      control("dispatch["+i+"].code",s.code,slots[i] && one(slots[i],sel.service));
+    });
+  }
+  const tier = terms?.mode==="quantity" ? tiers[0] : interval && one(interval, "tbody tr");
   const orderEl = interval ? tier && column(interval, tier, "购买数量") : one(document, sel.min_order);
   control("min_order", product.min_order, orderEl, true);
   const match = multi ? fields.matchRows(skus, rows, table) : {aligned:[{row:rows[0] || document}], issues:[]};

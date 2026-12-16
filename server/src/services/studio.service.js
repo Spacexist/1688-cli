@@ -3,13 +3,15 @@
 const { randomUUID } = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 const { appError } = require("../kernel/errors");
-const { requireTenantId } = require("../db/tenant-context");
+const { requireTenantId, getTenantContext } = require("../db/tenant-context");
+const { hasScope } = require("../kernel/scopes");
 const { reviewNoteSchema } = require("../schemas/product-draft.schema");
 const { assertImageMetadataOnly } = require("../storage/image-metadata");
 const { StudioRepository, STUDIO_STEPS, defaultStages } = require("../repositories/studio.repository");
 const { refreshComposition } = require("./studio-composition-state");
 const { composeProduct, validateMedia, stripLocalQuery, mediaKey } = require("./studio-media");
 const { normalizeAttributes, productFields, applyImageChanges, invalid, stageKeys } = require("./studio-input");
+const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 
 const MATERIAL_GRADES = ["F136", "G23", "316L", "S925", "925", "18K", "14K", "24K", "PT950"];
 const RISK_WORD_PATTERNS = [
@@ -34,6 +36,8 @@ function extractGrades(text) {
 }
 
 function evaluateValidation(product, issues = []) {
+  if (product.sale_terms) for (const [field,message] of Object.entries(tradeErrors(product.sale_terms,product.unit)))
+    issues.push({severity:"error",scope:"sku",field:"sale_terms."+field,code:"TRADE_INVALID",message});
   const title = String(product.product_name || product.listing_json?.title || "").trim();
   const attrs = normalizeAttributes(product.attributes_json || product.listing_json?.attributes || []);
   const skus = Array.isArray(product.sku) ? product.sku : [];
@@ -127,7 +131,7 @@ function evaluateValidation(product, issues = []) {
         }
         seenIds.add(skuId);
       }
-      const p = Number(row.sku_price);
+      const p = Number(product.sale_terms?.mode==="quantity"?product.sale_terms.prices[0].price:row.sku_price);
       if (!Number.isFinite(p) || p <= 0) {
         issues.push({ severity: "error", scope: "sku", field: `sku[${i}].sku_price`, code: "SKU_PRICE_INVALID", message: `SKU #${i + 1} 价格未填或无效` });
       }
@@ -150,11 +154,9 @@ function evaluateValidation(product, issues = []) {
 
   // Product facts
   const unverifiedFacts = [];
-  if (!product.cargo_number) unverifiedFacts.push("货号");
+  if (product.sku?.some(row=>!row.sku_id?.trim())) unverifiedFacts.push("SKU 货号");
   if (!product.unit) unverifiedFacts.push("销售单位");
   if (!product.min_order) unverifiedFacts.push("起订量");
-  if (!product.packed_weight_g) unverifiedFacts.push("包装重量");
-  if (!product.process) unverifiedFacts.push("工艺");
   if (unverifiedFacts.length) {
     issues.push({
       severity: "info",
@@ -269,7 +271,8 @@ function studioStatus(stages, openCount) {
 
 /** Unified Studio pipeline orchestration: 6-step product editing, 0-credit compose, structured revisions & live Agent wait loop. */
 class StudioService {
-  constructor({ db, products, images, imageProduction, toolbox, events }) {
+  constructor({ db, products, images, imageProduction, toolbox, events, categoryTemplates }) {
+    this.categoryTemplates = categoryTemplates;
     this.repository = new StudioRepository(db);
     this.products = products;
     this.images = images;
@@ -589,7 +592,7 @@ class StudioService {
   }
 
   /** Full single-product Studio state (product, 6-step pipeline, lineage, revisions, validation, agent wait state). */
-  getWorkspace(platform, platformId) {
+  getWorkspace(platform, platformId, includeCatalog=false) {
     const tenantId = requireTenantId();
     const product = this.products.getProductView(platform, platformId);
     const saved = this.repository.getPipeline(platform, platformId, tenantId);
@@ -613,6 +616,12 @@ class StudioService {
     });
     // The note is user text. A pasted image path must never be rewritten as a signed asset.
     workspace.review_note = this.repository.getReviewNote(platform, platformId, tenantId);
+    const auth=getTenantContext();
+    if (this.categoryTemplates && (auth?.role==="admin" || auth?.features?.allow_1688) &&
+        (!auth.apiTokenId || hasScope(auth.scopes,"ali1688:read") && hasScope(auth.scopes,"products:read"))) {
+      if (product.category_id) workspace.attribute_options=this.categoryTemplates.choices(product,tenantId);
+      if (includeCatalog) workspace.attribute_catalog=this.categoryTemplates.catalog(tenantId);
+    }
     return workspace;
   }
 

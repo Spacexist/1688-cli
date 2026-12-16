@@ -90,7 +90,7 @@ function createStudioRouter(options = {}) {
     try {
       const platform = parseOrThrow(platformSchema, req.params.platform, "平台类型无效。");
       res.setHeader("Cache-Control", "no-store");
-      send(req, res, studio.getWorkspace(platform, String(req.params.platformId)));
+      send(req, res, studio.getWorkspace(platform, String(req.params.platformId),req.query.attr_catalog==="1"));
     } catch (err) { next(err); }
   });
 

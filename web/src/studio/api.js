@@ -26,8 +26,8 @@ export function createStudioApi({ getTenantId, isDisposed }) {
       return api.post("/studio/products", payload);
     },
 
-    getWorkspace(platform, platformId) {
-      return api.get(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}`);
+    getWorkspace(platform, platformId, includeCatalog=false) {
+      return api.get(`/studio/products/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}${includeCatalog?"?attr_catalog=1":""}`);
     },
 
     saveProduct(platform, platformId, payload) {

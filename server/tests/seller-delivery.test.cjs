@@ -658,8 +658,8 @@ async function singleShop(t,count) {
     const {product} = await api("canvas/products/save",{platform:"1688",product_name:"饰品" + i,cargo_number:"A" + i,
       category_id:"333",min_order:2,unit:"只",process:"电镀",packed_weight_g:6,
       gallery_image_urls:[image(1)],detail_image_urls:[image(2),image(3)],
-      sku:[{sku_id:"gold",SubSku1:"颜色:金色",sku_price:"4.24",sku_stock:0,sku_image_url:image(4)},
-        {sku_id:"silver",SubSku1:"颜色:银色",sku_price:"4.60",sku_stock:12,sku_image_url:image(5)}]},201);
+        sku:[{sku_id:"gold",SubSku1:"颜色:金色",sku_price:"4.24",sku_stock:0,sku_weight:5,sku_image_url:image(4)},
+          {sku_id:"silver",SubSku1:"颜色:银色",sku_price:"4.60",sku_stock:12,sku_weight:6,sku_image_url:image(5)}]},201);
     products.push({product_platform:"1688",product_platform_id:product.platform_id,version:1});
   }
   const center = (opts={}) => api("1688/delivery_center",{shop_id:shop,...opts});
@@ -811,6 +811,173 @@ test("explicit delisting clears current delivery while retaining the original ve
   assert.equal((await center()).counts.verified,1);
   assert.equal((await delivery()).items[0].first_verified_at,first.first_verified_at);
   assert.equal(sent.length,2);
+});
+
+test("database attribute templates work offline and distinguish stud earrings from drops",async t=>{
+  const {actor,calls}=await setup(t);
+  const {api,shop}=await actor("attribute_owner");
+  const {product}=await api("canvas/products/save",{platform:"1688",product_name:"耳饰",category_id:"1037271",
+    attributes_json:[{name:"工艺",value:"电镀"}]},201);
+  const path="studio/products/1688/"+product.platform_id+"?attr_catalog=1";
+  const page=await api(path);
+  const fields=page.attribute_options;
+  assert.deepEqual(fields.filter(f=>f.required).map(f=>f.name),
+    ["耳针材质","上市年份/季节","风格分类","材质","造型","流行元素分类","处理工艺","产地","品牌"]);
+  assert.equal(fields[0].custom,false);
+  assert.equal(fields[0].values.length,23);
+  assert.equal(fields[3].values.length,328);
+  assert.ok(fields[4].custom && fields[4].multiple);
+  assert.equal(fields[6].values.length,122);
+  assert.equal(page.attribute_catalog["1037271"].limit,3);
+  const expected={"1037268":[14,8],"1037271":[15,9],"1037275":[23,10],"122700006":[17,8],"122700007":[14,6]};
+  assert.deepEqual(Object.keys(page.attribute_catalog).sort(),Object.keys(expected).sort());
+  for (const [id,{fields,limit}] of Object.entries(page.attribute_catalog)) {
+    assert.deepEqual([fields.length,fields.filter(f=>f.required).length],expected[id]);
+    assert.equal(limit,3);
+    assert.ok(!fields.some(f=>f.name==="包装重量"));
+    assert.deepEqual(fields.filter(f=>f.name==="货号").map(f=>[f.uiType,f.maxLength,f.required]),[["input",50,false]]);
+  }
+  const drops=page.attribute_catalog["122700007"].fields;
+  assert.ok(!drops.some(f=>f.name==="耳针材质"));
+  assert.deepEqual(drops.filter(f=>f.recommended).map(f=>f.name),["品牌"]);
+  assert.deepEqual(drops.filter(f=>f.uiType==="input").map(f=>[f.name,f.maxLength]),[["佩戴方式",50],["珍珠类型",50],["货号",50]]);
+  const platform=drops.find(f=>f.name==="主要下游平台");
+  assert.ok(platform.multiple && platform.custom && platform.values.length===17);
+  assert.equal(drops.find(f=>f.name==="IP名称").values.length,912);
+  assert.equal(page.attribute_catalog["1037268"].fields.find(f=>f.name==="材质").values.length,761);
+  const check=await api("1688/listing_preview",{shop_id:shop,products:[{product_platform:"1688",
+    product_platform_id:product.platform_id,version:product.version}]});
+  const missing=check.items[0].blockers.filter(b=>b.code==="ATTRIBUTE_REQUIRED");
+  assert.equal(missing.length,8);
+  assert.ok(!missing.some(b=>b.message.endsWith("处理工艺")));
+  assert.deepEqual((await api("1688/listing_attributes",{cat_id:"1037271"})).rules.attributes.map(a=>a.label),
+    fields.map(f=>f.name));
+  const {cloneProductToDraft,buildSavePayload}=await import("../../web/src/studio/state.js");
+  const save=async(workspace,cargo)=>{
+    const draft=cloneProductToDraft(workspace.product);
+    draft.cargo_number=cargo;
+    draft.sku=[{sku_id:"SKU-GOLD",sku_stock:2}];
+    return api(path.split("?")[0],buildSavePayload({draft,workspace}),200,"PUT");
+  };
+  const saved=await save(page,"STYLE-01");
+  assert.equal(saved.product.cargo_number,"STYLE-01");
+  assert.equal(saved.product.sku[0].sku_id,"SKU-GOLD");
+  assert.ok(!saved.product.attributes_json.some(a=>a.name==="货号"));
+  const preview=await api("1688/listing_preview",{shop_id:shop,products:[{product_platform:"1688",
+    product_platform_id:product.platform_id,version:saved.product.version}]});
+  assert.equal(preview.items[0].cargo_number,"STYLE-01");
+  const cleared=await save(saved,"");
+  assert.ok(!cleared.product.cargo_number);
+  assert.equal(cleared.product.sku[0].sku_id,"SKU-GOLD");
+  const terms={mode:"quantity",custom:true,prices:[{from:"2",price:"8.50"},{from:"20",price:"7"}],
+    dispatch:[{end:"50",code:"ssbxsfh"},{end:"",code:"wtfh"}]};
+  const priced=await api(path.split("?")[0],{version:cleared.product.version,unit:"对",sale_terms:terms},200,"PUT");
+  assert.deepEqual((await api(path)).product.sale_terms,terms);
+  assert.equal(priced.product.min_order,2);
+  const inspect=async p=>(await api("1688/listing_preview",{shop_id:shop,products:[{product_platform:"1688",
+    product_platform_id:p.platform_id,version:p.version}]})).items[0];
+  const quote=await inspect(priced.product);
+  assert.deepEqual(quote.sale_terms,terms);
+  assert.equal(quote.sku[0].sku_price,"8.50");
+  assert.ok(!quote.blockers.some(b=>b.code==="TRADE_INVALID"));
+  terms.prices[1].price="9";
+  terms.dispatch[1].code="essxsfh";
+  const invalid=await api(path.split("?")[0],{version:priced.product.version,sale_terms:terms},200,"PUT");
+  assert.equal((await inspect(invalid.product)).blockers.filter(b=>b.code==="TRADE_INVALID").length,2);
+  const draft=cloneProductToDraft(priced.product);
+  assert.equal(draft.sale_terms.mode,"sku");
+  assert.deepEqual(draft.sale_terms.dispatch,priced.product.sale_terms.dispatch);
+  assert.equal(draft.sale_terms.prices,undefined);
+  draft.sale_terms={mode:"sku",custom:false,dispatch:[{end:"",code:"ssbxsfh"}]};
+  draft.sku=[{sku_id:"SKU-GOLD",sku_price:"9.99",sku_stock:2},{sku_id:"SKU-SILVER",sku_price:"6.50",sku_stock:5}];
+  draft.min_order=3;
+  const edited=await api(path.split("?")[0],buildSavePayload({draft,workspace:invalid}),200,"PUT");
+  const actual=await inspect(edited.product);
+  assert.deepEqual(actual.sku.map(r=>r.sku_price),["9.99","6.50"]);
+  assert.deepEqual(actual.sale_terms,draft.sale_terms);
+  assert.equal(actual.min_order,3);
+  assert.ok(!actual.blockers.some(b=>b.code==="TRADE_INVALID" || b.code==="TIER_CONFLICT"));
+  assert.ok(!calls.some(c=>c.body));
+});
+
+test("shared category and content, explicit shop freight and rate changes bind the approved draft",async t=>{
+  const {seller,shop,products,api,mcp,center,submit,decide,sent,actor}=await singleShop(t,1);
+  const target={shop_id:shop,cat_id:"333"};
+  const rules={title_limit:60,image_limit:5,axes:[{label:"颜色",image:true}],
+    attributes:[{label:"风格分类",id:"p-3",fid:"3",required:true,options:[["7","简约"]]}]};
+  let rate="one",broken=false;
+  seller.listing.modules.read=async(_,s,cat,selected,opt)=>{
+    assert.equal(cat,"333");
+    if (broken) throw Error("unavailable");
+    return {rules,address:s.id===shop?"21":"22",addresses:["21","22"],modes:["T","F"],freight:[
+      {id:s.id===shop?"31":"32",name:"同名",weight:true,rate_digest:rate}]};
+  };
+  const sync=()=>api("1688/sync_listing_modules",target);
+  await sync();
+  const cached=await mcp("ali1688_listing_attributes",{cat_id:"333"});
+  assert.deepEqual(cached.rules.attributes[0].options,[["7","简约"]]);
+  const workspace=await api("studio/products/1688/"+products[0].product_platform_id);
+  assert.deepEqual(workspace.attribute_options,[{name:"风格分类",values:["简约"],multiple:false,required:true,custom:false}]);
+  const content={kind:"content",content_id:"饰品",expected_version:null,axes:["颜色"],title_prefix:"新款",
+    description:"内容模板",image_axis:0,require_white:false,require_detail:true};
+  await mcp("ali1688_save_listing_module",content);
+  await api("1688/save_listing_module",content,409);
+  await api("1688/save_listing_module",{kind:"category",cat_id:"333",content_id:"饰品",
+    attributes:{"风格分类":"简约"},expected_version:null});
+  const other=(await api("1688/shops",{name:"second_shop"})).shop.id;
+  await api("1688/shops/"+other+"/status");
+  const b=await api("1688/sync_listing_modules",{...target,shop_id:other});
+  assert.equal(b.content.title_prefix,"新款");
+  assert.equal(b.logistics.address,"22");
+  const foreign=await actor("separate_owner");
+  assert.equal((await foreign.api("1688/listing_attributes",{cat_id:"333"})).category,undefined);
+  const preview=async(product,shop_id=shop)=>(await api("1688/listing_preview",{shop_id,products:[product]})).items[0];
+  const [base]=products;
+  assert.ok((await preview(base)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  assert.deepEqual(await api("1688/listing_modules",{archive:true}),{archive:null});
+  const local=await api("1688/listing_modules",target);
+  const preference={kind:"product_freight",shop_id:shop,product_platform_id:base.product_platform_id,
+    product_version:base.version,expected_version:local.logistics.version,previous_id:null,freight_id:"31"};
+  await api("1688/save_listing_module",{...preference,freight_id:"32"},409);
+  await api("1688/save_listing_module",{...preference,product_version:base.version+1},409);
+  await api("1688/save_listing_module",preference);
+  await api("1688/save_listing_module",preference,409);
+  assert.equal((await api("1688/listing_modules",target)).product_freight["1688:"+base.product_platform_id],"31");
+  assert.equal((await preview(base)).listing_modules.freight_id,"31");
+  assert.ok((await preview({...base,listing_options:{[shop]:{freight_id:null}}})).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  assert.ok((await preview(base,other)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  await api("1688/save_listing_module",{...preference,previous_id:"31",freight_id:null});
+  assert.ok((await preview(base)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  await api("1688/save_listing_module",{...preference,address_id:"23"},409);
+  await api("1688/save_listing_module",{...preference,address_id:"22",freight_type:"F",freight_id:null});
+  const free=await preview(base);
+  assert.equal(free.listing_modules.address,"22");
+  assert.equal(free.listing_modules.freight_type,"F");
+  assert.deepEqual(free.blockers,[]);
+  await api("1688/save_listing_module",{...preference,previous_address:"22",previous_type:"F",freight_id:null});
+  assert.ok((await preview({...base,listing_options:{[other]:{freight_id:"31"}}},other)).blockers.some(b=>b.code==="FREIGHT_REQUIRED"));
+  const item={...base,listing_options:{[shop]:{freight_id:"31"}}};
+  const row=await preview(item);
+  assert.deepEqual(row.blockers,[]);
+  assert.equal(row.title,"新款饰品1");
+  assert.equal(row.listing_modules.address,"21");
+  await submit("draft",[{...item,final_digest:row.final_digest}]);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].product.shop_config.freight_template,"31");
+  assert.equal(sent[0].product.category_values["p-3"].value,"7");
+  await decide(1);
+  await sync();
+  assert.equal((await center()).items[0].approval,"approved");
+  rate="two";
+  await sync();
+  assert.equal((await center()).items[0].approval,"expired");
+  await api("1688/publish/batch",{mode:"live",confirm:true,items:[{...item,shop_ids:[shop]}]},409);
+  broken=true;
+  await api("1688/sync_listing_modules",target,409);
+  const old=(await api("1688/listing_modules",target)).logistics;
+  assert.ok(old.stale);
+  assert.equal(old.freight[0].id,"31");
+  assert.equal(sent.length,1);
 });
 
 test("offline template conflicts, required data and approval invalidation are scoped to the shop and category",async t => {

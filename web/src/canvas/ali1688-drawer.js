@@ -1,4 +1,5 @@
 import { preparePublishAssets } from "../ali1688/publish-assets.js";
+import { categoryOptions,shopCategory } from "../ali1688/categories.js";
 import { bindPublisher, createPublishDraft, productKeyOf, rememberPublisher, renderPublisher } from "../ali1688/publish.js";
 import { api } from "./api.js";
 import { safeUrl } from "./assets.js";
@@ -390,7 +391,7 @@ function renderShopPopover() {
               <select class="fc-field-inp fc-island-cell" name="template_shop" style="flex:1;" title="匹配主图套版店铺">
                 ${TEMPLATE_SHOPS.map(ts => `<option value="${esc(ts)}" ${cfg.template_shop === ts ? "selected" : ""}>${ts ? `套版：${ts}` : "不绑定套版店"}</option>`).join("")}
               </select>
-              <input class="fc-field-inp fc-island-cell" name="default_cat_id" value="${esc(cfg.default_cat_id || "1037271")}" placeholder="类目ID" style="width:82px;">
+              <select class="fc-field-inp fc-island-cell" name="default_cat_id" aria-label="默认类目" style="max-width:140px;">${categoryOptions(shopCategory(s),"不设默认类目")}</select>
             </div>
             <input class="fc-field-inp fc-island-cell" name="send_address" value="${esc(cfg.send_address || "")}" placeholder="发货地址 / ID（如 浙江义乌 907932049）">
             <div class="fc-ali-row">
@@ -1204,7 +1205,7 @@ export function installAli1688Interactions() {
       try {
         await api.patch(`/1688/shops/${shopId}/config`, {
           template_shop: String(fd.get("template_shop") || ""),
-          default_cat_id: String(fd.get("default_cat_id") || "1037271"),
+          default_cat_id: String(fd.get("default_cat_id") || ""),
           send_address: String(fd.get("send_address") || ""),
           freight_template: String(fd.get("freight_template") || ""),
           user_category: String(fd.get("user_category") || "")

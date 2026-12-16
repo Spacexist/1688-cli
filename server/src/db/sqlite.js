@@ -606,6 +606,46 @@ CREATE TABLE IF NOT EXISTS ali1688_listing_events (
 );
 CREATE INDEX IF NOT EXISTS idx_listing_event ON ali1688_listing_events(tenant_id,shop_id,kind,target,seq);
 
+-- Public field definitions only. Tenant overrides are stored in ali1688_listing_modules.
+CREATE TABLE IF NOT EXISTS ali1688_category_templates (
+  cat_id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK(version>0),
+  name TEXT NOT NULL,
+  source TEXT NOT NULL,
+  custom_limit INTEGER NOT NULL,
+  attributes_json TEXT NOT NULL CHECK(json_valid(attributes_json)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (cat_id,version)
+);
+
+CREATE TABLE IF NOT EXISTS ali1688_listing_modules (
+  version INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  target TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((kind='logistics' AND shop_id IS NOT NULL) OR
+         (kind IN ('category','content','rules') AND shop_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_listing_modules ON ali1688_listing_modules(tenant_id,shop_id,kind,target,version);
+
+-- Offline references never participate in shop resolution or publishing.
+CREATE TABLE IF NOT EXISTS ali1688_logistics_archive (
+  tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  captured_at TEXT NOT NULL,
+  data TEXT NOT NULL CHECK(json_valid(data))
+);
+CREATE TABLE IF NOT EXISTS ali1688_product_freight (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  shop_id INTEGER NOT NULL REFERENCES ali1688_shops(id) ON DELETE CASCADE,
+  binding TEXT NOT NULL,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  freight_id TEXT NOT NULL,
+  PRIMARY KEY (tenant_id,shop_id,binding,product_id)
+);
+
 CREATE TABLE IF NOT EXISTS production_runs (
   id TEXT PRIMARY KEY,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -1050,6 +1090,9 @@ function migrateSchemaColumns(db) {
   ensureColumn("ali1688_shops", "verified_at", "verified_at TEXT");
   ensureColumn("ali1688_shops", "cdp_json", "cdp_json TEXT");
   ensureColumn("production_runs", "existing_draft_id", "existing_draft_id TEXT");
+  ensureColumn("production_runs", "listing_choice_json", "listing_choice_json TEXT");
+  ensureColumn("ali1688_product_freight","address_id","address_id TEXT");
+  ensureColumn("ali1688_product_freight","freight_type","freight_type TEXT NOT NULL DEFAULT 'T'");
   ensureColumn("ali1688_publish_tasks", "draft_check_json", "draft_check_json TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_cdp_endpoint ON ali1688_shops(json_extract(cdp_json,'$.ip'),json_extract(cdp_json,'$.port')) WHERE cdp_json IS NOT NULL");
   ensureColumn("ali1688_traffic_snapshots", "reveal_cnt", "reveal_cnt INTEGER NOT NULL DEFAULT 0");
@@ -1283,6 +1326,17 @@ function seedDefaultSystemSettings(db) {
     .run(queueDefaults, now, automaticSeed(10), automaticSeed(100));
 }
 
+function seedCategoryTemplates(db) {
+  const templates=require("./ali1688-attributes.json");
+  const insert=db.prepare(`INSERT INTO ali1688_category_templates
+    (cat_id,version,name,source,custom_limit,attributes_json,created_at)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(cat_id,version) DO NOTHING`);
+  const now=new Date().toISOString();
+  for (const [id,row] of Object.entries(templates)) {
+    insert.run(id,row.version,row.name,row.source,row.maxCustomItems,JSON.stringify(row.attributes),now);
+  }
+}
+
 /** Open or create the multi-tenant SQLite database and seed base subscription plans. */
 function openSqliteDatabase(dbFilePath) {
   const resolved = path.resolve(String(dbFilePath || "./data/db/fashionclip.db"));
@@ -1297,6 +1351,7 @@ function openSqliteDatabase(dbFilePath) {
   for (const [name, type] of [
     ["supports_multi_image", "INTEGER NOT NULL DEFAULT 0"],
     ["max_reference_images", "INTEGER NOT NULL DEFAULT 1"],
+    ["image_max_concurrency", "INTEGER NOT NULL DEFAULT 100"],
     ["result_hosts_json", "TEXT NOT NULL DEFAULT '[]'"],
     ["protocol_mode", "TEXT NOT NULL DEFAULT 'auto'"],
     ["poll_endpoint", "TEXT NOT NULL DEFAULT ''"],
@@ -1315,6 +1370,7 @@ function openSqliteDatabase(dbFilePath) {
     db.exec("ALTER TABLE api_tokens ADD COLUMN scopes_json TEXT NOT NULL DEFAULT '[\"*\"]'");
   }
   runInTransaction(db, () => migrateSchemaColumns(db));
+  runInTransaction(db, () => seedCategoryTemplates(db));
   seedDefaultPlans(db);
   seedDefaultSystemSettings(db);
   // Sync existing DB trial plan grant once from registration.initial_credits so trial UI matches actual gift credits.

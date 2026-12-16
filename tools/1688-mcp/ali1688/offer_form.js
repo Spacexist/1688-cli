@@ -86,6 +86,8 @@ async (fields, request, images, origin) => {
     put(sel.process, product.process, "处理工艺");
     const shop = product.shop_config;
     put('[name="sendAddress"],[name="sendAddressId"]', shop.send_address, "发货地址");
+    if (shop.freight_type && (shop.freight_type!=="T" || one(document,'select[name="freightType"]')))
+      put('select[name="freightType"]',shop.freight_type,"运费方式");
     put('[name="freightTemplate"],[name="freightTemplateId"]', shop.freight_template, "运费模板");
     put('[name="userCategory"],[name="userCategoryId"]', shop.user_category, "店铺分类");
     put(sel.description, fields.description(product), "详情描述");
@@ -93,6 +95,33 @@ async (fields, request, images, origin) => {
       if (a.Value) set(fields.attribute(a.Name), a.Value, "商品属性 " + a.Name);
     }
     const skus = product.sku || [];
+    const terms=product.sale_terms;
+    async function prepareRows(table,count,name) {
+      if (!table || count<1 || count>3) fail("请核对"+name+"区间");
+      let rows=fields.tierRows(table);
+      while (rows.length<count) {
+        const add=one(rows.at(-1) || table,'button[type="button"]:not(:disabled):is([data-action="add-tier"],[aria-label="增加区间"],[aria-label="新增区间"])');
+        if (!add) fail("请核对"+name+"新增区间控件");
+        add.click();
+        if (!await wait(()=>fields.tierRows(table).length>rows.length,10)) fail(name+"未增加区间");
+        rows=fields.tierRows(table);
+      }
+      if (rows.length!==count) fail(name+"区间数量不一致");
+      checks.push(()=>fields.tierRows(table).length===count);
+      return rows;
+    }
+    if (terms) {
+      if (one(document,'select[name="quotationType"]')) put('select[name="quotationType"]',terms.mode==="quantity"?"2":"1","报价方式");
+      const custom=one(document,'input[type="checkbox"][name="customSupply"]');
+      if (terms.custom && !custom) return "未能核对定制供货方式";
+      if (custom && custom.checked!==terms.custom) custom.click();
+      if (custom) checks.push(()=>custom.isConnected && custom.checked===terms.custom);
+      const slots=await prepareRows(one(document,sel.dispatch),terms.dispatch.length,"发货服务");
+      for (const [i,s] of terms.dispatch.entries()) {
+        if (s.end) set(one(slots[i],sel.end),s.end,"发货区间上限");
+        set(one(slots[i],sel.service),s.code,"发货时间");
+      }
+    }
     const interval = one(document, sel.interval);
     const skuTable = one(document, sel.skuTable);
     const getRows = () => fields.skuRows(skuTable);
@@ -107,7 +136,14 @@ async (fields, request, images, origin) => {
         if (!await wait(() => getRows().length > before, 10)) return "未创建规格行，请核对销售属性";
       }
     }
-    if (interval) {
+    if (terms?.mode==="quantity") {
+      const tiers=await prepareRows(interval,terms.prices.length,"报价");
+      for (const [i,t] of terms.prices.entries()) {
+        set(column(interval,tiers[i],"购买数量"),t.from,"购买数量");
+        set(column(interval,tiers[i],"单价"),t.price,"单价");
+      }
+    } else if (interval) {
+      if (terms) return "请切换为按产品规格报价";
       const tier = one(interval, "tbody tr");
       if (!tier || !skus.length || !skuTable || !product.min_order || skus.some(s => Number(s.sku_price) !== Number(skus[0].sku_price))) return "阶梯报价仅支持同价单档，不同价格请切换为按规格报价";
       set(column(interval, tier, "购买数量"), product.min_order, "起订量");
@@ -143,9 +179,12 @@ async (fields, request, images, origin) => {
           checks.push(() => row.isConnected && fields.specMatches(row, name, sku[name]));
         }
       }
-      if (!interval) set(one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价"), sku.sku_price, "SKU 价格");
-      if (skuTable) set(column(skuTable, row, "可售数量"), sku.sku_stock, "SKU 库存");
-      else put(sel.sku_stock, sku.sku_stock, "SKU 库存", row);
+      const priceInput = () => one(row, sel.sku_price) || skuTable && column(skuTable, row, "单价");
+      const stockInput = () => skuTable ? column(skuTable, row, "可售数量") : one(row, sel.sku_stock);
+      const price = interval ? null : priceInput(), stock = stockInput();
+      if (!interval) set(price, sku.sku_price, "SKU 价格");
+      set(stock, sku.sku_stock, "SKU 库存");
+      checks.push(() => (interval || priceInput() === price) && stockInput() === stock);
       const code = fields.codeInput(row, skuTable);
       if (code?.value && code.value.trim() !== fields.codeOf(sku)) return "已有商家编码与当前 SKU 不符";
       if (fields.codeOf(sku) && (code || skus.length > 1)) set(code, fields.codeOf(sku), "SKU 编码");
@@ -169,7 +208,9 @@ async (fields, request, images, origin) => {
     if (issues.length) return "请补齐或核对平台字段：" + issues.join("、");
     const button = buttons()[0];
     window.__starspaceOffer = { id: request.task_id, submit() {
-      if (!ready() || uploadError() || missing().length || buttons()[0] !== button || checks.some(check => !check())) return false;
+      try {
+        if (!ready() || uploadError() || missing().length || buttons()[0] !== button || checks.some(check => !check())) return false;
+      } catch { return false; }
       button.click();
       return true;
     }};

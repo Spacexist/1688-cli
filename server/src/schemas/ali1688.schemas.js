@@ -9,7 +9,7 @@ const publishConfigSchema = z.object({
   album_id: z.string().trim().max(60).optional(),
   album_used: z.number().int().min(0).max(500).optional(),
   album_capacity: z.number().int().min(1).max(2000).optional(),
-  default_cat_id: z.string().trim().max(40).optional(),
+  default_cat_id: z.string().trim().regex(/^(?:[1-9]\d{0,19})?$/, "请重新选择有效的默认类目").optional(),
   accent_color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).optional()
 });
 
@@ -53,12 +53,20 @@ const importCookiesSchema = z.object({
 const minOrderSchema = z.number().int().positive().max(2147483647).optional();
 const existingDraftId = z.string().regex(/^[1-9]\d{0,23}$/).optional()
   .describe("Known draft in this shop. Check this ID only, never create a replacement.");
+const listingChoice = z.strictObject({
+  address_id:z.string().regex(/^[1-9]\d{0,23}$/).optional(),
+  freight_type:z.literal("F").optional(),
+  freight_id:z.string().regex(/^[1-9]\d{0,23}$/).nullable().optional(),
+  content_id:z.string().trim().min(1).max(60).optional(),
+  white_index:z.number().int().min(0).max(39).optional()
+});
 const productionRunSchema = z.strictObject({
   platform: z.enum(["temu", "tiktok", "shein", "1688"]),
   platform_id: z.string().trim().min(1).max(120),
   version: z.number().int().positive(),
   shop_id: z.number().int().positive(),
   goal: z.enum(["preflight", "draft"]),
+  listing_choice:listingChoice.optional(),
   existing_draft_id: existingDraftId,
   request_key: z.string().trim().min(1).max(120)
 });
@@ -72,6 +80,7 @@ const shopTerms = z.array(z.strictObject({
   price: z.string().regex(/^\d{1,9}(\.\d{1,2})?$/).refine(value => Number(value) > 0).optional(),
   stock: z.number().int().min(0).max(2147483647).optional()
 })).max(4000).optional();
+const listingOptions = z.record(z.string().regex(/^[1-9]\d*$/),listingChoice).optional();
 const publishBatchSchema = z.object({
   multi_shop: z.boolean().optional(),
   mode: z.enum(["draft", "live"]).default("draft"),
@@ -91,6 +100,7 @@ const publishBatchSchema = z.object({
     draft_id: z.never().optional(),
     min_order: minOrderSchema,
     shop_terms: shopTerms,
+    listing_options:listingOptions,
     config_versions: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)).optional(),
     shop_ids: z.array(z.number().int().positive()).min(1, "至少选择 1 个目标店铺").max(20)
   })).min(1, "至少选择 1 款商品").max(50)
@@ -178,7 +188,7 @@ const sellerQuerySchema = z.object({
 });
 
 module.exports = {
-  shopTerms, approvalSchema, matrixQuery, orderImportSchema,
+  shopTerms, listingOptions, approvalSchema, matrixQuery, orderImportSchema,
   cdpIdSchema, cdpConfigSchema,
   sellerShopSchema, sellerQuerySchema, sellerOfferParams, offerIdSchema, batchIdSchema, deliveryParams,
   publishConfigSchema,

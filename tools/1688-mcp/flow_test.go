@@ -80,7 +80,7 @@ func (b fixtureBrowser) NewPage() *rod.Page {
         const val=name=>document.querySelector('[name="'+name+'"]').value;
         if(val("subject")!=="Edited" || val("price")!=="83.23" || val("stock")!=="31"
           || val("材质")!=="925银" || val("description")!=="shop details"
-          || val("process")!=="镀银" || val("packedWeight")!=="6"
+          || val("process")!=="镀银" || val("packedWeight")!==""
           || (draft ? !document.querySelector('[name=images]').files[0]?.size :
             !location.search.includes("offerDraftId=456") || !document.querySelector(".main-image img") || localStorage.published)) return;
         if(!draft) localStorage.published="yes";

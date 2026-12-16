@@ -106,7 +106,7 @@ test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请�
   assert.equal(check.cargo_number, cargo);
   assert.equal(check.stock, 1);
   assert.equal(check.min_order, 2);
-  assert.deepEqual(check.unverified, ["process", "packed_weight_g"]);
+  assert.deepEqual(check.unverified, []);
   assert.deepEqual(check.blockers, []);
   assert.ok(check.live_only_blockers.some(b => b.code === "ALI1688_INSUFFICIENT_STOCK"));
   assert.equal(check.can_queue_draft, true);
@@ -128,7 +128,7 @@ test("F-00221 从实际导入到后台预检、MCP 回读、重启恢复和请�
   store.seller.runs = production_runs;
   const view = renderProductionRuns();
   assert.match(view, /库存 1 · 起订 2/);
-  assert.match(view, /处理工艺、包装重量待核实/);
+  assert.doesNotMatch(view, /包装重量待核实/);
   assert.match(view, /可存草稿，暂不能上架/);
   const replay = await a.mcp("ali1688_create_production_run", input);
   assert.equal(replay.replayed, true);
@@ -214,6 +214,42 @@ test("禁止额外路由、越权草稿、越租户查询和过期版本，店�
   assert.equal(stale.error_code, "PRODUCT_VERSION_CONFLICT");
   assert.equal(stale.batch_id, null);
   assert.equal(calls.length, 0);
+});
+
+test("普通发品按店铺保存默认类目和模板，单款指定优先，清空后重新报告缺项", async t => {
+  const {actor,calls}=await setup(t);
+  const a=await actor("category_owner");
+  const {categories,categoryLabel,shopCategory,activeCategories,categoryOptions}=await import("../../web/src/ali1688/categories.js");
+  const {manualTemplate}=await import("../../web/src/studio/listing-import.js");
+  const cat=categories.耳饰.耳圈, shop_id=a.shop.id;
+  assert.equal(cat,"202032101");
+  assert.deepEqual(Object.values(activeCategories).flatMap(Object.keys).sort(),["手链","耳钉","项链","耳环","耳坠"].sort());
+  assert.ok(!categoryOptions("").includes("耳圈"));
+  assert.ok(categoryOptions(cat).includes('selected value="'+cat+'">耳圈'));
+  assert.equal(categoryLabel("122700007"),"耳坠");
+  assert.equal(categoryLabel("987654321"),"待确认类目");
+  assert.equal(shopCategory(a.shop),"");
+  const config=default_cat_id=>a.mcp("ali1688_update_shop_config",{shop_id,patch:{default_cat_id}});
+  assert.equal(shopCategory((await config(cat)).shop),cat);
+  const snapshot=manualTemplate(a.shop.name,cat,"日常耳圈","单只装","风格：简约\n图案:圆形");
+  assert.throws(()=>manualTemplate(a.shop.name,cat,"重复","","风格：简约\n风格：其他"),/重复/);
+  await a.api("1688/select_listing_template",{shop_id,cat_id:cat,snapshot,expected_version:null,request_key:"manual"});
+  await a.api("canvas/products/save",{...product,category_id:undefined,attributes_json:[{name:"风格",value:"日常"}]},201);
+  const preview=async patch=>(await a.api("1688/listing_preview",{shop_id,products:[{
+    product_platform:"1688",product_platform_id:product.platform_id,version:1,...patch}]})).items[0];
+  const before=await preview({});
+  assert.equal(before.cat_id,cat);
+  assert.equal(before.category_source,"shop");
+  assert.equal(before.template_id,"日常耳圈");
+  assert.equal(before.fields.find(x=>x.field==="attr.风格").final,"日常");
+  assert.equal(before.fields.find(x=>x.field==="attr.图案").final,"圆形");
+  const other=await preview({cat_id:"122700007"});
+  assert.equal(other.category_source,"override");
+  assert.equal(other.cat_id,"122700007");
+  assert.equal(other.template_id,undefined);
+  assert.equal((await config("")).shop.publish_config.default_cat_id,"");
+  assert.ok((await preview({})).blockers.some(x=>x.code==="INVALID_CATEGORY"));
+  assert.equal(calls.length,0);
 });
 
 test("缺图、无规格、库存未填、无有效类目和错误价格均精确报告，零库存与空值区分", async t => {
@@ -397,7 +433,8 @@ test("同店完整货号在草稿箱命中后仅按该版本核对，交付单�
     assert.equal(body.cargo_number, cargo);
     assert.equal(body.expected_username, "fixture");
     assert.equal(body.product.process, "电镀");
-    assert.equal(body.product.packed_weight_g, 18);
+    assert.equal(body.product.packed_weight_g, undefined);
+    assert.equal(body.product.sku[0].sku_weight,2);
     assert.deepEqual(["weight","length","width","height"].map(k => Number(body.product.sku[0]["sku_" + k])), [2,4,3,1]);
     return { ...await read(shop, { ...body, draft_id: "853" }), differences, missing: ["sku_image_urls[0]"] };
   };
@@ -582,7 +619,7 @@ test("F-00221 单店单档保存、重新打开、核验图片顺序、重放与
   assert.equal(first.stock, 1);
   assert.equal(first.min_order, 2);
   assert.equal(first.can_queue_live, false);
-  assert.deepEqual(first.unverified, ["process", "packed_weight_g"]);
+  assert.deepEqual(first.unverified, []);
   assert.ok(first.draft_check.reopened);
   await restart();
   const replay = await a.mcp("ali1688_create_production_run", input);

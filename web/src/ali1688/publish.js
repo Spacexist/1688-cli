@@ -1,4 +1,5 @@
 import { renderComparison, previewPlan, applyTerms } from "./matrix.js";
+import { categoryLabel, categoryOptions, shopCategory } from "./categories.js";
 
 // Shared by the canvas drawer and the overview. Each host owns its own draft.
 export function createPublishDraft() {
@@ -78,7 +79,7 @@ export function renderPublisher(draft, data, { esc, safeUrl, controls = "" }) {
           <strong title="${name}">${name}</strong>
           <div class="pub-fields">
             <span>${Number(p.img_count ?? p.gallery_count ?? p.gallery_image_urls?.length ?? 0)}图 · ${Number(p.sku_count ?? p.sku?.length ?? 0)} SKU</span>
-            <input data-pub-field="cat_id" data-pkey="${esc(key)}" maxlength="40" aria-label="${name} 类目ID" placeholder="类目ID" value="${esc(fields.cat_id || "")}">
+            <select data-pub-field="cat_id" data-pkey="${esc(key)}" aria-label="${name} 商品类目">${categoryOptions(fields.cat_id,"沿用商品类目")}</select>
             <input data-pub-field="cargo_number" data-pkey="${esc(key)}" maxlength="80" aria-label="${name} 货号" placeholder="货号" value="${esc(fields.cargo_number || "")}">
             <input data-pub-field="min_order" data-pkey="${esc(key)}" inputmode="numeric" maxlength="10" aria-label="${name} 起订量" placeholder="起订量" value="${esc(fields.min_order || "")}">
           </div>
@@ -100,7 +101,9 @@ export function renderPublisher(draft, data, { esc, safeUrl, controls = "" }) {
     </div>
     ${draft.templates || draft.scope !== "all" ? `<div class="pub-templates">${visible.map(s => {
       const cfg = s.publish_config || {};
-      return `<div><b>${esc(s.name)}</b> · ${esc(cfg.user_category || cfg.template_shop || "默认模板")} · 类目 ${esc(cfg.default_cat_id || "1037271")} · 相册余 ${remaining(s)}</div>`;
+      const category = shopCategory(s) ? categoryLabel(shopCategory(s))
+        : cfg.default_cat_id ? "旧版铺货沿用"+categoryLabel(cfg.default_cat_id) : "未设置";
+      return `<div><b>${esc(s.name)}</b> · ${esc(cfg.user_category || cfg.template_shop || "默认模板")} · 默认类目 ${esc(category)} · 相册余 ${remaining(s)}</div>`;
     }).join("")}</div>` : ""}
     <div class="fc-ali-pub-scroll">
       ${!shops.length ? '<button type="button" data-ali-open-shop-pop>请先配置 1688 店铺</button>'
@@ -135,11 +138,30 @@ export function rememberPublisher(host) {
     const input = [...next.querySelectorAll("[data-pub-field]")].find(el =>
       el.dataset.pkey === field.dataset.pkey && el.dataset.pubField === field.dataset.pubField);
     input?.focus({ preventScroll: true });
-    input?.setSelectionRange(pos, end);
+    input?.setSelectionRange?.(pos, end);
   };
 }
 
 export function bindPublisher(host, draft, { data, render, post, prepare, refresh, toast, verify, setup }) {
+  host.addEventListener("change",async e=>{
+    const {rateRow,whiteRow}=e.target.dataset;
+    if (!draft.preview || draft.busy || (rateRow===undefined && whiteRow===undefined)) return;
+    const row=draft.preview.report.items[Number(rateRow ?? whiteRow)];
+    draft.busy=true;
+    try {
+      const items=applyTerms(draft.preview);
+      const item=items.find(p=>p.product_platform===row.platform && p.product_platform_id===row.platform_id);
+      item.listing_options ||= {};
+      const opt=item.listing_options[row.shop_id] ||= {};
+      const key=rateRow!==undefined?"freight_id":"white_index";
+      if (!e.target.value && key==="freight_id") opt[key]=null;
+      else if (!e.target.value) delete opt[key];
+      else opt[key]=key==="white_index"?Number(e.target.value):e.target.value;
+      render();
+      draft.preview=previewPlan(items,await post("/1688/publish/preview",{items,multi_shop:true}));
+    } catch(error) {toast(error.message || "分店预览失败","err");}
+    finally {draft.busy=false;render();}
+  });
   host.addEventListener("input", e => {
     if (draft.preview && e.target.dataset.term) {
       draft.preview.changes.set(e.target.dataset.term, e.target.value.trim());

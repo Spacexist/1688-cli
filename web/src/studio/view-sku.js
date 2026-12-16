@@ -1,6 +1,7 @@
 /** SKU Spec Groups & Price/Stock/Dimensions/Weight Table (exact finnal design & interactions). */
 import { esc } from "../shared-app/bootstrap.js";
 import { CLOSE_X_SVG, parseSpecPair } from "./state.js";
+import {salesMarkup} from "./trade-terms.js";
 
 export function renderSkuSection(container, state) {
   const skus = state.draft.sku || [];
@@ -57,7 +58,7 @@ export function renderSkuSection(container, state) {
                 </div>`
               : `<div class="sku-thumb-box is-empty" data-act="sku-pick-pic" data-index="${idx}" title="点击选择 SKU 预览图">+</div>`}
           </td>
-          <td><input class="sku-cell-input code" type="text" data-sku-field="sku_id" data-index="${idx}" value="${esc(row.sku_id || "")}" placeholder="SKU编码"></td>
+          <td><input class="sku-cell-input code" type="text" data-sku-field="sku_id" data-index="${idx}" value="${esc(row.sku_id || "")}" placeholder="填写货号" aria-label="第 ${idx+1} 行 SKU 货号" maxlength="120"></td>
           ${specCells}
           <td data-sku-col="price"><input class="sku-cell-input" type="text" data-sku-field="sku_price" data-index="${idx}" value="${esc(row.sku_price ?? "")}" placeholder="0.00"></td>
           <td data-sku-col="stock"><input class="sku-cell-input" type="text" data-sku-field="sku_stock" data-index="${idx}" value="${esc(stockVal)}" placeholder="未确认"></td>
@@ -98,13 +99,17 @@ export function renderSkuSection(container, state) {
 
     ${dims.length ? `<div class="spec-groups">${dimBoxes}</div>` : ""}
 
+    ${state.draft.sale_terms?salesMarkup(state.draft):`<div class="sku-terms">
+      <label>销售单位<input data-field="unit" maxlength="20" placeholder="如 对、件" value="${esc(state.draft.unit || "")}"></label>
+      <label>起订量<input data-field="min_order" inputmode="numeric" placeholder="填写数量" value="${esc(state.draft.min_order ?? "")}"></label>
+    </div>`}
     <div class="sku-table-wrap">
       <table class="sku-table">
         <thead>
           <tr>
             <th>#</th>
             <th>预览图</th>
-            <th>SKU 编码</th>
+            <th>SKU 货号</th>
             ${specCols}
             <th><span class="sku-th-inline"><span>价格 (${sym})</span><button class="copy-first-pill" type="button" data-act="sku-copy-first" data-field="price">↓ 同首行</button></span></th>
             <th><span class="sku-th-inline"><span>库存</span><button class="copy-first-pill" type="button" data-act="sku-copy-first" data-field="stock">↓ 同首行</button></span></th>

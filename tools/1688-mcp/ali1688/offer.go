@@ -46,7 +46,21 @@ type OfferSKU struct {
 	Height OfferMeasure `json:"sku_height,omitempty"`
 }
 
+type OfferTerms struct {
+	Mode   string `json:"mode"`
+	Custom bool   `json:"custom"`
+	Prices []struct {
+		From  string `json:"from"`
+		Price string `json:"price"`
+	} `json:"prices"`
+	Dispatch []struct {
+		End  string `json:"end"`
+		Code string `json:"code"`
+	} `json:"dispatch"`
+}
+
 type OfferProduct struct {
+	Terms         *OfferTerms                    `json:"sale_terms,omitempty"`
 	Unit          string                         `json:"unit,omitempty"`
 	Process       string                         `json:"process,omitempty"`
 	PackedWeightG OfferMeasure                   `json:"packed_weight_g,omitempty"`
@@ -63,9 +77,10 @@ type OfferProduct struct {
 		Keywords    string   `json:"keywords"`
 	} `json:"listing_json"`
 	Shop struct {
-		Address  string `json:"send_address"`
-		Freight  string `json:"freight_template"`
-		Category string `json:"user_category"`
+		Address     string `json:"send_address"`
+		Freight     string `json:"freight_template"`
+		FreightType string `json:"freight_type,omitempty"`
+		Category    string `json:"user_category"`
 	} `json:"shop_config"`
 }
 type OfferRequest struct {
@@ -237,7 +252,17 @@ func newOfferPage(u *url.URL, in OfferRequest) bool {
 		}
 	}
 	if u.Host == "offer-new.1688.com" {
-		return u.Path == "/popular/publish.htm" && in.Mode == "draft" && q.Get("catId") == in.CatID
+		for key, value := range map[string]string{"operator": "new", "edit": "false", "isItemEdit": "false"} {
+			if q.Has(key) && (len(q[key]) != 1 || q.Get(key) != value) {
+				return false
+			}
+		}
+		for _, channel := range q["channelType"] {
+			if channel == "pcExcel" {
+				return false
+			}
+		}
+		return u.Path == "/popular/publish.htm" && q.Get("catId") == in.CatID
 	}
 	return u.Host == "offer.1688.com" && strings.HasPrefix(u.Path, "/offer/post/")
 }

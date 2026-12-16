@@ -16,12 +16,17 @@ import { renderMainStage, renderDetailSection } from "./view-media.js";
 import { libraryGroups, renderMediaMode, reviewScenes, stageUrls } from "./media-library.js";
 import { installMediaTools } from "./media-tools.js";
 import { renderSkuSection } from "./view-sku.js";
+import {renderDispatch} from "./trade-terms.js";
 import { renderHeaderSection, renderListingAndAttributes } from "./view-listing.js";
+import {categoryPicker,bindCategory} from "./field-picker.js";
+import {fieldsFor} from "./attribute-choices.js";
+import {categoryPath} from "../ali1688/categories.js";
 
 const $ = id => document.getElementById(id);
 const state = createStudioState();
 let api = null;
 let notes;
+let refreshLogistics;
 let openRequest = 0;
 let sse = null;
 let uploadTarget = "gallery";
@@ -290,6 +295,7 @@ function renderSideFooter() {
 }
 
 function renderWorkspace() {
+  refreshLogistics?.();
   renderAgentBadge();
   $("mobileNotes").disabled = !state.workspace;
   $("workspaceGrid").classList.toggle("no-product", !state.workspace);
@@ -310,6 +316,7 @@ function renderWorkspace() {
   renderSkuSection($("sec-sku"), state);
   renderDetailSection($("sec-detail"), state);
   renderListingAndAttributes($("sec-listing"), state);
+  renderDispatch($("sec-logistics"),state.draft,markDirty);
 }
 
 /* ==================== Data Loading & Server Actions ==================== */
@@ -325,11 +332,13 @@ async function loadQueue(autoSelect = false) {
   } else if (!state.workspace) renderWorkspace();
 }
 
-async function openProduct(platform, platformId) {
+async function openProduct(platform, platformId, fromEvent=false) {
   const request = ++openRequest;
   notes.sync();
-  const data = await api.getWorkspace(platform, platformId);
+  const data = await api.getWorkspace(platform, platformId,!state.attributeCatalog);
   if (request !== openRequest || state.disposed) return;
+  if (fromEvent && (state.dirty || state.saving)) return;
+  if (data.attribute_catalog) state.attributeCatalog=data.attribute_catalog;
   const changed = state.activeKey !== `${data.product.platform}:${data.product.platform_id}`;
   state.workspace = data;
   state.activeKey = `${data.product.platform}:${data.product.platform_id}`;
@@ -462,7 +471,7 @@ function openNewProductModal() {
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div class="field-block">
-          <span class="field-label">货号 / 商品 ID</span>
+          <span class="field-label">首个 SKU 货号（选填）</span>
           <input id="stNewCargo" class="s-input" type="text" placeholder="如 F-00221">
         </div>
         <div class="field-block">
@@ -475,8 +484,8 @@ function openNewProductModal() {
         </div>
       </div>
       <div class="field-block">
-        <span class="field-label">类目路径</span>
-        <input id="stNewCat" class="s-input" type="text" placeholder="如：饰品 > 耳饰 > 耳骨钉">
+        <label class="field-label" for="stNewCat">商品类目</label>
+        ${categoryPicker("stNewCat")}
       </div>
     `,
     {
@@ -487,6 +496,7 @@ function openNewProductModal() {
       `
     }
   );
+  bindCategory($("stNewCat"));
   $("btnNewCancel").onclick = closeModal;
   $("btnNewSubmit").onclick = async () => {
     const title = ($("stNewTitle").value || "").trim();
@@ -498,10 +508,11 @@ function openNewProductModal() {
       const data = await api.initProduct({
         platform,
         platform_id: cargo || ("stu_" + Date.now().toString(36)),
-        cargo_number: cargo || undefined,
+        ...(cargo?{sku:[{sku_id:cargo,sku_stock:null}]}:{}),
         product_name: title,
-        product_category: category,
-        attributes_json: [{ name: "材质", value: "" }, { name: "工艺", value: "" }]
+        product_category: categoryPath(category),
+        category_id: category || undefined,
+        attributes_json: []
       });
       closeModal();
       await loadQueue();
@@ -516,7 +527,7 @@ function openNewProductModal() {
 
 function openPasteAttrsModal() {
   openModal(
-    "批量粘贴解析属性键值对",
+    "批量粘贴商品属性",
     `
       <div style="font-size:12px;color:var(--text-2);line-height:1.6;">
         每行一条，支持中英文冒号或制表符分隔，例如：<code>材质: ASTM F136 钛钢</code>
@@ -539,7 +550,20 @@ function openPasteAttrsModal() {
       if (!line) continue;
       const m = /^([^:：\t]+)[:：\t]\s*(.*)$/.exec(line);
       if (m) {
-        state.draft.attributes_json.push({ name: m[1].trim(), value: m[2].trim() });
+        const name=m[1].trim(), value=m[2].trim();
+        const prior=state.draft.attributes_json.find(a=>a.name===name);
+        const {fields,extra,limit}=fieldsFor(state);
+        const field=fields.find(f=>f.aliases.includes(name));
+        if (field?.uiType==="input" && value.length>field.maxLength) {
+          showToast(name+"最多可填写 "+field.maxLength+" 个字符","warn");continue;
+        }
+        if (!prior && !field && extra.length>=limit) {showToast("自定义属性已达到上限","warn");continue;}
+        if (field?.custom===false && !(field.multiple?value.split(/[、，,]/):[value]).every(v=>field.values.includes(v.trim()))) {
+          showToast("请从当前类目的选项中选择"+name,"warn");continue;
+        }
+        if (name==="货号") state.draft.cargo_number=value;
+        else if (prior) prior.value=value;
+        else state.draft.attributes_json.push({name,value});
         added += 1;
       }
     }
@@ -547,7 +571,7 @@ function openPasteAttrsModal() {
     closeModal();
     markDirty();
     renderListingAndAttributes($("sec-listing"), state);
-    showToast(`已追加 ${added} 条属性键值对`, "ok");
+    showToast(`已更新 ${added} 项商品属性`, "ok");
   };
 }
 
@@ -1040,9 +1064,12 @@ function bindEvents() {
         renderSkuSection($("sec-sku"), state);
       });
     } else if (act === "attr-add") {
+      const {extra,limit}=fieldsFor(state);
+      if (extra.length>=limit) return;
       state.draft.attributes_json.push({ name: "", value: "" });
       markDirty();
       renderListingAndAttributes($("sec-listing"), state);
+      $("sec-listing").querySelector(".prop-custom:last-child input")?.focus();
     } else if (act === "attr-del") {
       state.draft.attributes_json.splice(Number(btn.dataset.index), 1);
       markDirty();
@@ -1067,6 +1094,7 @@ function bindEvents() {
     }
   });
 
+  $("sec-listing").addEventListener("studio-attribute",markDirty);
   // Delegated inline editing inputs
   document.addEventListener("input", (e) => {
     const el = e.target;
@@ -1120,6 +1148,15 @@ function bindEvents() {
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!state.draft) return;
+    if (el.id==="stProductCategory") {
+      state.draft.category_id=el.value;
+      state.draft.product_category=categoryPath(el.value);
+      renderSkuSection($("sec-sku"),state);
+      refreshLogistics?.();
+      renderHeaderSection($("sec-listing-head"),state);
+      markDirty();
+      renderListingAndAttributes($("sec-listing"),state);
+    }
     if (el.dataset.skuOptDim !== undefined) {
       const dIdx = Number(el.dataset.skuOptDim);
       const vIdx = Number(el.dataset.skuOptIdx);
@@ -1235,7 +1272,19 @@ function connectLiveSse() {
   if (sse) { try { sse.close(); } catch (_) {} sse = null; }
   sse = api.connectEvents({
     onEvent(ev) {
-      if (!ev || ev.resource !== "studio") return;
+      if (ev?.resource==="ali1688" && ev.action==="listing_module") {
+        const p=state.workspace?.product;
+        if (p && ev.ids?.[0]) {
+          api.getWorkspace(p.platform,p.platform_id,true).then(data=>{
+            if (state.disposed || state.workspace?.product!==p || data.product.version!==p.version) return;
+            state.attributeCatalog=data.attribute_catalog;
+            state.workspace.attribute_options=data.attribute_options;
+            renderListingAndAttributes($("sec-listing"),state);
+          }).catch(()=>{});
+        }
+        return;
+      }
+      if (!ev || !["studio","product"].includes(ev.resource)) return;
       const [evPlat, evId] = Array.isArray(ev.ids) ? ev.ids : [];
       const evKey = evPlat && evId ? `${evPlat}:${evId}` : "";
 
@@ -1249,15 +1298,15 @@ function connectLiveSse() {
         return;
       }
 
-      if (ev.action === "stage_ready" || ev.action === "product_initialized") {
+      if (["stage_ready","product_initialized","product_saved","created","updated","restored"].includes(ev.action)) {
         if (state.saving && evKey === state.activeKey) return;
         loadQueue(!state.activeKey).catch(() => {});
         if (evKey && evKey === state.activeKey) {
           if (state.dirty) {
             showToast(`CLI 刚更新了「${ev.step || "商品"}」，你有未保存修改，请点击右上刷新合并`, "warn");
           } else {
-            openProduct(evPlat, evId).then(() => {
-              showToast(`CLI 新产出已就绪：${ev.summary || ev.step}`, "ok");
+            openProduct(evPlat, evId,true).then(() => {
+              if (!state.dirty) showToast(`CLI 已更新${ev.summary || ev.step || "商品资料"}`, "ok");
             }).catch(() => {});
           }
         }
@@ -1305,7 +1354,7 @@ async function bootstrap() {
 
   $("stBoot").hidden = true;
   $("stApp").hidden = false;
-  installShopPanels({state,notes,showToast});
+  refreshLogistics=installShopPanels({state,notes,showToast});
   if (matchMedia("(max-width: 960px)").matches) setMobilePane();
 }
 

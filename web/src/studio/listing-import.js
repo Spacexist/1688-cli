@@ -1,3 +1,23 @@
+// Only suggest missing fields. Pricing, stock, titles and SKU combinations stay
+// with each product. Use the same versioned snapshot API as imported templates.
+export function manualTemplate(shop,cat,name,description,attributes) {
+  const id=name.trim(), fields={};
+  if (!id) throw Error("请填写模板名称。");
+  if (description.trim()) fields.description=description.trim();
+  for (const row of attributes.split(/\r?\n/)) {
+    if (!row.trim()) continue;
+    const match=/^([^:：]+)[:：](.+)$/.exec(row);
+    const label=match?.[1].trim(), value=match?.[2].trim();
+    if (!label || !value || !/^[\p{L}\p{N}（）() _-]{1,60}$/u.test(label) || value.length>600)
+      throw Error("属性请按每行一项填写，如 风格：简约。");
+    if (Object.hasOwn(fields,"attr."+label)) throw Error("属性重复，请核对"+label+"。");
+    fields["attr."+label]=value;
+  }
+  if (!Object.keys(fields).length) throw Error("请填写通用属性或详情说明。");
+  const now=new Date().toISOString();
+  return {shop,cat_id:cat,id,fields,captured:now,modified:now};
+}
+
 // Reduce local editor exports to plain, reviewable suggestions. Never forward
 // component markup, original URLs, credentials or unrelated shops/categories.
 export function snapshotChoices(data,shop,cat) {

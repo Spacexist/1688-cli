@@ -1,7 +1,10 @@
 const { ListingRepository } = require("../repositories/listing.repository");
 const { requireAuthContext } = require("../db/tenant-context");
 const { appError } = require("../kernel/errors");
-const { preview, digest, skuIssues } = require("./listing-preview");
+const { digest, skuIssues } = require("./listing-preview");
+const { ListingModules } = require("./listing-modules");
+const { assemble } = require("./listing-assembly");
+const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 const { draftUrl } = require("./ali1688-draft.service");
 
 const stale = () => appError("请按当前店铺、模板和商品版本重新核验草稿并逐款审批。", 409, "LISTING_APPROVAL_REQUIRED");
@@ -25,13 +28,15 @@ class ListingService {
     this.seller = seller;
     this.repo = seller.repository;
     this.events = new ListingRepository(this.repo?.db);
+    this.modules = new ListingModules(seller,this.events);
   }
 
   templates({shop_id, cat_id}, tenant) {
     const shop = this.seller.sellerShop(shop_id, tenant);
     const versions = this.events.history(tenant, shop_id, "template", cat_id);
     const {send_address, freight_template, album_name, album_id} = shop.publish_config;
-    return {shop_id, cat_id, versions, settings:{send_address, freight_template, album_name, album_id}, online:false};
+    return {shop_id, cat_id, versions, settings:{send_address, freight_template, album_name, album_id}, online:false,
+      modules:this.modules.get({shop_id,cat_id},tenant)};
   }
 
   select(input, tenant) {
@@ -47,9 +52,25 @@ class ListingService {
     });
   }
 
-  preview(product, shop, cat) {
+  preview(product, shop, cat, choice) {
     const selected = this.events.history(shop.tenant_id, shop.id, "template", cat)[0];
-    return preview(product, shop, cat, selected);
+    const modules=this.modules.load(shop,cat,choice?.content_id);
+    const parent=product.attributes_json.find(a=>(a.name??a.Name)==="流行元素分类");
+    const value=parent?.value || parent?.Value || selected?.snapshot?.fields?.["attr.流行元素分类"] || modules.category?.attributes?.["流行元素分类"];
+    if (value && modules.rules?.attributes.some(a=>a.id==="p-275934765")) {
+      modules.parent=value;
+      modules.linked=this.events.module(shop.tenant_id,null,"rules",digest([cat,modules.rules.signature,value]));
+    }
+    const result=assemble(product,shop,cat,selected,modules,choice);
+    const t=product.sale_terms;
+    if (t) {
+      for (const message of Object.values(tradeErrors(t,product.unit)))
+        result.blockers.push({code:"TRADE_INVALID",message});
+      if (t.mode==="quantity" && (product.min_order!==Number(t.prices[0].from) ||
+          product.sku.some(row=>Number(row.sku_price)!==Number(t.prices[0].price))))
+        result.blockers.push({code:"TIER_CONFLICT",message:"区间报价与本店的起订量或单价不一致，请核对。"});
+    }
+    return result;
   }
 
   // Reconstruct the exact offer from current records, never from a caller's approval fields.
@@ -57,7 +78,7 @@ class ListingService {
     const {product_platform,product_platform_id,cat_id,cargo_number,payload:p} = task;
     const product = this.seller._publishProduct(product_platform, product_platform_id,
       {cat_id,cargo_number,version:p.product_version,min_order:p.min_order});
-    const now = this.preview(product, shop, cat_id);
+    const now = this.preview(product, shop, cat_id, p.listing_choice);
     if (!p.product_version || !p.shop_binding || p.final_digest !== now.payload.final_digest || now.blockers.length) throw stale();
     return now.payload;
   }
@@ -76,7 +97,7 @@ class ListingService {
           const p = this.current(task,shop);
           this.seller._checkMinimumOrder(p,"live");
           if (!task.cargo_number || !p.unit || !p.min_order || !p.gallery_image_urls.length ||
-              !p.sku.length || skuIssues(p.sku).length || !p.process || !p.packed_weight_g)
+              !p.sku.length || skuIssues(p.sku).length)
             throw appError("请补齐货号、主图、单位、起订量、规格和待核实资料",409,"LISTING_INCOMPLETE");
         }
         return {target:task.id,...row, draft_id:task.draft_id, batch_id:task.batch_id, version:task.payload.product_version};
@@ -171,6 +192,7 @@ class ListingService {
         cat_id:task.cat_id, mode:task.mode, sku_count:p.sku?.length || 0, sku:p.sku, min_order:p.min_order, unit:p.unit,
         gallery:p.gallery_image_urls, details:p.detail_image_urls, template_id:p.template_id, template_version:p.template_version,
         template_diff:p.template_diff, freight_template:p.shop_config?.freight_template, asset_digest:p.asset_digest,
+        listing_choice:p.listing_choice,listing_modules:p.listing_modules,sale_terms:p.sale_terms,
         retries:p.retries, request_key:p.request_key, final_digest:p.final_digest, unverified:p.unverified, approval, decisions, receipts, group,
         platform_status:sellerRecord?.source==="live" && sellerRecord.updated_at >= task.created_at ? sellerRecord.status : null,
         status, stage:task.stage, error_code:task.error_code, error_message:task.error_message, updated_at:task.updated_at,

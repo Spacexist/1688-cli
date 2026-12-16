@@ -35,7 +35,12 @@ const productListingSchema = z.strictObject({
 });
 
 const productFactsSchema = z.object({
-  cargo_number: z.string().trim().min(1).max(80).optional(),
+  sale_terms:z.strictObject({
+    mode:z.enum(["quantity","sku"]),custom:z.boolean(),
+    prices:z.array(z.strictObject({from:z.string().max(10),price:z.string().max(12)})).min(1).max(3).optional(),
+    dispatch:z.array(z.strictObject({end:z.string().max(10),code:z.string().max(24)})).min(1).max(3)
+  }).refine(t=>t.mode!=="quantity" || !!t.prices?.length).optional(),
+  cargo_number: z.string().trim().min(1).max(80).nullable().optional(),
   category_id: z.string().trim().regex(/^[1-9]\d{0,19}$/).optional(),
   min_order: z.number().int().positive().max(2147483647).optional(),
   unit: z.string().trim().min(1).max(20).optional(),
@@ -43,14 +48,14 @@ const productFactsSchema = z.object({
   packed_weight_g: z.number().positive().nullable().optional()
 });
 
-// The pending list is derived from this version's facts, never supplied by a client.
+// Shipping and attribute requirements depend on the selected shop and category.
 function productFacts(record) {
   const result = {};
   for (const key of Object.keys(productFactsSchema.shape)) {
     if (record[key] !== undefined) result[key] = record[key];
   }
   if (result.cargo_number || "process" in result || "packed_weight_g" in result) {
-    result.unverified = ["process", "packed_weight_g"].filter(key => !result[key]);
+    result.unverified = [];
   }
   return result;
 }

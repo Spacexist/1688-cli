@@ -134,6 +134,22 @@ async function downloadSupplierImage(source, options = {}) {
       failure_url: url.toString()
     });
   }
+  return downloadPublicImage(url, options);
+}
+
+// Offer readback and upload only accept original files on the Alibaba CDN.
+// Keep this allowlist independent of the provider/AI download policy.
+async function downloadOfferImage(source, signal) {
+  const url = new URL(source);
+  if (url.protocol !== "https:" || url.username || url.password || url.port ||
+      !/\.(?:alicdn|aliimg)\.com$/.test(url.hostname)) {
+    throw downloadError("仅支持阿里图片原图地址。", "IMAGE_SOURCE_BLOCKED");
+  }
+  return downloadPublicImage(url, {timeoutMs:12000, signal});
+}
+
+async function downloadPublicImage(url, options) {
+  const host = url.hostname;
   const lookup = options.lookup || dns.lookup;
   const addresses = await lookup(host, { all: true, verbatim: true });
   if (!addresses.length || addresses.some(row => !isAllowedDownloadAddress(row.address, options))) {
@@ -232,6 +248,7 @@ async function downloadSupplierImage(source, options = {}) {
 }
 
 module.exports = {
+  downloadOfferImage,
   downloadSupplierImage,
   isPublicAddress,
   isProxyFakeIpAddress,

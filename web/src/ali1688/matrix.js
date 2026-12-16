@@ -1,3 +1,5 @@
+import {categoryLabel} from "./categories.js";
+
 // The editor stays untouched. Only this preview holds shop-specific selling terms.
 export function renderComparison(plan, esc) {
   const rows = plan.report.items;
@@ -7,8 +9,14 @@ export function renderComparison(plan, esc) {
     <p>价格和库存仅作用于对应店铺。保存后停在草稿核验。</p>
     <div class="matrix-rows">${rows.map((r,i) => `<article>
       <strong>${esc(r.shop_name || "店铺不可用")} · ${esc(r.cargo_number || r.title)} · v${r.version}</strong>
-      <div>${esc(r.template || "未选模板")}　类目 ${esc(r.cat_id)}　起订 ${r.min_order ?? "待补"}
+      <div>${esc(r.template || "未选模板")}　类目 ${esc(categoryLabel(r.cat_id) || "未设置")}　起订 ${r.min_order ?? "待补"}
         <br>运费 ${esc(r.freight || "未设置")}　主图 ${r.main_images} · 详情 ${r.detail_images} · 规格图 ${r.sku_image_count}</div>
+      ${r.freight_options?.length?`<label>本店运费 <select data-rate-row="${i}"><option value="">请选择</option>
+        ${r.freight_options.map(f=>`<option value="${esc(f.id)}" ${f.id===r.freight?"selected":""}>${esc(f.name)} · #${esc(f.id)}${f.weight?" · 计重":""}</option>`).join("")}
+        </select></label>`:""}
+      ${r.listing_modules?`<label>白底图 <select data-white-row="${i}"><option value="">未标记</option>
+        ${Array.from({length:r.main_images},(_,j)=>`<option value="${j}" ${r.listing_choice?.white_index===j?"selected":""}>第 ${j+1} 张排最后</option>`).join("")}
+        </select></label>`:""}
       <details><summary>素材与顺序</summary>${(r.images || []).map(ref =>
         `<div>${esc(({gallery:"主图",detail:"详情",sku:"规格图"})[ref.usage])} ${esc(ref.sku_id)} #${ref.position} · ${esc(ref.digest.slice(0,12))}</div>`).join("")}</details>
       ${(r.skus || []).map((s,j) => `<div class="matrix-sku">
