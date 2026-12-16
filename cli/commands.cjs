@@ -154,6 +154,9 @@ async function execute(args, {studioOnly = false} = {}) {
     const help = studioOnly ? "星绘空间 · 精编版    starspace <命令> [--json]\n\n" + studioUsage : usage;
     if(args[0]==="listing")return {kind,data:{help:consoleCli.help+"\n"+[
       '  listing --action draft --file draft.json --apply --wait --timeout 300 --json',
+      '  listing --action publish --file approved.json --apply --wait --json   提交已审批版本，需 confirm=true 和 final_digest',
+      '  listing --action release --file release.json --apply --timeout 300 --json   已授权单款，依次建草稿、核验、审批、正式提交',
+      '  release 使用单店单款 shop_ids、products（含 version 和 final_digest）、request_key、approve_verified_draft=true 和 confirm=true。',
       '  draft.json 示例 {"shop_ids":[1],"products":[{"platform":"1688","platform_id":"A1","version":1}],"mode":"draft","request_key":"A1-v1-draft"}',
       '  单店新建草稿默认按后台上限并发，初始为 5。可传 "draft_concurrency":2 降低本批并发。',
       '  也可传旧格式 items，逐款提供 shop_ids、product_platform、product_platform_id、version、final_digest。',

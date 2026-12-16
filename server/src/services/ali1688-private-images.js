@@ -1,5 +1,4 @@
 "use strict";
-const {setTimeout:delay}=require("node:timers/promises");
 const {appError}=require("../kernel/errors");
 const {inspectImage}=require("./image-content");
 const fail=()=>appError("请检查店铺图片管家、不公开相册容量及图片上传结果。",409,"PUBLISH_FORM_INVALID");
@@ -10,7 +9,9 @@ function cacheFile(binding,album,sha) {
   return path.resolve(process.env.STORAGE_ROOT,"runtime","offer-images",key);
 }
 
-async function openPicker(page) {
+const {runUploadWorkers}=require("./ali1688-upload-pool");
+
+async function pickerUrl(page) {
   const picker=await page.run(async()=>{
     const first=document.querySelector(".picture-sort-item .picture-hover-wrap .picture-cover-content");
     if(!first)return null;
@@ -21,25 +22,45 @@ async function openPicker(page) {
       await new Promise(r=>setTimeout(r,150));
     }
   });
-  if(!picker||new URL(picker).pathname!=="/album/picman/picker.htm")throw fail();
-  await page.navigate(picker);
-  const selected=await page.run(async()=>{
-    for(let i=0;i<50;i++){
-      const el=[...document.querySelectorAll("li,a,button,span,div")].find(e=>!e.children.length&&e.innerText?.trim()==="我的电脑");
-      if(el){el.click();return true;}
-      await new Promise(r=>setTimeout(r,150));
-    }
-  });
-  if(!selected)throw fail();
-  await delay(1100);
-  await page.check();
+  if(!picker || new URL(picker).origin!=="https://picman.1688.com" ||
+     new URL(picker).pathname!=="/album/picman/picker.htm")throw fail();
+  return picker;
 }
 
-async function upload(page, file, album, sha) {
-  let id,done=false;
+async function openPicker(page,picker) {
+  await page.navigate(picker);
+  const selected=await page.run(async()=>{
+    let clicked=false;
+    for(let i=0;i<75;i++){
+      if(!clicked){
+        const el=[...document.querySelectorAll("li,a,button,span,div")].find(e=>!e.children.length&&e.innerText?.trim()==="我的电脑");
+        if(el){el.click();clicked=true;}
+      }
+      if(clicked && document.querySelector(".uploader input[type=file]") &&
+          [...document.querySelectorAll("select")].some(s=>s.offsetHeight && s.options.length))return true;
+      await new Promise(r=>setTimeout(r,120));
+    }
+    return false;
+  });
+  await page.check();
+  if(!selected)throw fail();
+}
+
+async function upload(page,file,album,sha) {
+  let id,invalid=false,timer;
+  const done=Promise.withResolvers();
+  page.onBlocked=()=>done.resolve(false);
   page.onNetwork=(method,p)=>{
-    if(method==="Network.responseReceived" && p.response.url.split("?")[0]==="https://picman.1688.com/album/ajax/image_upload_ajax.json" && p.response.status===200)id=p.requestId;
-    if(method==="Network.loadingFinished" && id && id===p.requestId)done=true;
+    if(method==="Network.responseReceived" &&
+        p.response.url.split("?")[0]==="https://picman.1688.com/album/ajax/image_upload_ajax.json"){
+      if(id || p.response.status!==200 || p.response.fromDiskCache || p.response.fromServiceWorker){
+        invalid=true;done.resolve(false);
+      }else id=p.requestId;
+    }
+    if(id && id===p.requestId){
+      if(method==="Network.loadingFinished")done.resolve(true);
+      if(method==="Network.loadingFailed")done.resolve(false);
+    }
   };
   try{
     const selected=await page.run(async(file,album,sha)=>{
@@ -48,12 +69,14 @@ async function upload(page, file, album, sha) {
       const s=selects[0];
       const ops=[...s.options].filter(o=>o.parentNode.label==="不公开" && o.title===album && !o.disabled && !o.innerText.includes("已满"));
       if(ops.length!==1)return false;
-      s.value=ops[0].value;
-      s.dispatchEvent(new Event("change",{bubbles:true}));
-      await new Promise(r=>setTimeout(r,400));
-      if(s.selectedOptions[0]!==ops[0] || document.querySelector("input[type=checkbox]:checked"))return false;
+      if(s.selectedOptions[0]!==ops[0]){
+        s.value=ops[0].value;
+        s.dispatchEvent(new Event("change",{bubbles:true}));
+        await new Promise(r=>setTimeout(r,400));
+      }
+      if(!s.isConnected || s.selectedOptions[0]!==ops[0] || document.querySelector("input[type=checkbox]:checked"))return false;
       const field=document.querySelector(".uploader input[type=file]");
-      if(!field)return false;
+      if(!field || field.disabled)return false;
       const dt=new DataTransfer();
       const bytes=Uint8Array.from(atob(file.Data),c=>c.charCodeAt(0));
       dt.items.add(new File([bytes],sha.slice(0,20)+(file.Mime==="image/png"?".png":".jpg"),{type:file.Mime}));
@@ -61,61 +84,89 @@ async function upload(page, file, album, sha) {
       return true;
     },file,album,sha);
     if(!selected)throw fail();
-    for(let i=0;i<100&&!done;i++)await delay(250);
+    timer=setTimeout(()=>done.resolve(false),25000);
+    const ok=await done.promise;
     await page.check();
-    if(!done)throw fail();
+    if(!ok || invalid)throw fail();
     const r=await page.send("Network.getResponseBody",{requestId:id});
     const data=JSON.parse(r.base64Encoded?Buffer.from(r.body,"base64").toString():r.body);
-    if(data.result!=="success"||data.imgUrls?.length!==1)throw fail();
+    if(invalid || data.result!=="success"||data.imgUrls?.length!==1)throw fail();
     const u=new URL(data.imgUrls[0],"https://picman.1688.com");
-    if(!/^https:\/\/cbu\d+\.alicdn\.com\/[A-Za-z0-9/_.!-]+$/.test(u.href))throw fail();
+    if(!validUrl(u.href))throw fail();
     return u.href;
-  }finally{page.onNetwork=null;}
+  }finally{clearTimeout(timer);page.onNetwork=null;page.onBlocked=null;}
 }
 
-// Sharing is limited to identical files in the same account and private album.
 const pendingUploads=new Map();
-async function uploadImages(page,images,album,binding,verify,log,white){
-  if(!album||!binding)throw fail();
-  const mapped={};
-  let count=0,cached=0;
-  const total=Object.keys(images).length;
-  log("image_plan",{total});
-  for(const [key,file] of Object.entries(images)){
-    const start=Date.now();
+const validUrl=url=>/^https:\/\/cbu\d+\.alicdn\.com\/[A-Za-z0-9/_.!-]+$/.test(url);
+
+function planImages(images,album,binding,white){
+  return Object.entries(images).map(([key,file])=>{
     const {width,height,sha256,bytes}=inspectImage(Buffer.from(file.Data,"base64"));
     if(bytes>5*1024*1024 || !["image/png","image/jpeg"].includes(file.Mime))throw fail();
     if(key===white && (bytes>=5*1024*1024 || width!==height || width<800))
       throw appError("白底图需为正方形，边长至少 800 像素且小于 5 MB。",409,"PUBLISH_FORM_INVALID");
-    const filePath=cacheFile(binding,album,sha256);
-    let url;
-    if(filePath && fs.existsSync(filePath)){
-      const saved=fs.readFileSync(filePath,"utf8");
-      if(/^https:\/\/cbu\d+\.alicdn\.com\/[A-Za-z0-9/_.!-]+$/.test(saved))url=saved;
+    const path=cacheFile(binding,album,sha256);
+    const saved=path && fs.existsSync(path) && fs.readFileSync(path,"utf8");
+    return {key,file,width,height,sha256,path,url:validUrl(saved)?saved:null,
+      identity:JSON.stringify([binding,album,sha256])};
+  });
+}
+
+async function uploadImages(page,images,album,binding,verify,log,white){
+  if(!album||!binding)throw fail();
+  const mapped={},plan=planImages(images,album,binding,white);
+  const total=plan.length,owned=[],start=Date.now();
+  let count=0,cached=0,started=0;
+  log("image_plan",{total});
+
+  // Reserve all misses before awaiting anything. Followers wait outside the pool,
+  // so two products sharing the same photos never block one another's workers.
+  const results=Promise.allSettled(plan.map(async item=>{
+    const {key,width,height,identity}=item;
+    let url=item.url,hit=true;
+    if(!url){
+      let pending=pendingUploads.get(identity);
+      if(!pending){
+        item.done=Promise.withResolvers();
+        pending=item.done.promise;
+        pendingUploads.set(identity,pending);
+        owned.push(item);
+        hit=false;
+      }
+      url=await pending;
     }
-    const keyOfUpload=JSON.stringify([binding,album,sha256]);
-    const pending=pendingUploads.get(keyOfUpload);
-    if(!url && pending)url=await pending;
-    const hit=Boolean(url);
-    if(!hit){
-      const work=(async()=>{
-        if(!count)await openPicker(page);
-        await verify();
-        log("image_upload",{count:count+1});
-        const uploaded=await upload(page,file,album,sha256);
-        if(filePath){
-          fs.mkdirSync(path.dirname(filePath),{recursive:true});
-          fs.writeFileSync(filePath,uploaded,{mode:0o600});
-        }
-        return uploaded;
-      })();
-      pendingUploads.set(keyOfUpload,work);
-      try{url=await work;count++;}
-      finally{pendingUploads.delete(keyOfUpload);}
-    }else cached++;
-    log(hit?"image_cached":"image_uploaded",{total,cached,uploaded:count,item_ms:Date.now()-start});
+    if(hit)cached++;else count++;
+    log(hit?"image_cached":"image_uploaded",{total,cached,uploaded:count,item_ms:Date.now()-(item.start||start)});
     mapped[key]={url,imageWidth:width,imageHeight:height,scale:1};
+  }));
+  try{
+    if(owned.length){
+      const picker=await pickerUrl(page);
+      await runUploadWorkers(binding,owned.slice(),action=>page.withUploadPage(async worker=>{
+        await openPicker(worker,picker);
+        return action(worker);
+      }),async(worker,item,stopped)=>{
+        item.start=Date.now();
+        await verify(worker);
+        if(stopped())return;
+        log("image_upload",{count:++started});
+        const url=await upload(worker,item.file,album,item.sha256);
+        if(item.path){
+          fs.mkdirSync(path.dirname(item.path),{recursive:true});
+          fs.writeFileSync(item.path,url,{mode:0o600});
+        }
+        item.done.resolve(url);
+      });
+    }
+    const failed=(await results).find(r=>r.status==="rejected");
+    if(failed)throw failed.reason;
+    return {mapped,count};
+  }catch(error){
+    for(const item of owned)item.done.reject(error);
+    throw error;
+  }finally{
+    for(const item of owned)pendingUploads.delete(item.identity);
   }
-  return {mapped,count};
 }
 module.exports={uploadImages,cacheFile};

@@ -579,7 +579,7 @@ test("seller CLI only delivers after a later, same-tenant, same-shop, exact-ID l
 
 async function singleShop(t,count) {
   const {app,actor,wait} = await setup(t);
-  const {api,cli,shop} = await actor("listing_owner");
+  const {api,cli,shop,bridgeEnv} = await actor("listing_owner");
   const seller = app.locals.ali1688, sent = [];
   seller.shopClient.publishOffer = async (_,req) => {
     const n = Number(req.cargo_number.slice(1));
@@ -619,8 +619,28 @@ async function singleShop(t,count) {
     assert.equal((await api("1688/review_listing",body)).replayed,true);
     await api("1688/review_listing",{...body,rows:[{...rows[0],reason:"changed"}]},409);
   };
-  return {seller,shop,products,api,cli,center,submit,decide,sent,actor};
+  return {seller,shop,products,api,cli,center,submit,decide,sent,actor,bridgeEnv};
 }
+
+test("CLI release uses real approval, delivery and submit services once for a single authorized version",async t=>{
+  const {shop,products,cli,sent,bridgeEnv}=await singleShop(t,1);
+  const target={platform:"1688",platform_id:products[0].product_platform_id,version:1};
+  const prepared=await cli("ali1688_prepare_publish",{shop_ids:[shop],products:[target]});
+  const file=path.join(bridgeEnv.STARSPACE_ASSET_DIR,"release.json");
+  fs.writeFileSync(file,JSON.stringify({shop_ids:[shop],products:[{...target,final_digest:prepared.items[0].final_digest}],
+    approve_verified_draft:true,confirm:true,request_key:"authorized-release"}));
+  const run=()=>require("../../cli/commands.cjs").execute(["listing","--action","release","--apply","--file",file,
+    "--url",bridgeEnv.STARSPACE_URL,"--token",bridgeEnv.STARSPACE_TOKEN,"--json"],{studioOnly:true});
+  const {data}=await run();
+  assert.equal(data.draft_id,"1001");
+  assert.equal(data.delivery.items[0].offer_id,"2001");
+  assert.equal(data.delivery.items[0].status,"submitted");
+  assert.deepEqual(sent.map(r=>r.mode),["draft","live"]);
+  // A second invocation must not cause a new draft or publish action.
+  try{assert.equal((await run()).data.stopped_at,"draft");}
+  catch(error){assert.equal(error.code,"CLI_ARGUMENTS");}
+  assert.equal(sent.length,2);
+});
 
 test("five category drafts share one shop, respect the admin cap and preserve category receipts",async t=>{
   const {seller,shop,products,cli}=await singleShop(t,7);

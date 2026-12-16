@@ -33,6 +33,7 @@ class ShopPage {
       if (method === "Network.responseReceived") {
         if (params.response.status === 429) this.blocked = limited();
         if (params.type === "Document" && params.response.status === 403) this.blocked = verification();
+        if (this.blocked) this.onBlocked?.();
       }
       if (!this.blocked && method.startsWith("Network.")) this.onNetwork?.(method,params);
     };

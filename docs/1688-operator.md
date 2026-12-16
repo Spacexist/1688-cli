@@ -140,6 +140,37 @@ HTTP 创建返回 202 和 `data.run.id`，CLI 返回 `run.id`。查询传任务�
 
 管理后台「商品与 1688 矩阵 → 1688 店铺矩阵」可设置单店草稿上传并发，取值 1 到 5，默认 5。店铺按批次排队，单店批次内可以并发新建不同类目的草稿。CLI 和 HTTP 可以用 `draft_concurrency` 降低本批并发，超过后台值时按后台上限执行。保存配置后从下一批起生效。指定原草稿号、多店批次和正式上架保持店内串行。
 
+### 单店图片上传与已授权发品
+
+商品并发和图片并发分别控制。同一服务进程内，同一店铺账号的所有商品合用最多 4 个相册上传页。每页逐张接收本页的回执，商品编辑页保持打开。相同店铺、私有相册和原图摘要复用上传结果，全部命中缓存时不打开相册。上传异常会停止分配新图，等待在途上传结束，保留已确认的图片回执。
+
+任务首次读取卖家工作台后，同一任务最多在 30 秒内复用这次账号检查。每次复用都要核对工作区、店铺、浏览器和登录会话。会话变化或缺少识别信息时重新核验账号。写草稿和正式发布前仍要重新打开工作台、核对登录账号，并复核权限、版本和审批。任务结束后不复用会话标记。
+
+- 只存草稿继续使用 `listing --action draft`。没有正式发布授权时到此为止。
+- 已有逐款审批的商品使用 `listing --action publish --file approved.json --apply --wait --json`。支持原有 `items` 格式，也支持与草稿一致的 `shop_ids` 和 `products`，后者使用 `mode=publish`、`confirm=true` 和逐款 `final_digest`。
+- 只有事先明确授权同一店铺、单款商品、特定版本和预检摘要的草稿核验后审批与正式发布，才使用 `release`。它会实际写入平台。先通过 `ali1688_prepare_publish` 获取并核对 `final_digest`，在请求文件中填写该摘要和对应的版本。以下示例中的占位值不能直接提交。
+
+```json
+{
+  "shop_ids": [1],
+  "products": [
+    {"platform":"1688","platform_id":"示例款","version":3,"final_digest":"填入已核对的64位摘要"}
+  ],
+  "request_key": "单款唯一请求号",
+  "approve_verified_draft": true,
+  "confirm": true,
+  "verify_after_submit": true
+}
+```
+
+```powershell
+node tools/starspace.cjs listing --action release --file release.json --apply --timeout 300 --json
+```
+
+CLI 复用预检、建草稿、回读、审批、正式发布及交付查询服务。需要读取商品、读取店铺、发品和审批权限。可选的 `verify_after_submit` 还需要流量权限，由服务端在收到提交回执后同步卖家数据。CLI 收到 `submitted` 即可返回，只有 `seller_verified` 能证明已在售。
+
+请求号最多 110 个字符，分别派生 `-draft`、`-review` 和 `-publish`。每个批次的等待上限由 `--timeout` 指定。草稿超时、回读不符、命中原批次或审批回执不匹配时停止，不继续发品。看到 `stopped_at` 时检查原批次和审批记录。连接中断、缺少回执或结果未知时通过原批次回查，禁止换号重发。
+
 ### 第 4 步　保存草稿并读取回执
 
 1. **确认账号。** 核对当前工作区店铺与 `ali1688_get_shop_status` 返回的账号。未绑定或与目标账号不符时，任务暂停。只有显式调用 `ali1688_login_cdp` 或 `POST /api/v1/1688/cdp/:cdpId/login` 才可打开对应登录窗口。状态查询和回查使用后台标签页，服务托管的非 CDP 浏览器按无头模式启动。窗口就绪后仍需检查登录状态。遇到验证时由操作员在该店窗口完成。

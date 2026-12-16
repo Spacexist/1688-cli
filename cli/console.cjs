@@ -14,7 +14,7 @@ const matrix = {preview:"publish/preview", approve:"publish/approve", summary:"m
 const ops = ["shops","board","import","sync","schedule","watch","select","todo","preview","submit","update","export","admin","policy","account"];
 const after = ["draft","delivery","reconcile","retry"];
 const groups = {
-  listing:[...Object.keys(listing), ...after, "publish"],
+  listing:[...Object.keys(listing), ...after, "publish", "release"],
   ops,
   matrix:[...Object.keys(matrix), ...after],
   shop:["list","status","create","config","cdp","configure","login","cookies","clear-cookies","tasks","sync","remove"]
@@ -33,7 +33,8 @@ const help = [
   "  先预检再建草稿。单店 publish 与多店 approve 均为正式提交，须逐款授权、--apply 和请求内 confirm=true。",
   "  tool list | tool show --name <工具> | tool call --name <工具> [--file 请求.json]",
   "  工具按当前服务端授权发现。非只读 tool call 须 --apply，计费另加 --max-credits。",
-  "  草稿与交付查询可用 --wait，默认 300 秒，--timeout 最多 900 秒。查看 listing --help。"
+  "  草稿、单店发布与交付查询可用 --wait，默认 300 秒，--timeout 最多 900 秒。查看 listing --help。",
+  "  release 仅限已授权的单店单款版本。核验草稿后审批并正式发布，须 --apply、approve_verified_draft=true 和 confirm=true。"
 ].join("\n");
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -269,6 +270,55 @@ async function waitDelivery(client, initial, seconds, shopId) {
   }
 }
 
+// Explicit, single-version authorization only. Reuse the existing server actions
+// (including their scopes, signatures and queue), never infer approval from a draft.
+async function release(client,values,input) {
+  needApply(values);
+  confirmed(input);
+  needKey(input);
+  exact(input,["shop_ids","products","request_key","approve_verified_draft","confirm","verify_after_submit"]);
+  const {shop_ids,products}=input, key=input.request_key.trim();
+  const p=products?.[0];
+  if(input.approve_verified_draft!==true || key.length>110 ||
+      !Array.isArray(shop_ids) || shop_ids.length!==1 || !positive(shop_ids[0]) ||
+      !Array.isArray(products) || products.length!==1 || !p || !positive(p.version) ||
+      !p.platform || !p.platform_id || !digest(p.final_digest) ||
+      (input.verify_after_submit!==undefined && typeof input.verify_after_submit!=="boolean"))
+    invalid("须逐款授权核验后审批和正式发布，限单店单款，指定版本、final_digest 和不超过 110 字符的请求号。");
+  exact(p,["platform","platform_id","version","final_digest","cat_id","cargo_number","min_order","listing_options"]);
+  const seconds=numberOption(values.timeout??300,"等待秒数",1,900);
+  const caps=await catalog(client);
+  const required=["prepare_publish","publish_batch","review_listing","listing_preview","get_publish_delivery"];
+  if(input.verify_after_submit)required.push("reconcile_publish_batch");
+  if(!required.every(name=>caps.some(c=>c.name==="ali1688."+name)))invalid("缺少预检、审批、发布或回查权限，未提交。");
+  const prepared=await invoke(client,"ali1688_prepare_publish",{shop_ids,products});
+  const row=prepared?.items?.[0],shop_id=shop_ids[0];
+  if(prepared?.items?.length!==1 || !prepared.can_queue_draft || row?.shop_id!==shop_id ||
+     row.platform!==p.platform || row.platform_id!==p.platform_id || row.version!==p.version ||
+     row.final_digest!==p.final_digest || row.blockers?.length!==0 || row.live_only_blockers?.length!==0)
+    invalid("预检发现阻断或已授权内容发生变化，未建草稿。");
+  const batch=(mode,extra)=>runBatch(client,"listing",{...values,action:mode,wait:true,timeout:seconds},
+    {shop_ids,products,mode,request_key:key+"-"+mode,...extra});
+  const draft=await batch("draft",{});
+  const item=draft.delivery?.items?.[0],check=item?.draft_check;
+  if(draft.timed_out || draft.wait_error || draft.replayed || draft.delivery?.batch_id!==draft.batch_id ||
+     draft.delivery?.items?.length!==1 || item?.shop_id!==shop_id || item.product_platform!==p.platform ||
+     item.product_platform_id!==p.platform_id || item.product_version!==p.version ||
+     item.mode!=="draft" || item.status!=="draft" || item.stage!=="draft_verified" ||
+     !/^pt1688_[a-f0-9]{16}$/.test(item.task_id) || !/^[1-9]\d{0,23}$/.test(item.draft_id) ||
+     !check?.verified || !check.reopened || !check.checked_at || check.missing?.length!==0 || check.differences?.length!==0)
+    return {draft,stopped_at:"draft",published:false};
+  const review=await invoke(client,"ali1688_review_listing",{shop_id,request_key:key+"-review",
+    rows:[{task_id:item.task_id,final_digest:p.final_digest,decision:"approved"}]});
+  const decision=review?.events?.[0];
+  if(review?.events?.length!==1 || review.replayed || decision?.task_id!==item.task_id ||
+      decision.draft_id!==item.draft_id || decision.batch_id!==draft.batch_id || decision.version!==p.version ||
+      decision.decision!=="approved" || decision.final_digest!==p.final_digest)
+    return {draft,stopped_at:"review",published:false};
+  const live=await batch("publish",{confirm:true,verify_after_submit:input.verify_after_submit===true});
+  return {draft_batch_id:draft.batch_id,draft_id:item.draft_id,approval_id:decision.event_id,...live};
+}
+
 async function runBatch(client,kind,values,input) {
   const tool=kind==="tool call";
   const delivery=values.action==="delivery";
@@ -276,11 +326,14 @@ async function runBatch(client,kind,values,input) {
   if(values.timeout!==undefined && input.wait_seconds!==undefined)invalid("只选 --timeout 或 wait_seconds 其中一个。");
   const body={...input};
   delete body.wait_seconds;
-  const single=kind==="listing" && values.action==="draft" && ("shop_ids" in body || "products" in body);
+  const single=kind==="listing" && ["draft","publish"].includes(values.action) && ("shop_ids" in body || "products" in body);
   if(single){
-    if(!Array.isArray(body.shop_ids)||body.shop_ids.length!==1||body.multi_shop||body.confirm||
-        (body.mode!==undefined&&body.mode!=="draft")||"items" in body)invalid("单店草稿请指定一家店铺、products 和草稿模式。");
-    body.mode="draft";
+    needApply(values);
+    if(!Array.isArray(body.shop_ids)||body.shop_ids.length!==1||body.multi_shop||"items" in body||
+        (body.mode!==undefined&&body.mode!==values.action))invalid("请指定一家店铺、products 和相符的提交模式。");
+    if(values.action==="publish")confirmed(body);
+    else if(body.confirm)invalid("草稿不能带正式确认。");
+    body.mode=values.action;
   }
   let initial;
   if(tool||single){
@@ -349,10 +402,12 @@ async function execute(kind, values) {
   }
   const body = await readBody(values.file);
   const client = require("./studio.cjs").studioClient(values);
+  if(kind==="listing" && action==="release")return release(client,values,body);
   const publishTool=kind==="tool call" && ["ali1688_publish_batch","ali1688.publish_batch"].includes(values.name);
-  const supportsWait=publishTool || (["listing","matrix"].includes(kind) && ["draft","delivery"].includes(action));
+  const supportsWait=publishTool || (kind==="listing" && action==="publish") ||
+    (["listing","matrix"].includes(kind) && ["draft","delivery"].includes(action));
   if(supportsWait)return runBatch(client,kind,values,body);
-  if(values.timeout!==undefined || values.wait)invalid("--wait 和 --timeout 仅支持草稿、交付查询和 ali1688_publish_batch。");
+  if(values.timeout!==undefined || values.wait)invalid("--wait 和 --timeout 仅支持草稿、单店发布、交付查询和 ali1688_publish_batch。");
   if (kind.startsWith("tool ")) return tools(client,kind,values,body);
   if (kind === "shop") return shopAction(client,values,body);
   if (kind === "ops") {

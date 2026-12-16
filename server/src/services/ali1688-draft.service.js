@@ -47,10 +47,10 @@ class DraftService {
     }
   }
 
-  async login(task, shop) {
+  async login(task, shop, session) {
     this.assertBinding(task, shop);
     await this.seller._ensureBrowserReady(shop);
-    const login = await this.seller.clientFor(shop).checkLoginStatus(shop);
+    const login = await this.seller.clientFor(shop).checkLoginStatus(shop, session);
     if (login?.is_logged_in !== true || login.username !== shop.login_username) {
       throw appError("请先在该店铺登录原账号并检查登录状态。", 409, "LOGIN_REQUIRED");
     }
@@ -58,7 +58,7 @@ class DraftService {
     this.repo.updateShopStatus(shop.id, { login_status: "online", verified_at: new Date().toISOString() }, task.tenant_id);
   }
 
-  async inspect(task, shop, id) {
+  async inspect(task, shop, id, session) {
     this.assertBinding(task, shop);
     if (!draftUrl(id)) throw incomplete();
     this.seller.flow?.("reopen_draft",{task_id:task.id,shop_id:shop.id,tenant_id:task.tenant_id,draft_id:id});
@@ -67,7 +67,7 @@ class DraftService {
     const result = await client.checkDraft(shop, {
       mode: "draft", shop_id: shop.id, expected_username: shop.login_username,
       task_id: task.id, draft_id: id, cat_id: task.cat_id, cargo_number: task.cargo_number, product: task.payload
-    });
+    }, session);
     this.assertBinding(task, shop);
     if (result?.task_id !== task.id || result.shop_id !== shop.id || result.error || result.error_code) throw incomplete();
     if (result.complete === false || result.found !== true || typeof result.draft_id !== "string" || !draftUrl(result.draft_id) ||
@@ -102,10 +102,10 @@ class DraftService {
   }
 
   // A failed read cannot roll back a receipt or make a task eligible to submit again.
-  async recheck(task, shop, { connected = false, existingDraftId } = {}) {
+  async recheck(task, shop, { connected = false, existingDraftId, session } = {}) {
     try {
-      if (!connected) await this.login(task, shop);
-      const result = await this.inspect(task, shop, task.draft_id || task.payload.existing_draft_id || existingDraftId);
+      if (!connected) await this.login(task, shop, session);
+      const result = await this.inspect(task, shop, task.draft_id || task.payload.existing_draft_id || existingDraftId, session);
       if (!result) throw incomplete();
       return this.record(task, result, "reconciled");
     } catch (error) {
