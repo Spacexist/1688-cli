@@ -52,7 +52,7 @@ function syncChrome() {
   const subEl = document.getElementById("ovPageSub");
   if (titleEl) {
     titleEl.textContent = meta.title;
-    titleEl.hidden = store.activeNav === "dashboard";
+    titleEl.hidden = true;
   }
   if (subEl) subEl.textContent = meta.sub;
 

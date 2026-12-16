@@ -805,7 +805,7 @@ a { color: inherit; }
 }
 .drv-check:hover { border-color: #fafafa; transform: scale(1.06); }
 .drv-check.on { background: #fafafa; border-color: #fafafa; color: #09090b; }
-.drv-count-cell { font: 12px/1.8 var(--font-mono); color: var(--text-2); white-space: nowrap; }
+.drv-count-cell { font: 12px/1.8 var(--font-mono); color: var(--text-2); white-space: nowrap; min-width: 136px; }
 .drv-count-cell .ok strong { color: var(--ok); }
 .drv-count-cell .pick strong { color: var(--text-1); }
 .drv-prompt-box {
@@ -815,7 +815,7 @@ a { color: inherit; }
 }
 .drv-empty { padding: 40px 20px; text-align: center; display: grid; gap: 8px; }
 .drv-empty p { margin: 0; font-size: 12.5px; color: var(--text-3); }
-.drv-studio-btn { margin-top: 8px; width: 100%; justify-content: center; }
+.drv-studio-btn { display: flex; margin-top: 8px; width: 100%; justify-content: center; }
 
 /* ==================== 3-Tier Shop Polling Strip ==================== */
 .shop-poll-strip {
