@@ -2,6 +2,13 @@ const z = require("zod");
 const { scrapeTemplateSchema, updateScrapeTemplateSchema, runBatchTemplatesSchema } = require("../../schemas/ali1688.schemas");
 
 function registerCompetitors(registry, service) {
+  registry.register({
+    name:"ali1688.new_arrivals",module:"ali1688",title:"查看全站共享的竞对新品",
+    description:"仅读取服务器已保存的公开商品。支持今天、昨天、两天、历史、店铺域名和关键词，每页 30 款。",
+    scope:"account:read",risk:"read",idempotent:true,
+    inputSchema:require("../../schemas/ali1688.schemas").arrivalsQuery,
+    handler:query=>service.feed.list(query)
+  });
   const write = { module: "ali1688", feature: "allow_1688", scope: "ali1688:scrape", risk: "write", idempotent: false };
   const id = z.number().int().positive();
   registry.register({
@@ -13,7 +20,7 @@ function registerCompetitors(registry, service) {
   });
   registry.register({
     ...write, name: "ali1688.add_competitor", title: "添加竞对",
-    description: "Track a 1688 shop URL. Optional interval_hours 1/6/12/24 requires a bound shop_id. Default 0 is manual. Does not publish.",
+    description: "share_new=true 按北京时间采集今天和昨天上新的公开商品，默认每小时检查，需指定 shop_id。interval_hours=0 关闭定时。仅公开商品信息供全站用户查看。",
     inputSchema: scrapeTemplateSchema.strict(),
     handler: (input, ctx) => ({ competitor: service.createScrapeTemplate(input, ctx.tenantId) })
   });

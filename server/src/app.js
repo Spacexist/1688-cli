@@ -245,6 +245,8 @@ function createApp(appOptions) {
         runtimeDirectory: config.storage.runtimeDirectory
       });
   const ali1688Service = new Ali1688Service({
+    permanentProductsStore,
+    competitorImageReader: opts.competitorImageReader,
     flow,
     operationsReader: opts.operationsReader,
     repository: new Ali1688Repository({ db, encryptionMasterKey: config.security.encryptionMasterKey }),

@@ -217,6 +217,37 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
      return writes.join(",")
    });
   await visit("/overview.html");
+  await send("Emulation.setDeviceMetricsOverride",{width:1366,height:750,deviceScaleFactor:1,mobile:false});
+  const metrics=await evaluate("("+(async()=>{
+    const {store}=await import("/src/overview/store.js");
+    const {api}=await import("/src/overview/api.js");
+    const ar=await import("/src/overview/arrivals.js");
+    store.activeNav="sourcing";
+    const main=document.querySelector("#ovMain");
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const items=Array.from({length:30},(_,i)=>({offer_id:String(i),shop:"测试公司",listing:"耳钉 <script>",
+      price:"0",published:"2026-12-16 12:00",url:"https://detail.1688.com/offer/"+i+".html",image:"/1688/new-arrivals/images/"+i+".png"}));
+    const before=api.get;
+    api.get=async()=>({items,total:30,today:"2026-12-16"});
+    let active=0,peak=0,reads=0;
+    window.FashionClipAuth={fetch:async()=>{
+      reads++;peak=Math.max(peak,++active);await wait(20);active--;
+      return new Response(Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png"}});
+    }};
+    await ar.loadArrivals();
+    main.innerHTML=ar.renderArrivals();
+    ar.observeCovers(main);
+    for(let i=0;i<100 && (!reads||active||!main.querySelector(".ready"));i++)await wait(25);
+    const first=reads;
+    main.scrollTop=main.scrollHeight;
+    for(let i=0;i<100 && reads<=first;i++) await wait(25);
+    const result={first,peak,reads,unsafe:!!main.querySelector("script"),overflow:main.scrollWidth>main.clientWidth};
+    ar.disposeArrivals();api.get=before;store.activeNav="dashboard";main.scrollTop=0;
+    return result;
+  })+")()");
+  assert.ok(metrics.first>0 && metrics.first<30 && metrics.reads>metrics.first && metrics.peak<=4 &&
+    !metrics.unsafe && !metrics.overflow,JSON.stringify(metrics));
+  t.diagnostic("Shared arrivals "+JSON.stringify(metrics));
   await evaluate("("+(async () => {
 		const {store}=await import("/src/overview/store.js");
 		const {renderDashboardView}=await import("/src/overview/views-dashboard.js");

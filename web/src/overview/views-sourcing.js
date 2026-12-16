@@ -15,6 +15,8 @@ function jobSummary(job) {
   const p = job.progress || {};
   if (job.error_message) return job.error_message;
   if (p.stage !== "completed") return p.stage || "排队中";
+  if (p.feed) return [p.scheduled?"自动检查":"手动检查", "新增 "+p.feed.added+" 款","更新 "+p.feed.changed+" 款",
+    p.feed.missing_date?"缺少日期 "+p.feed.missing_date+" 款":"",p.feed.pending_images?"待补图 "+p.feed.pending_images+" 款":""].filter(Boolean).join(" · ");
   const change = p.baseline ? "首次建档" : p.new_count != null ? "首次发现 " + p.new_count + " 款" : "";
   return [p.scheduled ? "定时" : "", "已采 " + (job.products?.length || 0) + " 款", change,
     p.ingest_enabled === false ? "仅预览" : "入库 " + (p.ingested_count || 0) + " 款",
@@ -43,7 +45,8 @@ export function renderSourcingView() {
   };
 
   return `
-    <!-- 1. Templatized Competitor Scrape Hub -->
+    <div class="ar-manage"><button type="button" class="ov-btn-secondary" data-ar-return>← 共享新品</button>
+      <span>公开新品全站可见 · 采集账号、备注和任务仅工作区可见</span></div>
     <section class="ov-card">
       <div class="ov-card-head">
         <div>
@@ -93,7 +96,7 @@ export function renderSourcingView() {
                   <span class="ov-badge">${esc(shopNameOf(t.shop_id))}</span>
                   <span class="ov-badge ov-mono">${t.max_pages}页 · ${t.max_products}款</span>
                   ${t.include_details ? `<span class="ov-badge info">含详情×${t.detail_limit}</span>` : ""}
-                  ${t.ingest_to_pool ? '<span class="ov-badge ok">自动保存</span>' : '<span class="ov-badge">仅预览</span>'}
+                  ${t.share_new ? '<span class="ov-badge ok">两日增量</span>' : t.ingest_to_pool ? '<span class="ov-badge ok">自动保存</span>' : '<span class="ov-badge">仅预览</span>'}
                 </div>
 
                 ${t.interval_hours ? `<div class="ov-row wrap"><span class="ov-badge info">每 ${t.interval_hours} 小时</span>
@@ -147,7 +150,7 @@ export function renderSourcingView() {
           </div>
           <div class="ov-row between wrap">
             <label class="ov-row" style="font-size:12px;color:var(--text-2);cursor:pointer;">
-              <input type="checkbox" name="ingest_to_pool" checked> 自动保存到商品库
+              <input type="checkbox" name="ingest_to_pool"> 另存到我的商品库
             </label>
             <div class="ov-row">
               <button class="ov-btn-secondary" type="button" data-act="save-quick-as-tpl">关注竞对</button>
@@ -273,6 +276,8 @@ export function renderSourcingView() {
 export function renderScrapeTemplateModal(tpl = null) {
   const shops = store.shops || [];
   const isEdit = Boolean(tpl && tpl.id);
+  const compact = isEdit ? tpl.share_new : true;
+  const selectedShop=tpl?.shop_id || (!isEdit && shops.find(s=>s.login_status==="online")?.id);
   const preShops = new Set((tpl?.auto_publish_shop_ids || []).map(Number));
 
   return `
@@ -298,39 +303,40 @@ export function renderScrapeTemplateModal(tpl = null) {
           <label>执行采集账号</label>
           <select class="ov-select" name="shop_id">
             <option value="">自动选择在线店铺</option>
-            ${shops.map(s => `<option value="${s.id}" ${Number(tpl?.shop_id) === s.id ? "selected" : ""}>${esc(s.name)} (${esc(s.login_status)})</option>`).join("")}
+            ${shops.map(s => `<option value="${s.id}" ${Number(selectedShop) === s.id ? "selected" : ""}>${esc(s.name)} (${esc(s.login_status)})</option>`).join("")}
           </select>
         </div>
         <div class="ov-field">
           <label>定时检查上新</label>
           <select class="ov-select" name="interval_hours">
-            ${[0,1,6,12,24].map(h => `<option value="${h}" ${(tpl?.interval_hours || 0) === h ? "selected" : ""}>${h ? "每 " + h + " 小时" : "关闭，仅手动采集"}</option>`).join("")}
+            ${[0,1,6,12,24].map(h => `<option value="${h}" ${(tpl?.interval_hours ?? 1) === h ? "selected" : ""}>${h ? "每 " + h + " 小时" : "关闭，仅手动采集"}</option>`).join("")}
           </select>
         </div>
         <div class="ov-field">
           <label>翻页数 (1-5)</label>
-          <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 2)}">
+          <input class="ov-input" type="number" name="max_pages" min="1" max="5" value="${Number(tpl?.max_pages || 5)}">
         </div>
         <div class="ov-field">
           <label>商品上限 (1-100)</label>
-          <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 24)}">
+          <input class="ov-input" type="number" name="max_products" min="1" max="100" value="${Number(tpl?.max_products || 100)}">
         </div>
-        <div class="ov-field">
+        ${compact ? "" : `<div class="ov-field">
           <label>详情图采样上限 (1-10)</label>
           <input class="ov-input" type="number" name="detail_limit" min="1" max="10" value="${Number(tpl?.detail_limit || 5)}">
-        </div>
+        </div>`}
       </div>
 
-      <div class="ov-row wrap" style="gap:16px;">
+      ${compact ? `<input type="hidden" name="share_new" value="1">
+        <div class="ov-list-item">按北京时间检查今天和昨天的新品。只保存标题、价格和主图，全站可见，不写入工作区商品库。</div>` : `<div class="ov-row wrap" style="gap:16px;">
         <label class="ov-row" style="font-size:12px;cursor:pointer;">
           <input type="checkbox" name="include_details" ${tpl?.include_details ? "checked" : ""}> 抓取商品详情页
         </label>
         <label class="ov-row" style="font-size:12px;cursor:pointer;">
           <input type="checkbox" name="ingest_to_pool" ${tpl?.ingest_to_pool === false ? "" : "checked"}> 自动写入商品库
         </label>
-      </div>
+      </div>`}
 
-      ${shops.length ? `
+      ${shops.length && !compact ? `
         <div class="ov-field">
           <label>默认关联铺货店铺（可选）</label>
           <div class="ov-row wrap">

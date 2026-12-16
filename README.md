@@ -8,6 +8,8 @@
 
 ## CLI 与店铺登录
 
+在 [竞对上新](docs/competitor-feed.md) 查看全站共享的公开新品，或设置启动检查及按小时增量采集。浏览页面不会触发采集。
+
 日常命令使用 HTTP。通用命令清单为 `GET /api/v1/cli/commands`，单次调用为 `POST /api/v1/cli/commands/:name`。请求体直接传业务字段，响应使用 `ok`、`data`、`error` 和 `meta`。通用命令需要 `cli:invoke` 和各自业务权限。已签发的旧命令权限会按原范围识别。正式提交仍需版本核对、审批和明确确认。
 
 ```powershell

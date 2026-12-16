@@ -1093,6 +1093,12 @@ function migrateSchemaColumns(db) {
   ensureColumn("ali1688_traffic_snapshots", "reveal_cnt", "reveal_cnt INTEGER NOT NULL DEFAULT 0");
   ensureColumn("ali1688_traffic_snapshots", "meta_json", "meta_json TEXT NOT NULL DEFAULT '{}'");
   ensureColumn("ali1688_scrape_jobs", "template_id", "template_id INTEGER NULL");
+  if (ensureColumn("ali1688_scrape_templates", "share_new", "share_new INTEGER NOT NULL DEFAULT 0")) {
+    // Upgrade scheduled list-only watches without enabling disabled schedules or changing product imports.
+    db.exec(`UPDATE ali1688_scrape_templates SET share_new=1
+      WHERE ingest_to_pool=0 AND include_details=0
+      AND id IN (SELECT template_id FROM ali1688_competitor_watch WHERE interval_hours>0)`);
+  }
   // Materialize attribution once. Explicit historical payer metadata always wins over later account moves.
   db.exec(`UPDATE credit_ledger SET payer_tenant_id = COALESCE(
     CASE WHEN json_valid(meta_json) THEN CAST(json_extract(meta_json, '$.billing_tenant_id') AS INTEGER) END,

@@ -24,6 +24,10 @@ function createAli1688Router(options = {}) {
   const authed = auth ? [auth.requireAuth, auth.requireActiveSubscription] : [];
   const scope = (s) => (auth && auth.requireScope ? [auth.requireScope(s)] : []);
   const read1688 = [...authed, ...scope("ali1688:read")];
+  const shared = auth ? [auth.requireAuth,...scope("account:read")] : [];
+  router.get("/1688/new-arrivals", shared,
+    validate(require("../schemas/ali1688.schemas").arrivalsQuery,"query"),controller.newArrivals.bind(controller));
+  router.get("/1688/new-arrivals/images/:file", shared,controller.arrivalImage.bind(controller));
   const feature1688 = auth
     ? [auth.requireAuth, auth.requireActiveSubscription, auth.requireFeature("allow_1688", "当前套餐暂未开放 1688 店铺功能，请联系管理员升级套餐。")]
     : [];

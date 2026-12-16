@@ -110,7 +110,13 @@ class CompetitorWatchRepository {
     this.db.prepare(`INSERT INTO ali1688_competitor_watch(template_id,tenant_id,interval_hours,next_at,actor_json)
       VALUES(?,?,?,?,?) ON CONFLICT(template_id) DO UPDATE SET interval_hours=excluded.interval_hours,
       next_at=excluded.next_at,actor_json=excluded.actor_json,last_error=''`)
-      .run(template.id, tid, hours, new Date(Date.now() + hours * 3600000).toISOString(), JSON.stringify(actor));
+      .run(template.id, tid, hours, new Date(Date.now() + (template.share_new ? 0 : hours * 3600000)).toISOString(), JSON.stringify(actor));
+  }
+
+  startup(now = Date.now()) {
+    this.db.prepare(`UPDATE ali1688_competitor_watch SET next_at=min(next_at,?)
+      WHERE template_id IN (SELECT id FROM ali1688_scrape_templates WHERE share_new=1)`)
+      .run(new Date(now).toISOString());
   }
 
   claim(now) {

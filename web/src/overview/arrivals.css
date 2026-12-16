@@ -1,0 +1,45 @@
+.ar-panel, .ar-grid, .ar-pages, .ar-foot {flex:none}
+.ar-panel {position:relative;padding:20px 22px 0;background:radial-gradient(ellipse at top left,var(--accent-grad-fade,rgba(222,127,80,.115)),transparent 55%),var(--bg-surface-solid);border:1px solid var(--border);border-radius:18px;box-shadow:var(--bevel)}
+.ar-head,.ar-tools,.ar-line,.ar-label,.ar-pages,.ar-tabs,.ar-tabs button{display:flex;align-items:center;gap:10px}
+.ar-head,.ar-tools,.ar-line{justify-content:space-between}
+.ar-label{font-size:11px;letter-spacing:1px;color:var(--text-2)}
+.ar-label span{width:8px;height:8px;border-radius:50%;background:var(--accent-grad);box-shadow:0 0 0 4px var(--bg-subtle)}
+.ar-head h1{margin:6px 0 0;font-size:26px;line-height:1.4;letter-spacing:.02em}
+.ar-head sup{font:600 12px/1.5 var(--font-sans);margin-left:4px;padding:3px 9px;color:var(--accent-copper);background:var(--accent-grad-soft);border-radius:8px;vertical-align:middle}
+.ar-head button span{color:var(--accent-copper);margin-left:5px}
+.ar-tools{margin-top:12px;flex-wrap:wrap}
+.ar-tools select{width:auto;max-width:260px;font-size:12px;margin:0 0 10px}
+.ar-tabs{gap:24px;overflow-x:auto}
+.ar-tabs button,.ar-key{background:none;color:var(--text-2);padding:12px 0 17px;white-space:nowrap;font:600 13px var(--font-sans);cursor:pointer;border:0;position:relative}
+.ar-tabs b{font:500 11px var(--font-mono);padding:2px 6px;border-radius:6px;background:var(--bg-subtle)}
+.ar-tabs button[aria-pressed=true],.ar-tabs button:hover{color:var(--text-1)}
+.ar-tabs button[aria-pressed=true] b{color:var(--accent-copper);background:var(--accent-grad-soft)}
+.ar-tabs button[aria-pressed=true]::after{content:"";height:3px;position:absolute;inset:auto 0 0;background:var(--accent-grad);border-radius:4px 4px 0 0}
+.ar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(218px,100%),1fr));gap:16px}
+.ar-item{display:block;min-width:0;border-radius:16px;overflow:hidden;background:var(--bg-surface-solid);border:1px solid var(--border);color:var(--text-1);text-decoration:none;transition:border-color .18s,box-shadow .18s}
+.ar-item:hover,.ar-item:focus-visible{border-color:var(--accent-border);box-shadow:var(--shadow-md)}
+.ar-photo{position:relative;display:grid;place-items:center;background:linear-gradient(120deg,var(--bg-subtle),var(--bg-input));aspect-ratio:1;overflow:hidden;color:var(--text-2);font-size:12px}
+.ar-photo img{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;opacity:0;transition:opacity .2s,transform .38s var(--ease)}
+.ar-photo img.ready{opacity:1}
+.ar-item:hover img{transform:scale(1.035)}
+.ar-photo time,.ar-photo i{position:absolute;top:11px;color:#fff;background:#12131bc4;backdrop-filter:blur(9px);padding:5px 9px;border-radius:8px;font:500 11px/1.35 var(--font-sans);font-variant-numeric:tabular-nums}
+.ar-photo time{left:11px}
+.ar-photo i{right:11px;opacity:0;font-size:14px;transition:opacity .15s}
+.ar-item:hover i,.ar-item:focus-visible i{opacity:1}
+.ar-text{padding:12px 14px 14px}
+.ar-title{font-size:13px;font-weight:500;line-height:1.6;height:3.2em;word-break:break-all;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.ar-line{margin-top:12px;gap:7px}
+.ar-line strong{font:650 20px/1.2 var(--font-sans);color:var(--accent-copper);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ar-line small{font-size:13px;margin-right:3px}
+.ar-line span{color:var(--text-2);font-size:12px}
+.ar-pages{justify-content:center;font-size:12px;gap:14px}
+.ar-foot{text-align:center;color:var(--text-2);font-size:11px;padding-bottom:12px}
+.ar-empty{padding:62px 20px;color:var(--text-2)}
+.ar-empty strong{color:var(--text-1);font-size:17px}
+.ar-manage{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--text-2)}
+@media(max-width:700px){
+  .ar-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .ar-panel{padding:14px 12px 0}.ar-tabs{gap:14px;order:2}.ar-tabs button{gap:5px;font-size:12px}
+  .ar-tools select{width:100%;max-width:100%;margin-bottom:0}.ar-head h1{font-size:20px}
+  .ar-text{padding:9px}.ar-line{align-items:start;flex-direction:column}.ar-line span{max-width:100%}
+}

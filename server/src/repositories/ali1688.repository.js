@@ -174,6 +174,7 @@ function toScrapeTemplateRecord(row) {
     auto_publish_shop_ids: safeJsonParse(row.auto_publish_shop_ids_json, []),
     notes: String(row.notes || ""),
     interval_hours: Number(row.interval_hours || 0),
+    share_new: Boolean(row.share_new),
     next_at: row.next_at || null,
     schedule_error: row.last_error || "",
     last_run_at: row.last_run_at || null,
@@ -647,6 +648,11 @@ class Ali1688Repository {
       const saved = templateId === null ? this.createScrapeTemplate(input, tenantId)
         : this.updateScrapeTemplate(templateId, input, tenantId);
       if (!saved) return null;
+      if (input.share_new !== undefined) {
+        saved.share_new = input.share_new;
+        this.db.prepare("UPDATE ali1688_scrape_templates SET share_new=? WHERE id=? AND tenant_id=?")
+          .run(Number(input.share_new), saved.id, saved.tenant_id);
+      }
       if (input.interval_hours !== undefined || saved.interval_hours) {
         this.watch.configure(saved, input.interval_hours ?? saved.interval_hours, getTenantContext());
         return this.findScrapeTemplateById(saved.id, tenantId);

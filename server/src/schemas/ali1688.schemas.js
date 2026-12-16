@@ -132,6 +132,12 @@ const syncTrafficSchema = z.object({
   days: z.number().int().min(1).max(30).default(7)
 });
 
+const arrivalsQuery = z.strictObject({
+  period: z.enum(["today","yesterday","recent","history"]).optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  source: z.string().trim().max(253).optional(),
+  q: z.string().trim().max(100).optional()
+});
 const competitorQuerySchema = z.object({
   view: z.enum(["latest", "new", "history"]).optional(),
   days: z.coerce.number().int().min(1).max(365).optional(),
@@ -139,6 +145,7 @@ const competitorQuerySchema = z.object({
 });
 
 const scrapeTemplateSchema = z.object({
+  share_new: z.boolean().optional(),
   interval_hours: z.union([z.literal(0), z.literal(1), z.literal(6), z.literal(12), z.literal(24)]).optional(),
   name: z.string().trim().min(1, "请输入模板名称").max(80),
   category: z.string().trim().max(40).optional(),
@@ -196,7 +203,7 @@ module.exports = {
   minOrderSchema,
   ingestTrafficSchema,
   syncTrafficSchema,
-  competitorQuerySchema, scrapeTemplateSchema,
+  arrivalsQuery, competitorQuerySchema, scrapeTemplateSchema,
   updateScrapeTemplateSchema,
   runBatchTemplatesSchema
 };

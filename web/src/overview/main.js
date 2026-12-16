@@ -6,6 +6,7 @@ import { renderDashboardView } from "./views-dashboard.js";
 import { renderProductDetailDrawer, renderProductsView } from "./views-products.js";
 import { renderShopDelivery, renderPublishMatrixView, renderShopModal, renderTrafficView } from "./views-shops.js";
 import { renderScrapeTemplateModal, renderSourcingView } from "./views-sourcing.js";
+import { browsing, bindArrivals, loadArrivals, renderArrivals, observeCovers, disposeArrivals } from "./arrivals.js";
 
 import { bindSeller, loadSellerOffers, loadSellerSummary, reconcileSellerShop } from "./seller.js";
 import { renderSeller } from "./views-seller.js";
@@ -67,11 +68,13 @@ function syncChrome() {
   const warnShops = store.shops.some(s => s.login_status === "verification_required" || s.login_status === "login_required");
   const sDot = document.getElementById("ovShopDot");
   const sTxt = document.getElementById("ovShopTxt");
+  const pill = document.getElementById("ovShopPill");
+  if(pill) pill.hidden=browsing();
   if (sDot) sDot.className = "ov-dot" + (totalShops && onlineShops === totalShops ? " ok" : warnShops ? " warn" : "");
   if (sTxt) sTxt.textContent = totalShops ? `${onlineShops}/${totalShops} 店在线` : "接入 1688 店铺";
   const syncBtn = document.getElementById("btnOvSyncAll");
   if (syncBtn) {
-    syncBtn.hidden = !totalShops || store.activeNav === "seller" || store.activeNav === "traffic";
+    syncBtn.hidden = !totalShops || ["seller","traffic","sourcing"].includes(store.activeNav);
     syncBtn.disabled = Boolean(store.trafficSyncing);
     const syncLabel = syncBtn.querySelector("span");
     if (syncLabel) syncLabel.textContent = store.trafficSyncing ? "同步中…" : "同步生意参谋";
@@ -114,13 +117,16 @@ function renderActiveView() {
   }
   else if (nav === "seller") main.innerHTML = renderSeller();
   else if (nav === "products") main.innerHTML = renderProductsView();
-  else if (nav === "sourcing") main.innerHTML = renderSourcingView();
+  else if (nav === "sourcing") main.innerHTML = browsing()?renderArrivals():renderSourcingView();
   else if (nav === "publish") {
     const restore = rememberPublisher(main);
     main.innerHTML = renderPublishMatrixView();
     restore();
   }
   else if (nav === "traffic") main.innerHTML = renderTrafficView();
+  const search = document.getElementById("ovGlobalSearch");
+  if(search) search.placeholder=browsing()?"搜索竞品标题或商品号":"搜索商品...";
+  observeCovers(main);
 }
 
 function openModalHtml(html) {
@@ -230,6 +236,11 @@ async function load1688Data() {
 }
 
 async function refreshAllData() {
+  if (browsing()) {
+    await loadArrivals();
+    renderActiveView();
+    return;
+  }
   await Promise.allSettled([
     loadProducts(),
     load1688Data()
@@ -291,7 +302,13 @@ function scheduleBackgroundPolls(refreshProduction = false) {
       if (!store.scrapeJobs.some(j => ["running", "queued"].includes(j.status))) {
         await loadProducts().catch(() => toast("商品库刷新失败，请重试", "err"));
       }
-      if (["dashboard", "products", "publish"].includes(store.activeNav) || (store.activeNav === "sourcing" && !document.querySelector("#ovQuickScrapeForm"))) renderActiveView();
+      if (browsing()) {
+        if (!store.scrapeJobs.some(j=>["running","queued"].includes(j.status))) {
+          await loadArrivals();
+          renderActiveView();
+        }
+      }
+      else if (["dashboard", "products", "publish"].includes(store.activeNav) || (store.activeNav === "sourcing" && !document.querySelector("#ovQuickScrapeForm"))) renderActiveView();
       else if (store.activeNav === "sourcing") {
         const form = document.getElementById("ovQuickScrapeForm");
         const focus = form.contains(document.activeElement) ? document.activeElement : null;
@@ -319,6 +336,12 @@ function scheduleBackgroundPolls(refreshProduction = false) {
 
 async function navigate(navKey) {
   const valid = Object.hasOwn(NAV_META, navKey) ? navKey : "dashboard";
+  const fromFeed=browsing();
+  store.manageSources=false;
+  if (fromFeed && valid!=="sourcing") {
+    disposeArrivals();
+    document.getElementById("ovGlobalSearch").value="";
+  }
   if (valid !== "products") clearTimeout(prodSearchTimer);
   if (valid !== store.activeNav) document.getElementById("ovMain")?.scrollTo(0, 0);
   store.activeNav = valid;
@@ -331,7 +354,11 @@ async function navigate(navKey) {
   if (bd) bd.hidden = true;
 
   if (["products","publish"].includes(valid)) await loadProducts({ page: Math.floor((store.productPagination?.offset || 0) / 50) });
-  if (valid === "sourcing") await load1688Data();
+  if (valid === "sourcing") {
+    if (!fromFeed) document.getElementById("ovGlobalSearch").value="";
+    await loadArrivals({q:document.getElementById("ovGlobalSearch").value.trim().slice(0,100)});
+  }
+  else if (fromFeed) await Promise.allSettled([load1688Data(),...(["products","publish"].includes(valid)?[]:[loadProducts()])]);
   if (valid === "seller") {
     const work = loadSellerOffers();
     renderActiveView();
@@ -459,6 +486,11 @@ function bindEvents() {
   document.getElementById("ovGlobalSearch")?.addEventListener("keydown", async e => {
     if (e.key !== "Enter") return;
     const kw = e.target.value.trim();
+    if (browsing()) {
+      await loadArrivals({q:kw.slice(0,100)});
+      renderActiveView();
+      return;
+    }
     clearTimeout(prodSearchTimer);
     store.productFilter = "all";
     store.productQuery = kw;
@@ -483,6 +515,13 @@ function bindEvents() {
     post: (url, body) => api.post(url, body, { skipHydrate: true }),
     refresh: load1688Data, verify: openBrowserLogin,
     setup: () => openModalHtml(renderShopModal("new"))
+  });
+  if (main) bindArrivals(main,renderActiveView,async manage=>{
+    store.manageSources=manage;
+    main.scrollTop=0;
+    if(manage) await load1688Data();
+    else await loadArrivals();
+    renderActiveView();
   });
   main?.addEventListener("click", async e => {
     const goNav = e.target.closest("[data-go-nav]");
@@ -793,7 +832,7 @@ function bindEvents() {
       } catch (err) { toast(err.message || "批量启动失败", "err"); }
     } else if (act === "save-quick-as-tpl") {
       const url = document.getElementById("ovQuickUrl")?.value?.trim() || "";
-      openModalHtml(renderScrapeTemplateModal({ company_url: url, max_pages: 2, max_products: 24, ingest_to_pool: true }));
+      openModalHtml(renderScrapeTemplateModal({ company_url: url }));
     } else if (act === "refresh-sourcing" || act === "refresh-publish") {
       await load1688Data();
       renderActiveView();
@@ -874,6 +913,7 @@ function bindEvents() {
         const payload = {
           name: String(fd.get("name") || "").trim(),
           interval_hours: interval,
+          share_new: fd.has("share_new"),
           category: String(fd.get("category") || "").trim(),
           company_url: String(fd.get("company_url") || "").trim(),
           shop_id: fd.get("shop_id") ? Number(fd.get("shop_id")) : null,
@@ -1069,6 +1109,7 @@ async function boot() {
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
   window.addEventListener("pagehide", () => {
     store.disposed = true;
+    disposeArrivals();
     syncProductionEvents();
     window.removeEventListener("focus", onTaskUpdate);
     if (scrapePollTimer) clearTimeout(scrapePollTimer);

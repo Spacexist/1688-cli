@@ -11,6 +11,7 @@ const { ProductionRunService, draftUrl } = require("./production-run.service");
 const { DraftService, shopBinding, draftReceipt, pauseRequired } = require("./ali1688-draft.service");
 const { fetchSeller } = require("./ali1688-seller.fetcher");
 const { publicationDate } = require("../repositories/competitor-watch.repository");
+const { CompetitorFeed, previousDay } = require("./competitor-feed");
 const { withoutImageSignature } = require("../storage/image-metadata");
 const { getTenantContext, requireTenantId, runWithTenantContext } = require("../db/tenant-context");
 const { Ali1688TrafficFetcher } = require("./ali1688-traffic.fetcher");
@@ -103,6 +104,9 @@ function toCanonical1688CollectSource(product, company, fetchedAt) {
 class Ali1688Service {
   constructor(options = {}) {
     this.repository = options.repository;
+    if (options.permanentProductsStore) {
+      this.feed = new CompetitorFeed(options.permanentProductsStore,options.competitorImageReader);
+    }
     this.flow=options.flow || (()=>{});
     if (options.authService && options.repository?.db) {
       const { ShopOperations } = require("./shop-operations");
@@ -1561,10 +1565,15 @@ class Ali1688Service {
 
   startCompetitorWatch(authService) {
     if (this.watchTimer) return;
-    this.watchTimer = setInterval(() => {
+    this.repository.watch.startup();
+    const check = () => {
       if (this.hasActiveWork()) return;
-      this.operations?.tick().catch(() => console.warn("店铺同步暂不可用"));
       this.checkDueCompetitor(authService).catch(() => console.warn("竞对定时检查暂不可用"));
+    };
+    check();
+    this.watchTimer = setInterval(() => {
+      check();
+      if (!this.hasActiveWork()) this.operations?.tick().catch(() => console.warn("店铺同步暂不可用"));
     }, 30000);
     this.watchTimer.unref();
   }
@@ -1610,7 +1619,8 @@ class Ali1688Service {
         throw Object.assign(new Error("找不到指定的 1688 店铺账号。"), { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
-    return this.repository.saveCompetitor(null, { ...input, company_url: companyUrl }, tenantId);
+    const options=input.share_new ? {interval_hours:1,max_pages:5,max_products:100,...input,include_details:false,ingest_to_pool:false} : input;
+    return this.repository.saveCompetitor(null, { ...options, company_url: companyUrl }, tenantId);
   }
 
   validateCompetitorTargets(ids, tenantId) {
@@ -1656,14 +1666,15 @@ class Ali1688Service {
     const shopId = overrides.shop_id !== undefined ? overrides.shop_id : tpl.shop_id;
     const job = await this.startCompanyScrape({
       shop_id: shopId || undefined,
+      share_new: tpl.share_new,
       template_id: tpl.id,
       scheduled: overrides.scheduled === true,
       company_url: tpl.company_url,
       max_pages: tpl.max_pages,
       max_products: tpl.max_products,
-      include_details: tpl.include_details,
+      include_details: tpl.share_new ? false : tpl.include_details,
       detail_limit: tpl.detail_limit,
-      ingest_to_pool: tpl.ingest_to_pool
+      ingest_to_pool: tpl.share_new ? false : tpl.ingest_to_pool
     }, tenantId, requestId);
 
     const updatedTemplate = this.repository.recordScrapeTemplateRun(tpl.id, {
@@ -1746,14 +1757,17 @@ class Ali1688Service {
         progress: { stage: "fetching_page", shop_name: shop.name }
       }, tenantId);
       if (shop.cdp) await this._verifyCollectionAccount(shop);
-      if (input.scheduled || this.operations?.isWatch(tenantId,shop.id,input.template_id)) {
+      const checkTemplate = () => {
+        if (!input.scheduled && !input.share_new && !this.operations?.isWatch(tenantId,shop.id,input.template_id)) return;
         const tpl = this.repository.findScrapeTemplateById(input.template_id, tenantId);
-        if (!tpl || (input.scheduled && !tpl.interval_hours) || tpl.company_url !== targetUrl || tpl.shop_id !== shop.id || (this.operations?.isWatch(tenantId,shop.id,tpl.id) && tpl.ingest_to_pool)) {
+        if (!tpl || (input.share_new && !tpl.share_new) || (input.scheduled && !tpl.interval_hours) || tpl.company_url !== targetUrl || ((input.scheduled || tpl.shop_id) && tpl.shop_id !== shop.id) || (this.operations?.isWatch(tenantId,shop.id,tpl.id) && tpl.ingest_to_pool)) {
           throw Object.assign(new Error("关注设置已改变，本次检查取消。"), { code: "WATCH_CHANGED" });
         }
-      }
+      };
+      checkTemplate();
       const result = await this.clientFor(shop).scrapeCompany(shop, {
         company_url: targetUrl,
+        ...(input.share_new && {recent_since:previousDay()}),
         max_pages: input.max_pages || 2,
         max_products: input.max_products || 40,
         include_details: Boolean(input.include_details),
@@ -1763,7 +1777,7 @@ class Ali1688Service {
       if (shop.cdp) await this._verifyCollectionAccount(shop);
       const company = (result && result.company) || { shop_url: targetUrl, company_name: targetUrl };
       const seen = new Set();
-      const products = (Array.isArray(result?.products) ? result.products : [])
+      let products = (Array.isArray(result?.products) ? result.products : [])
         .filter(item => {
           const key = String(item?.offer_id || "").trim();
           if (!key) return Boolean(item);
@@ -1776,6 +1790,13 @@ class Ali1688Service {
           delete copy.ingest_error;
           return copy;
         });
+      let feed;
+      if (this.feed && (input.share_new || result?.stats?.source==="shop_json" || result?.stats?.source==="visible_cards")) {
+        checkTemplate();
+        const merged=await this.feed.merge(targetUrl,company.company_name,products,checkTemplate);
+        feed=merged.stats;
+        if (input.share_new) products=merged.list;
+      }
       const companyRow = this.repository.upsertCompany(company, products.length, tenantId);
 
       const previous = this.repository.watch.previous(tenantId, companyRow.id);
@@ -1815,6 +1836,7 @@ class Ali1688Service {
         status,
         progress: {
           stage: "completed",
+          ...(feed && {feed}),
           pages_visited: Number(result?.stats?.pages_visited || 1),
           ...delta, skipped_count: skipped, scheduled: Boolean(input.scheduled), product_count: boundedProducts.length,
           ingested_count: ingestedCount, failed_count: failures, ingest_enabled: ingestEnabled

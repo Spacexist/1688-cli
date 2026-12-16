@@ -7,6 +7,17 @@ class Ali1688Controller {
     this.service = options.service;
   }
 
+  newArrivals(req,res) {
+    res.set("Cache-Control","private, no-store").json({ok:true,data:this.service.feed.list(req.validatedQuery),
+      error:null,meta:{request_id:req.requestId}});
+  }
+
+  arrivalImage(req,res) {
+    const file=this.service.feed.file(req.params.file);
+    res.set("X-Content-Type-Options","nosniff").set("Cache-Control","private, max-age=86400, immutable");
+    res.sendFile(file,{cacheControl:false});
+  }
+
   browserRoutes(req,res,next) {
     try { res.json({ok:true,data:this.service.browserRoutes(requireTenantId()),error:null,meta:{request_id:req.requestId}}); }
     catch(err){ next(err); }
