@@ -37,6 +37,8 @@ class AuthService {
   getApiPolicy(...args) { return this.settings.getApiPolicy(...args); }
   updateApiPolicy(...args) { return this.settings.updateApiPolicy(...args); }
   updateSecurityPolicy(...args) { return this.settings.updateSecurityPolicy(...args); }
+  getDraftConcurrency() { return this.settings.getDraftConcurrency(); }
+  updateDraftConcurrency(...args) { return this.settings.updateDraftConcurrency(...args); }
   getImageQueueSettings(...args) { return this.settings.getImageQueueSettings(...args); }
   updateImageQueueSettings(...args) { return this.settings.updateImageQueueSettings(...args); }
   getEndpointOverrides(...args) { return this.settings.getEndpointOverrides(...args); }

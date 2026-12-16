@@ -622,6 +622,39 @@ async function singleShop(t,count) {
   return {seller,shop,products,api,cli,center,submit,decide,sent,actor};
 }
 
+test("five category drafts share one shop, respect the admin cap and preserve category receipts",async t=>{
+  const {seller,shop,products,cli}=await singleShop(t,7);
+  const open=seller.shopClient.publishOffer;
+  const cats=["1037268","1037271","1037275","122700006","122700007"];
+  const targets=products.map((p,i)=>({platform:p.product_platform,platform_id:p.product_platform_id,version:p.version,cat_id:cats[i%cats.length]}));
+  const batch={shop_ids:[shop],products:targets,mode:"draft",request_key:"five-mixed",wait_seconds:3};
+  const active=new Set(),seen=[];
+  let peak=0;
+  seller.shopClient.publishOffer=async(s,req)=>{
+    active.add(req.task_id);
+    peak=Math.max(peak,active.size);
+    seen.push([req.cargo_number,req.cat_id]);
+    try{
+      await new Promise(resolve=>setTimeout(resolve,60));
+      return await open(s,req);
+    }finally{active.delete(req.task_id);}
+  };
+  assert.equal(seller.draftLimit(),5);
+  const result=await cli("ali1688_publish_batch",batch);
+  assert.equal(peak,5);
+  assert.equal(result.delivery.counts.verified_drafts,7);
+  assert.deepEqual(seen.sort(),targets.map((p,i)=>["A"+(i+1),p.cat_id]));
+  for(const row of result.tasks)assert.equal(row.draft_id,String(1000+Number(row.cargo_number.slice(1))));
+  seller.production.auth.updateDraftConcurrency(3,1);
+  peak=0;
+  const next=await cli("ali1688_publish_batch",{...batch,request_key:"limited",draft_concurrency:5});
+  assert.equal(next.delivery.counts.verified_drafts,7);
+  assert.equal(peak,3);
+  peak=0;
+  await cli("ali1688_publish_batch",{...batch,request_key:"lower",draft_concurrency:1});
+  assert.equal(peak,1);
+});
+
 test("two single-shop draft workers overlap, preserve receipts and keep live operations serial",async t=>{
   const {seller,shop,products,cli,sent}=await singleShop(t,4);
   const original=seller.shopClient.publishOffer;

@@ -291,6 +291,17 @@ test("Canvas board deletion (.remove), 1688 encryption/redaction/port allocation
     const aliFleetJson = await aliFleetRes.json();
     assert.equal(aliFleetRes.status, 200, JSON.stringify(aliFleetJson));
     assert.equal(aliFleetJson.data.summary.shops_total, 2);
+    const queueUrl=baseUrl+"/api/v1/spacexist/ali1688/draft-concurrency";
+    const adminHeaders={Authorization:"Bearer "+adminToken,"Content-Type":"application/json"};
+    const getCap=async()=> (await (await fetch(queueUrl,{headers:adminHeaders})).json()).data.per_shop;
+    assert.equal(await getCap(),5);
+    const setCap=async per_shop=>fetch(queueUrl,{headers:adminHeaders,method:"PUT",body:JSON.stringify({per_shop})});
+    assert.equal((await setCap(3)).status,200);
+    assert.equal(await getCap(),3);
+    assert.equal((await setCap(6)).status,400);
+    assert.equal(await getCap(),3);
+    assert.equal((await setCap(5)).status,200);
+    assert.equal((await fetch(queueUrl)).status,401);
     for (const sh of aliFleetJson.data.shops) {
       assert.equal(sh.auth_token, undefined, "Admin 1688 overview must never return auth_token");
       assert.equal(sh.proxy_url, undefined, "Admin 1688 overview must never return proxy_url");

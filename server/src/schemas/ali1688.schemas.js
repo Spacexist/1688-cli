@@ -77,6 +77,7 @@ const shopTerms = z.array(z.strictObject({
 })).max(4000).optional();
 const listingOptions = z.record(z.string().regex(/^[1-9]\d*$/),listingChoice).optional();
 const publishBatchSchema = z.object({
+  draft_concurrency: z.number().int().min(1).max(5).optional(),
   multi_shop: z.boolean().optional(),
   mode: z.enum(["draft", "live"]).default("draft"),
   confirm: z.boolean().optional(),

@@ -128,6 +128,7 @@ class Ali1688Service {
     });
     this.runningJobs = new Set();
     this.shopPublishQueues = new Map();
+    this.draftLimit = () => options.authService?.getDraftConcurrency?.() ?? 5;
     this.pendingPublishReads = new Map();
     this.sellerFetcher = options.sellerFetcher || fetchSeller;
     this.sellerSyncs = new Map();
@@ -649,8 +650,10 @@ class Ali1688Service {
           { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
-    if (input.draft_concurrency===2 && (mode!=="draft" || multi || input.items.some(p=>p.existing_draft_id)))
-      throw appError("两路并发只支持单店批量新建草稿。",400,"DRAFT_CONCURRENCY_INVALID");
+    if (input.draft_concurrency!==undefined && (!Number.isInteger(input.draft_concurrency) ||
+        input.draft_concurrency<1 || input.draft_concurrency>5 ||
+        (input.draft_concurrency>1 && (mode!=="draft" || multi || input.items.some(p=>p.existing_draft_id)))))
+      throw appError("仅单店新建草稿支持并发，取值为 1 到 5。",400,"DRAFT_CONCURRENCY_INVALID");
     const actor = multi && mode === "draft" && this.matrix.actor(tenantId, false);
     const identity = productionRun ? [tenantId, "production", productionRun.id] : [tenantId, key];
     const batchId = "pub1688_" + (key ? digest(identity) : randomUUID().replace(/-/g, "")).slice(0, 16);
@@ -805,8 +808,10 @@ class Ali1688Service {
           if(outcome?.paused)shopPausedError??=outcome;
         };
         // Keep one shop lane. Each worker gets its own page, task and receipt.
-        // Do not release a lane while its other worker is still writing.
-        const width=input.draft_concurrency===2?2:1;
+        // Snapshot the admin cap when this batch starts, never during a write.
+        const parallel=mode==="draft" && !matrixActor && !productionRun && !input.multi_shop &&
+          groupedByShop.size===1 && !input.items.some(p=>p.existing_draft_id || p.shop_terms?.length);
+        const width=parallel?Math.min(this.draftLimit(),input.draft_concurrency??5):1;
         let cursor=0;
         const worker=async()=>{
           while(cursor<entries.length)await run(entries[cursor++]);

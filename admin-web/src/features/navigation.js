@@ -329,6 +329,7 @@ export function registerNavigationFeatures(adminContext) {
 
     if (act === "save-plan") return a.savePlanConfig(el.dataset.code);
     if (act === "save-governance") return a.saveGovernanceSettings();
+    if (act === "save-draft-concurrency") return a.saveDraftConcurrency();
     if (act === "save-image-concurrency") return a.saveImageConcurrencyConfig(el.dataset.scope || "commerce");
 
     if (act === "save-api-policy") return a.saveApiPolicy();

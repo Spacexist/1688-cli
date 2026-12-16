@@ -37,7 +37,10 @@ export function registerAssetsFeatures(adminContext) {
     if (sub === "saved") {
       await fetchSavedData();
     } else if (sub === "ali1688") {
-      s.ali1688FleetData = await adminApi("/ali1688/overview");
+      [s.ali1688FleetData, s.draftConcurrency] = await Promise.all([
+        adminApi("/ali1688/overview"),
+        adminApi("/ali1688/draft-concurrency").catch(() => null)
+      ]);
     } else if (sub === "storage") {
       s.storageData = await adminApi("/storage");
     }
@@ -140,6 +143,24 @@ export function registerAssetsFeatures(adminContext) {
     await loadAssetsData();
   }
 
+  async function saveDraftConcurrency() {
+    const field = document.getElementById("sxDraftConcurrency");
+    const button = document.querySelector('[data-act="save-draft-concurrency"]');
+    if (!field || !button || button.disabled) return;
+    const per_shop = Number(field.value);
+    if (!Number.isInteger(per_shop) || per_shop < 1 || per_shop > 5) return;
+    button.disabled = field.disabled = true;
+    try {
+      s.draftConcurrency = await adminApi("/ali1688/draft-concurrency", {
+        method: "PUT", body: JSON.stringify({ per_shop })
+      });
+      toast("已保存，每家店同时上传最多 " + s.draftConcurrency.per_shop + " 款草稿");
+      if (s.activeView === "assets" && s.subTabs.assets === "ali1688") renderAssets();
+    } finally {
+      button.disabled = field.disabled = false;
+    }
+  }
+
   function renderAli1688Tab() {
     const data = s.ali1688FleetData || { summary: {}, shops: [], scrape_jobs: [], publish_tasks: [] };
     const sum = data.summary || {};
@@ -168,6 +189,21 @@ export function registerAssetsFeatures(adminContext) {
           <div class="sx-kpi-label"><span>多店批量铺货</span><span class="sx-pill ${Number(sum.publish_failed || 0) > 0 ? "amber" : "green"}">成功 ${fmtNum(sum.publish_succeeded)}</span></div>
           <div class="sx-kpi-val">${fmtNum(sum.publish_total)} <span style="font-size:14px;color:var(--muted);">条近期任务</span></div>
           <div class="sx-kpi-sub">进行中 ${fmtNum(sum.publish_running)} · 失败 ${fmtNum(sum.publish_failed)}</div>
+        </div>
+      </div>
+
+      <div class="sx-card" style="margin-bottom:12px;">
+        <div class="sx-card-head">
+          <div>
+            <h3><label for="sxDraftConcurrency">单店草稿上传并发</label></h3>
+            <p>每家店在同一批次内同时处理的商品数。保存后从下一批生效，正式上架仍按顺序执行。</p>
+          </div>
+          ${s.draftConcurrency ? `<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+            <select id="sxDraftConcurrency" class="sx-select">
+              ${[1,2,3,4,5].map(n => `<option value="${n}" ${s.draftConcurrency.per_shop===n?"selected":""}>${n} 款${n===5?"（默认）":""}</option>`).join("")}
+            </select>
+            <button class="sx-btn sx-btn-primary" type="button" data-act="save-draft-concurrency">保存并发设置</button>
+          </div>` : '<span class="sx-pill amber">设置读取失败，请刷新</span>'}
         </div>
       </div>
 
@@ -398,6 +434,7 @@ export function registerAssetsFeatures(adminContext) {
     openSavedProductDrawer,
     exportSavedProductsJson,
     openStorageQuotaModal,
+    saveDraftConcurrency,
     saveTenantStorageQuota,
     cleanupTempStorageCache
   };

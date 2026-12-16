@@ -108,8 +108,9 @@ async function verifyOriginals(result) {
 }
 
 
+const { supportsSkuDraft } = require("./ali1688-sku-categories");
 function usePopularDraft(req,p) {
-  return req.cat_id==="1037271" && p.listing_modules?.freight_type==="T" &&
+  return supportsSkuDraft(req.cat_id) && p.listing_modules?.freight_type==="T" &&
     !!p.listing_modules.freight_id && !!p.category_values && !!p.shop_binding &&
     !!p.shop_config?.album_name && p.shop_config.album_name!=="默认相册";
 }

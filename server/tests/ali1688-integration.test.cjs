@@ -211,14 +211,14 @@ test("Ali1688Service imports shop cookies transiently, updates shop online statu
     assert.equal(out.shop.login_username, "恒光饰品旗舰");
     assert.equal(out.import_result.imported_count, 2);
     assert.equal(out.import_result.logistics_status,"ready");
-    await service.checkShopStatus(shop.id,1);
+    const checked=await service.checkShopStatus(shop.id,1);
     assert.equal(refreshes,1);
     assert.ok(published.some((p) => p.tid === 1 && p.evt.action === "shop_status" && p.evt.login_status === "online"));
 
     const rowJson = JSON.stringify(db.prepare("SELECT * FROM ali1688_shops WHERE id = ?").get(shop.id));
     assert.equal(rowJson.includes("secret-v"), false);
     const login=()=>runWithTenantContext(ctx,()=>service.importShopCookies(shop.id,{cookies:"cookie2=secret-v; lid=test"},1));
-    const verified=out.shop.verified_at;
+    const verified=checked.shop.verified_at;
     assert.ok(verified);
     const verify=shopClient.verifyCookies;
     shopClient.verifyCookies=async()=>{throw Object.assign(Error("invalid"),{code:"LOGIN_REQUIRED"});};

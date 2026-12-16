@@ -125,7 +125,7 @@ function registerOperations(registry, service) {
       mode: z.enum(["draft", "publish"]).optional(),
       confirm: z.boolean().optional(),
       request_key: z.string().trim().min(1).max(120).optional(),
-      draft_concurrency: z.number().int().min(1).max(2).optional().describe("Parallel new drafts per single shop batch. Defaults to 1. Live and matrix operations stay serial within each shop."),
+      draft_concurrency: z.number().int().min(1).max(5).optional().describe("Single-shop new drafts only. Defaults to the admin limit (initially 5). A lower batch value reduces parallelism."),
       wait_seconds: z.number().int().min(0).max(900).optional().describe("Wait up to 900 seconds for delivery. CLI --wait polls the same batch without resending."),
       verify_after_submit: z.boolean().optional().describe("Sync after live receipt. Requires ali1688:read and ali1688:traffic.")
     }),

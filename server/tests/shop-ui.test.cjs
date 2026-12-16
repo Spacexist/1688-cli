@@ -52,6 +52,8 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
     };
   `));
   app.get("/src/overview/main.js",(_,res)=>res.type("js").send("document.querySelector('#ovBoot').hidden=true;document.querySelector('#ovApp').hidden=false;"));
+  app.use("/spacexist",express.static(path.resolve(__dirname,"../../admin-web")));
+  app.get("/admin-draft-fixture",(_,res)=>res.type("html").send('<html data-theme="obsidian"><head><meta charset="utf-8"><link rel="stylesheet" href="/spacexist/admin.css"></head><body><main id="sxViewBody"></main></body></html>'));
   app.use("/shared",express.static(path.resolve(__dirname,"../../shared")));
   app.use(express.static(path.resolve(__dirname,"../../web")));
   const server=app.listen(0,"127.0.0.1");
@@ -96,6 +98,30 @@ test("Studio and Overview render isolated shop workflows on desktop and mobile",
       assert.equal(await evaluate("("+fn+")("+width+")"),"",String(width));
     }
   }
+  await visit("/admin-draft-fixture");
+  await send("Emulation.setDeviceMetricsOverride",{width:1366,height:844,deviceScaleFactor:1,mobile:false});
+  assert.equal(await evaluate(`(async()=>{
+    const {registerAssetsFeatures}=await import("/spacexist/src/features/assets.js");
+    const {registerNavigationFeatures}=await import("/spacexist/src/features/navigation.js");
+    let saved=5,puts=0;
+    const ctx={state:{activeView:"assets",subTabs:{assets:"ali1688"}},actions:{
+      esc:String,fmtNum:n=>String(n||0),toast:()=>{},adminApi:async (route,opts)=>{
+        if(route==="/ali1688/overview")return {shops:[]};
+        if(route!=="/ali1688/draft-concurrency")throw Error(route);
+        if(opts?.method==="PUT"){saved=JSON.parse(opts.body).per_shop;puts++;}
+        return {per_shop:saved};
+      }
+    }};
+    Object.assign(ctx.actions,registerAssetsFeatures(ctx));
+    const nav=registerNavigationFeatures(ctx);
+    await ctx.actions.loadAssetsData();
+    const field=()=>document.querySelector("#sxDraftConcurrency");
+    if(field().value!=="5"||field().options.length!==5||!field().offsetWidth)return "default";
+    field().value="3";
+    await nav.handleDelegatedAction(document.querySelector('[data-act="save-draft-concurrency"]'));
+    await ctx.actions.loadAssetsData();
+    return field().value==="3"&&puts===1?"":"save";
+  })()`),"");
   await visit("/studio.html");
   await check(async width=>{
      const el=s=>document.querySelector(s), click=s=>el(s)?.click();

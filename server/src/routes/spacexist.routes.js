@@ -85,6 +85,8 @@ function createSpacexistRouter(options) {
   // Overview, 1688 Fleet, CLI Governance, Audit Logs, Traffic Security & IP Blocklist
   router.get("/spacexist/overview", adminOnly, c.getOverview.bind(c));
   router.get("/spacexist/ali1688/overview", adminOnly, c.getAli1688Overview.bind(c));
+  router.get("/spacexist/ali1688/draft-concurrency", adminOnly, c.draftConcurrency.bind(c));
+  router.put("/spacexist/ali1688/draft-concurrency", adminOnly, c.draftConcurrency.bind(c));
   router.get("/spacexist/cli/overview", adminOnly, c.getCliOverview.bind(c));
   router.post("/spacexist/cli/tokens/:tokenId/revoke", adminOnly, c.revokeApiToken.bind(c));
   router.get("/spacexist/audit-logs", adminOnly, c.listAuditLogs.bind(c));

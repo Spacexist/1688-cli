@@ -6,9 +6,9 @@ function invalid(message) {
 }
 
 function checkGallery(cat,gallery,white) {
-  if(String(cat)!=="1037271" || !Array.isArray(gallery))return;
+  if(!["1037268","1037271","1037275","122700006","122700007"].includes(String(cat)) || !Array.isArray(gallery))return;
   const count=white?gallery.filter(ref=>ref!==white).length+1:gallery.length;
-  if(count>5)throw Object.assign(new Error("耳钉主图含白底图最多 5 张，当前 "+count+" 张。请保留 4 张普通主图和 1 张白底图。"),{code:"IMAGE_LIMIT"});
+  if(count>5)throw Object.assign(new Error("主图含白底图最多 5 张，当前 "+count+" 张。请保留 4 张普通主图和 1 张白底图。"),{code:"IMAGE_LIMIT"});
 }
 
 function objectValue(value, field) {

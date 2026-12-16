@@ -39,11 +39,11 @@ starspace matrix --action summary --json
 {"shop_ids":[1],"products":[{"platform":"1688","platform_id":"A1","version":1},{"platform":"1688","platform_id":"A2","version":1}],"mode":"draft","draft_concurrency":2,"request_key":"A1-A2-v1-draft"}
 ```
 
-单店新建草稿使用 `shop_ids` 和 `products` 格式时，可传 `draft_concurrency`。默认 1，设为 2 会同时处理两款商品。每款独立收号和回读。正式上架、多店流程和指定原草稿号的请求保持店内串行。两款共用同一店铺相册的相同图片时，只上传一次。
+在管理后台的「商品与 1688 矩阵 → 1688 店铺矩阵」中设置单店草稿上传并发，范围为 1 到 5 款，默认为 5。单店批量新建时，省略 `draft_concurrency` 就按后台上限运行，传入较小值可降低本批并发。保存设置后从下一批开始生效。每款独立收号和回读。正式上架、多店流程和指定原草稿号的请求保持店内串行。多款共用同一店铺相册的相同图片时，只上传一次。
 
 SKU 的 `sku_length`、`sku_width`、`sku_height` 均以厘米计。三项齐全时自动计算立方厘米体积，可同时留空。计重运费要求每行提供 `sku_weight`，单位为克。
 
-每个新请求直接建草稿，同款号也可以重复。网络重试请保持请求键不变。明确提供 `existing_draft_id` 时只读取指定的草稿。Cookie 登录时同步类目与物流，店铺模板调整后使用 `listing --action sync-modules` 刷新。耳钉主图含白底图最多 5 张。
+每个新请求直接建草稿，同款号也可以重复。网络重试请保持请求键不变。明确提供 `existing_draft_id` 时只读取指定的草稿。Cookie 登录时同步类目与物流，店铺模板调整后使用 `listing --action sync-modules` 刷新。手链、耳钉、项链、耳环、耳坠的主图含白底图最多 5 张。
 
 `--wait` 默认等 300 秒，`--timeout` 最长 900 秒。进度写在 stderr，stdout 保持 JSON。交付结果的 `progress.images` 包含图片总数、缓存命中数、新上传数和逐张耗时，`progress.stages` 是各阶段开始时距任务启动的毫秒数。收到草稿号后会继续等后台回读，`draft_mismatch` 表示已保存但存在差异。超时后将 `batch_id` 写入 batch.json，运行 `listing --action delivery --file batch.json --wait --json`。
 

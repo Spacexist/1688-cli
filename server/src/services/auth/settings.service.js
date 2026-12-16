@@ -177,6 +177,23 @@ class SettingsService {
     return next;
   }
 
+  getDraftConcurrency() {
+    const row=this.db.prepare("SELECT value_json FROM system_settings WHERE key='ali1688_draft_concurrency'").get();
+    const value=parseJsonObject(row?.value_json, {})?.per_shop;
+    return Number.isInteger(value) && value>=1 && value<=5 ? value : 5;
+  }
+
+  updateDraftConcurrency(value,adminUserId) {
+    if(!Number.isInteger(value)||value<1||value>5)
+      throw authError("单店草稿上传并发须为 1 到 5 的整数。",400,"DRAFT_CONCURRENCY_INVALID");
+    const policy={per_shop:value};
+    this.db.prepare("INSERT INTO system_settings(key,value_json,updated_at) VALUES ('ali1688_draft_concurrency',?,?) "+
+      "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at")
+      .run(JSON.stringify(policy),new Date().toISOString());
+    this.services.audit.writeAuditLog({userId:adminUserId,action:"admin_update_draft_concurrency",resource:"ali1688_draft_concurrency",meta:policy});
+    return value;
+  }
+
   getImageQueueSettings() {
     const fallback = DEFAULT_IMAGE_QUEUE_SETTINGS;
     try {

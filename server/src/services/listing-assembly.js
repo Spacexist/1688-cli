@@ -1,6 +1,7 @@
 "use strict";
 
 const {preview,digest} = require("./listing-preview");
+const {supportsSkuDraft}=require("./ali1688-sku-categories");
 const {styleGroups,withStyle}=require("./listing-style");
 const {tradeErrors}=require("../../../shared/ali1688-trade.mjs");
 
@@ -62,9 +63,9 @@ function assembleFields(product, shop, cat, selected, modules, choice) {
     if (!white[0]) fail("WHITE_IMAGE_INVALID","白底图序号已失效，请重新选择。");
     else {
       p.gallery_image_urls.push(...white);
-      if(cat==="1037271")p.white_image_url=white[0];
+      if(supportsSkuDraft(cat))p.white_image_url=white[0];
     }
-  } else if (content?.require_white || (cat==="1037271" && modules.rules?.image_limit===5))
+  } else if (content?.require_white || (supportsSkuDraft(cat) && modules.rules?.image_limit===5))
     fail("NO_WHITE_IMAGE","请上传白底图。");
   if (p.gallery_image_urls.length>rules?.image_limit) fail("IMAGE_LIMIT","主图含白底图最多 "+rules.image_limit+" 张。");
   if (p.title.length>rules?.title_limit) fail("TITLE_LIMIT","组合标题超过当前类目上限 "+rules.title_limit+"。");
@@ -108,7 +109,7 @@ function assembleFields(product, shop, cat, selected, modules, choice) {
     if (choice.address_id && !logistics?.addresses?.includes(address)) fail("ADDRESS_INVALID","请重新选择本店发货地址。");
     if (free ? !logistics?.modes?.includes("F") || choice.freight_id : !shipping)
       fail("FREIGHT_REQUIRED","请选择本店有效的运费方式和模板。");
-    if (cat==="1037271" && p.sku.some(row=>{
+    if (supportsSkuDraft(cat) && p.sku.some(row=>{
       const dims=[row.sku_length,row.sku_width,row.sku_height];
       return dims.some(v=>v!=null && v!=="") && !dims.every(v=>Number.isFinite(+v)&&+v>0);
     })) fail("SKU_DIMENSIONS_INCOMPLETE","请同时填写 SKU 包装长、宽、高，或同时留空。");

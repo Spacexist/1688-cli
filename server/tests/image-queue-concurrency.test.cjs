@@ -43,10 +43,29 @@ async function fixture(t, priorPolicy) {
       controller[method]({ body, auth: { userId: 1 } }, { json: reply => { result = reply.data; } }, err => { throw err; });
       return result;
     }
-    return { settings, queue: imageTaskQueue, providers: toolbox.providers, canvasBoard, restart: start };
+    return { settings, controller, queue: imageTaskQueue, providers: toolbox.providers, canvasBoard, restart: start };
   }
   return start();
 }
+
+test("admin draft concurrency is bounded, persists across restarts and leaves image generation unchanged",async t=>{
+  let ctx=await fixture(t);
+  const invoke=(method,per_shop)=>{
+    let result;
+    ctx.controller.draftConcurrency({method,body:{per_shop},auth:{userId:1}},
+      {json:reply=>{result=reply.data.per_shop;}},e=>{throw e;});
+    return result;
+  };
+  const image=ctx.settings().policy;
+  assert.equal(invoke("GET"),5);
+  assert.equal(invoke("PUT",3),3);
+  for(const value of [0,6,2.5,"2",null,undefined])
+    assert.throws(()=>invoke("PUT",value),{code:"DRAFT_CONCURRENCY_INVALID"});
+  ctx=await ctx.restart();
+  assert.equal(invoke("GET"),3);
+  assert.deepEqual(ctx.settings().policy,image);
+  assert.equal(invoke("PUT",5),5);
+});
 
 // Use the production admission path but never call a model, send an image or touch billing.
 function gatedTasks(providers) {

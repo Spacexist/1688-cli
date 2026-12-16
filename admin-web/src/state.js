@@ -32,6 +32,7 @@ export const adminState = {
   billingChartMode: "spend",
   governanceData: null,
   imageConcurrencyData: null,
+  draftConcurrency: null,
   savedData: null,
   savedFilters: { tenant_id: "", platform: "", date: "", date_from: "", date_to: "", q: "", page: 1, limit: 50 },
   storageData: null,

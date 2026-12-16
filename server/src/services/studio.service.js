@@ -324,7 +324,7 @@ class StudioService {
   _galleryIssue(product) {
     if(product.platform!=="1688" || !product.category_id)return;
     const rules=this.categoryTemplates?.attributes({cat_id:product.category_id},requireTenantId()).rules;
-    const limit=rules?.image_limit ?? (String(product.category_id)==="1037271"?5:null);
+    const limit=rules?.image_limit ?? (require("./ali1688-sku-categories").supportsSkuDraft(product.category_id)?5:null);
     if(!limit)return;
     const gallery=product.gallery_image_urls || [product.main_image_url].filter(Boolean);
     const white=product.white_image_url && mediaKey(product.white_image_url);

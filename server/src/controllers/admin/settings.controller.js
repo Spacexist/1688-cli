@@ -71,6 +71,15 @@ class SettingsController {
     } catch (error) { next(error); }
   }
 
+  draftConcurrency(request, response, next) {
+    try {
+      const per_shop=request.method==="PUT"
+        ? this.auth.updateDraftConcurrency(request.body?.per_shop,request.auth.userId)
+        : this.auth.getDraftConcurrency();
+      response.json({ok:true,data:{per_shop},error:null,meta:{request_id:request.requestId}});
+    } catch(error){next(error);}
+  }
+
   getImageConcurrency(request, response, next) {
     try {
       const policy = this.auth.getImageQueueSettings();

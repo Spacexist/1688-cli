@@ -104,6 +104,7 @@ class SpacexistController {
   cleanupStorageCache(...args) { return this.controllers.saved.cleanupStorageCache(...args); }
   getGovernance(...args) { return this.controllers.settings.getGovernance(...args); }
   updateGovernance(...args) { return this.controllers.settings.updateGovernance(...args); }
+  draftConcurrency(...args) { return this.controllers.settings.draftConcurrency(...args); }
   getImageConcurrency(...args) { return this.controllers.settings.getImageConcurrency(...args); }
   updateImageConcurrency(...args) { return this.controllers.settings.updateImageConcurrency(...args); }
   getApiPolicy(...args) { return this.controllers.settings.getApiPolicy(...args); }

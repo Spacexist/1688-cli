@@ -314,7 +314,7 @@ async function batch(client, kind, values, input) {
     needKey(input);
     const live = action === "publish";
     const mode = live ? "live" : "draft";
-    exact(input,["items","mode","request_key","confirm",...(kind === "matrix" ? ["multi_shop"] : [])]);
+    exact(input,["items","mode","request_key","confirm",...(kind === "matrix" ? ["multi_shop"] : !live ? ["draft_concurrency"] : [])]);
     if ((input.mode !== undefined && input.mode !== mode) || (!live && input.confirm)) invalid("提交模式与动作不一致。");
     if (live) confirmed(input);
     if (!Array.isArray(input.items) || !input.items.length) invalid("请提供 items。");
