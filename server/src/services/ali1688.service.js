@@ -175,7 +175,8 @@ class Ali1688Service {
       template: emptySlot(24),
       competitors_count: 0,
       logistics_synced_at: null,
-      albums: []
+      albums: [],
+      paused_sources: []
     };
     const db = this.repository?.db;
     if (!db || !shop?.id || !shop?.tenant_id) return result;
@@ -192,6 +193,19 @@ class Ali1688Service {
         slot.next_at = job.next ? new Date(job.next).toISOString() : null;
         slot.last_at = job.last_at || null;
         slot.last_error = String(job.last_error || "");
+      }
+      const sourceRows = db.prepare(
+        "SELECT record_key, data FROM shop_operations WHERE tenant_id = ? AND shop_id = ? AND kind = 'source'"
+      ).all(shop.tenant_id, shop.id);
+      for (const row of sourceRows) {
+        const st = JSON.parse(row.data || "{}");
+        if (st.paused) {
+          result.paused_sources.push({
+            source: String(st.source || row.record_key || ""),
+            awaiting_login: Boolean(st.awaiting_login),
+            result: String(st.result || "")
+          });
+        }
       }
       const watchCount = db.prepare(
         "SELECT COUNT(*) AS n FROM ali1688_competitor_watch w JOIN ali1688_scrape_templates t ON t.id = w.template_id AND t.tenant_id = w.tenant_id WHERE w.tenant_id = ? AND t.shop_id = ? AND w.interval_hours > 0"
@@ -298,7 +312,7 @@ class Ali1688Service {
       throw Object.assign(new Error("仅可绑定本机直连店铺，请勿覆盖自定义代理或远端配置。"),{statusCode:409});
     }
     if (action==="config" || !shop.cdp) {
-      const config=cdpConfigSchema.parse(action==="config"?input:{ip:"127.0.0.1",port:9221+shopId%5000});
+      const config=cdpConfigSchema.parse(action==="config"?input:{ip:"127.0.0.1",port:this._pickFreeCdpPort(shopId)});
       if (this.shopPublishQueues.has(String(shopId)) || this.sellerSyncs.has(tenant+":"+shopId) ||
           this.repository.shopScraping(shopId,tenant) || router.pending.has(router.key(shop)) || await router.endpoint(shop)) {
         throw Object.assign(new Error("请先等待任务结束并关闭该实例再修改配置。"),{statusCode:409,code:"CDP_BUSY"});
@@ -312,6 +326,22 @@ class Ali1688Service {
       return {...result,...await router.connect(shop,true),status:"window_ready"};
     }
     return result;
+  }
+
+  _pickFreeCdpPort(shopId) {
+    const used = new Set();
+    try {
+      const rows = this.repository?.db?.prepare("SELECT cdp_json FROM ali1688_shops WHERE cdp_json IS NOT NULL AND cdp_json != ''").all() || [];
+      for (const r of rows) {
+        try {
+          const parsed = JSON.parse(r.cdp_json);
+          if (parsed?.port) used.add(Number(parsed.port));
+        } catch {}
+      }
+    } catch {}
+    let port = 9221 + (Number(shopId) % 5000);
+    while (used.has(port) && port < 60000) port += 1;
+    return port;
   }
 
   upsertShop(input, explicitTenantId) {
@@ -456,7 +486,7 @@ class Ali1688Service {
     try {
       if (!shop.cdp && !cookies) throw Object.assign(new Error("此店尚未绑定浏览器。"),{statusCode:409,code:"CDP_UNBOUND"});
       if (!shop.cdp) await this.browserRoute("cdp-"+shop.id,"config",
-        {ip:"127.0.0.1",port:9221+shop.id%5000},tenant);
+        {ip:"127.0.0.1",port:this._pickFreeCdpPort(shop.id)},tenant);
       shop=this.sellerShop(shop.id,tenant);
       await this.processManager.router.connect(shop,Boolean(cookies));
       const client=this.clientFor(shop);

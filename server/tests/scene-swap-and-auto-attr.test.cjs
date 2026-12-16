@@ -461,3 +461,146 @@ test("Overview #scene-swap and Studio AI auto-fill render cleanly in headless Ch
   });
   assert.equal(stEval.result.value, "ok");
 });
+
+test("Real toolbox pipeline (non-mocked createBatch/getTask): derivations & 2x2 scene-swap under max_reference_images=2", async t => {
+  const { app, baseUrl, mkActor, uploadTinyPng } = await createTestServer(t);
+  const actor = mkActor("real_tb_owner");
+  app.locals.db.prepare("UPDATE tenants SET credits_balance = 500 WHERE id = ?").run(actor.user.tenant_id);
+
+  const providers = app.locals.toolbox.providers;
+  providers.channelService.saveChannel(null, {
+    kind: "image",
+    name: "Tuba 2.6 Test",
+    baseurl: "https://offline.invalid",
+    model: "gpt-image-2.6",
+    protocol_mode: "tuba_async",
+    quality: "high",
+    supports_multi_image: true,
+    max_reference_images: 2,
+    apikey: crypto.randomUUID(),
+    is_active: true
+  });
+
+  const p1 = await uploadTinyPng(actor, 21);
+  const p2 = await uploadTinyPng(actor, 22);
+  const s1 = await uploadTinyPng(actor, 23);
+  const s2 = await uploadTinyPng(actor, 24);
+  const outImg = await uploadTinyPng(actor, 25);
+
+  const editCalls = [];
+  providers.editImages = async (editInput) => {
+    editCalls.push(editInput.image_urls.slice());
+    return { image_url: outImg, model: "gpt-image-2.6", channel_name: "Tuba 2.6 Test" };
+  };
+
+  // 1) Derivation create (generate:true) + append generate via real toolbox.createBatch / runBatch / getTask
+  const drvCreate = await fetch(`${baseUrl}/api/v1/derivations`, {
+    method: "POST",
+    headers: actor.headers,
+    body: JSON.stringify({
+      source_title: "实测爆款发夹",
+      source_image_url: p1,
+      generate: true,
+      count: 2
+    })
+  });
+  assert.equal(drvCreate.status, 201, await drvCreate.clone().text());
+  const drvRow = (await drvCreate.json()).data.row;
+  assert.equal(drvRow.items.length, 2);
+
+  let drvDone = null;
+  for (let i = 0; i < 60; i++) {
+    const r = await fetch(`${baseUrl}/api/v1/derivations/${drvRow.id}`, { headers: actor.headers }).then(x => x.json());
+    if (r.data.row.stats.succeeded === 2) { drvDone = r.data.row; break; }
+    await delay(25);
+  }
+  assert.ok(drvDone, "derivation items must sync from queued to succeeded via real toolbox.getTask");
+  assert.equal(drvDone.status, "ready");
+  assert.equal(String(drvDone.items[0].image_url).split("?")[0], outImg);
+
+  const drvMore = await fetch(`${baseUrl}/api/v1/derivations/${drvRow.id}/generate`, {
+    method: "POST",
+    headers: actor.headers,
+    body: JSON.stringify({ count: 1 })
+  });
+  assert.equal(drvMore.status, 202, await drvMore.clone().text());
+  let drv3 = null;
+  for (let i = 0; i < 60; i++) {
+    const r = await fetch(`${baseUrl}/api/v1/derivations/${drvRow.id}`, { headers: actor.headers }).then(x => x.json());
+    if (r.data.row.stats.succeeded === 3) { drv3 = r.data.row; break; }
+    await delay(25);
+  }
+  assert.ok(drv3, "second derivation generate call must also sync to succeeded");
+
+  // 2) Scene-swap 2x2 matrix (4 total uploaded refs > max_reference_images=2, each page has 2 refs)
+  const beforeSwapCalls = editCalls.length;
+  const swCreate = await fetch(`${baseUrl}/api/v1/scene-swap`, {
+    method: "POST",
+    headers: actor.headers,
+    body: JSON.stringify({
+      mode: "matrix",
+      products: [
+        { name: "产品A", image_url: p1 },
+        { name: "产品B", image_url: p2 }
+      ],
+      scenes: [
+        { name: "场景1", image_url: s1 },
+        { name: "场景2", image_url: s2 }
+      ],
+      generate: true
+    })
+  });
+  assert.equal(swCreate.status, 201, await swCreate.clone().text());
+  const swBatch = (await swCreate.json()).data.batch;
+  assert.equal(swBatch.cells.length, 4);
+
+  let swDone = null;
+  for (let i = 0; i < 60; i++) {
+    const r = await fetch(`${baseUrl}/api/v1/scene-swap/${swBatch.id}`, { headers: actor.headers }).then(x => x.json());
+    if (r.data.batch.stats.succeeded === 4) { swDone = r.data.batch; break; }
+    await delay(25);
+  }
+  assert.ok(swDone, "scene-swap 2x2 matrix must complete all 4 cells through real toolbox");
+  const swapImageCalls = editCalls.slice(beforeSwapCalls);
+  assert.equal(swapImageCalls.length, 4);
+  for (const urls of swapImageCalls) {
+    assert.equal(urls.length, 2, "each scene-swap page must submit exactly [product, scene]");
+  }
+});
+
+test("CollectionGuard.verified unlocks both login-pause and failure-pause while preserving rate-limit cooldown, and shop polling exposes paused_sources", async t => {
+  const { app, baseUrl, mkActor } = await createTestServer(t);
+  const actor = mkActor("guard_recover_owner");
+  const shop = app.locals.ali1688.upsertShop({ name: "复核测试店" }, actor.user.tenant_id);
+  const guard = app.locals.ali1688.operations.guard;
+
+  // Pause seller via LOGIN_REQUIRED
+  const endSeller = guard.start(actor.user.tenant_id, shop.id, "seller");
+  endSeller(Object.assign(new Error("login"), { code: "LOGIN_REQUIRED", statusCode: 409 }));
+  assert.throws(() => guard.start(actor.user.tenant_id, shop.id, "seller"), { code: "COLLECTION_PAUSED" });
+
+  // Pause competitors via 3 transient failures (awaiting_login=false)
+  for (let i = 0; i < 3; i++) {
+    const endComp = guard.start(actor.user.tenant_id, shop.id, "competitors");
+    endComp(Object.assign(new Error("boom"), { code: "COLLECTION_INCOMPLETE", statusCode: 502 }));
+  }
+  assert.throws(() => guard.start(actor.user.tenant_id, shop.id, "competitors"), { code: "COLLECTION_PAUSED" });
+
+  // Rate-limit traffic with 120s cooldown
+  const endTraffic = guard.start(actor.user.tenant_id, shop.id, "traffic");
+  endTraffic({ statusCode: 429, retryAfter: 120 });
+
+  // GET /api/v1/1688/shops must surface paused_sources cleanly
+  const listRes = await fetch(`${baseUrl}/api/v1/1688/shops`, { headers: actor.headers }).then(r => r.json());
+  const listedShop = listRes.data.shops.find(s => s.id === shop.id);
+  const pausedNames = (listedShop?.polling?.paused_sources || []).map(x => x.source).sort();
+  assert.deepEqual(pausedNames, ["competitors", "seller"]);
+
+  // Verify login -> unlocks both seller and competitors, while preserving traffic rate-limit cooldown
+  guard.verified(actor.user.tenant_id, shop.id);
+  const okSeller = guard.start(actor.user.tenant_id, shop.id, "seller");
+  okSeller(null, { rows: 1 });
+  const okComp = guard.start(actor.user.tenant_id, shop.id, "competitors");
+  okComp(null, { rows: 1 });
+  assert.throws(() => guard.start(actor.user.tenant_id, shop.id, "traffic"), { code: "COLLECTION_PAUSED" });
+});

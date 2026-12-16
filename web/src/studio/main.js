@@ -865,7 +865,7 @@ function bindEvents() {
     state.workspace = data;
     state.draft = cloneProductToDraft(data.product);
     state.skuDims = deriveDimensionsFromSkus(state.draft.sku);
-    state.mediaMode = attached ? "review" : "library";
+    state.mediaMode = attached ? "review" : "assembly";
     state.stageMode = attached ? "trio" : "single";
     state.compareEnabled = false;
     state.stageIndex = attached ? Math.max(0, reviewScenes(data).length - 1) : 0;

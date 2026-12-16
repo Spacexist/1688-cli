@@ -463,7 +463,11 @@ class ShopOperations {
       return out;
     }
     if (i.source === "template") {
-      const shop = this.ali.sellerShop(s, t);
+      let shop = this.ali.sellerShop(s, t);
+      if (shop.login_status !== "online" && typeof this.ali.checkShopStatus === "function") {
+        await this.ali.checkShopStatus(s, t, ctx.requestId).catch(() => null);
+        shop = this.ali.sellerShop(s, t);
+      }
       const status = await this.ali.listing.modules.afterLogin(shop);
       return { logistics_status: status };
     }

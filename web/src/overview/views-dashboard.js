@@ -332,7 +332,7 @@ export function renderDashboardView() {
 
   const trendMetric = ["gmv", "uv", "reveal", "orders"].includes(store.trendTab) ? store.trendTab : "gmv";
   const trendSvg = hasShops ? renderMultiShopTrafficSvg(ov, 155, trendMetric) : "";
-  const hasAlerts = Boolean(anomalies.length || warnShops.length || failedPub.length || lowCtrItems.length);
+  const hasAlerts = Boolean(anomalies.length || warnShops.length || lowCtrItems.length);
   const totalShipping = trSum.todo?.shipping ?? (store.seller?.summaries || []).reduce((acc, s) => acc + Number(s.groups?.shipping?.value || 0), 0);
   const totalUrgent = trSum.todo?.urgent ?? (store.seller?.summaries || []).reduce((acc, s) => acc + Number(s.groups?.urgent?.value || 0), 0);
 
@@ -410,66 +410,18 @@ export function renderDashboardView() {
         <span class="ov-metric-meta">${totalUrgent > 0 ? `超时风险 ${totalUrgent}` : `${shops.length} 家店铺`}</span>
       </div>
 
-      <div class="ov-metric-cell is-click" data-go-nav="products">
+      <a class="ov-metric-cell is-click" href="/studio" style="text-decoration:none;">
         <div class="ov-metric-main">
           <span class="ov-metric-label">在库商品</span>
           <div class="ov-metric-val-row">
             <span class="ov-metric-val">${fmtNum(totalProd)}</span>
           </div>
         </div>
-        <span class="ov-metric-meta">${hasShops ? `相册最低余 ${minAlbumRem}` : "未绑 1688 店"}</span>
-      </div>
+        <span class="ov-metric-meta">去商品精编 →</span>
+      </a>
     </section>
 
     ${sellerReminders()}
-
-    <details class="ov-legacy-fold">
-      <summary>
-        <span>展开：近期采品与发品任务流水</span>
-        <span class="ov-badge">${store.scrapeJobs.length} 采品 · ${pubTasks.length} 发品</span>
-      </summary>
-      <div style="display:grid;gap:14px;">
-        <div class="ov-tpl-grid">
-          ${[
-            ["竞对采品", "sourcing", store.scrapeJobs, "succeeded", "已采集"],
-            ["商品发品", "publish", pubTasks, "draft", "已存草稿"]
-          ].map(([title, nav, tasks, finished, label]) => {
-            const count = (...states) => tasks.filter(t => states.includes(t.status)).length;
-            const blocked = count("failed", "paused_human", "unconfirmed", "partial");
-            return `
-              <div class="ov-card">
-                <div class="ov-row between">
-                  <h3 class="ov-card-title">${title}</h3>
-                  <button type="button" class="ov-btn-soft" data-go-nav="${nav}">查看 ${SVG_ARROW_UR}</button>
-                </div>
-                <div class="ov-row wrap">
-                  <span>进行中 ${count("queued", "running")}</span>
-                  <span>${label} ${count(finished)}</span>
-                  ${nav === "publish" ? `<span>待核实 ${count("submitted")}</span><span>已核实 ${tasks.filter(t => t.status === "live" && t.stage === "seller_verified").length}</span>` : ""}
-                  <span class="ov-badge${blocked ? " warn" : ""}">待处理 ${blocked}</span>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-        ${hasSourcingItems ? `
-          <div class="ov-board-grid">
-            ${activeTemplates.map(tpl => `
-              <div class="ov-card" style="padding:13px 14px;gap:8px;">
-                <div class="ov-row between">
-                  <span class="ov-ellipsis" style="font-weight:600;">${esc(tpl.name)}</span>
-                  <span class="ov-badge ac">竞品监控</span>
-                </div>
-                <div class="ov-row between" style="font-size:12px;color:var(--text-3);">
-                  <span class="ov-mono">已采 ${tpl.run_count} 次 · ${tpl.last_count || 0} 款</span>
-                  <button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-run-tpl="${tpl.id}">立即抓</button>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
-      </div>
-    </details>
 
     <!-- Row 3: Conditional 1688 Multi-Shop Band (Hidden when 0 shops & 0 alerts) -->
     ${hasShops ? `
@@ -504,7 +456,7 @@ export function renderDashboardView() {
                     <span class="ov-dot ${online ? "ok" : "warn"}"></span>
                     <div style="min-width:0;">
                       <div class="ov-ellipsis" style="font-size:12.5px;font-weight:600;">${esc(s.name)}</div>
-                      <div class="ov-mono" style="font-size:11.5px;color:var(--text-3);">UV ${fmtNum(m?.uv || 0)} · 相册余 ${rem}</div>
+                      <div class="ov-mono" style="font-size:11.5px;color:var(--text-3);">访客 ${fmtNum(m?.uv || 0)} · 订单 ${fmtNum(m?.order_count || 0)}</div>
                     </div>
                   </div>
                   <strong class="ov-mono" style="font-size:12.5px;color:${(m?.gmv || 0) > 0 ? "var(--accent-copper)" : "var(--text-3)"};">¥${fmtNum(m?.gmv || 0)}</strong>
@@ -544,17 +496,6 @@ export function renderDashboardView() {
               <button class="ov-btn-soft" type="button" data-go-nav="publish">处理</button>
             </div>
           `).join("")}
-          ${failedPub.map(t => `
-            <div class="ov-list-item">
-              <div style="min-width:0;">
-                <div class="ov-ellipsis" style="font-weight:600;">${t.status === "failed" ? "发品失败" : "发品待核对"} · ${esc(t.product_name || t.product_platform_id)}</div>
-                <div style="font-size:11.5px;color:var(--danger);">${esc(t.error_message || t.status)}</div>
-              </div>
-              ${t.status === "failed"
-                ? `<button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-retry-pub="${esc(t.id)}">重试</button>`
-                : `<button class="ov-btn-soft" type="button" data-go-nav="publish">查看</button>`}
-            </div>
-          `).join("")}
           ${lowCtrItems.map(it => {
             const href = safeUrl(it.detail_url || (it.offer_id ? `https://detail.1688.com/offer/${it.offer_id}.html` : ""));
             return `
@@ -573,51 +514,5 @@ export function renderDashboardView() {
         </div>
       </section>
     ` : ""}
-
-    <!-- Row 4: Clean Frameless Product Shelf -->
-    <section class="ov-shelf">
-      <div class="ov-section-head">
-        <div class="ov-section-title-group">
-          <h2 class="ov-section-title">商品档案</h2>
-          <span class="ov-section-count">${fmtNum(totalProd)}</span>
-        </div>
-        <button class="ov-btn-soft" type="button" data-go-nav="products">全部 ${SVG_ARROW_UR}</button>
-      </div>
-
-      ${recentProducts.length ? `
-        <div class="ov-shelf-list">
-          ${recentProducts.map(p => {
-            const img = safeUrl(p.main_image_url || p.gallery_image_urls?.[0] || "");
-            const pKey = `${p.platform}:${p.platform_id}`;
-            const cat = p.product_category ? esc(p.product_category) : "未分类";
-            const highRisk = Number(p.compliance?.highCount || 0);
-            return `
-              <div class="ov-shelf-row">
-                <div class="ov-shelf-main">
-                  <div class="ov-thumb">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : SVG_PRODUCT_FALLBACK}</div>
-                  <div class="ov-shelf-info">
-                    <div class="ov-shelf-title">${esc(p.product_name || p.platform_id)}</div>
-                    <div class="ov-shelf-sub">
-                      <span>${cat} · ${Number(p.gallery_count || 0)} 图 · ${Number(p.sku_count || 0)} SKU</span>
-                      ${highRisk > 0 ? `<span class="ov-badge err">风险词 ${highRisk}</span>` : ""}
-                    </div>
-                  </div>
-                </div>
-                <div class="ov-shelf-actions">
-                  ${studioLink(p)}
-                  <button class="ov-btn-soft" type="button" data-publish-product="${esc(pKey)}">发多店</button>
-                  <button class="ov-btn-soft" type="button" data-open-prod="${esc(pKey)}">编辑</button>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      ` : `
-        <div class="ov-row between" style="padding:8px 4px;color:var(--text-3);font-size:12.5px;">
-          <span>暂无商品</span>
-          <button class="ov-btn-secondary ov-btn-sm ov-btn-pill" type="button" data-act="new-product-modal">${SVG_PLUS}<span>新建商品</span></button>
-        </div>
-      `}
-    </section>
   `;
 }

@@ -76,7 +76,7 @@ class CollectionGuard {
   verified(tenant, shop) {
     const store = new ShopRecords(this.db, tenant, shop);
     for (const state of store.list("source")) {
-      if (!state.paused || !state.awaiting_login) continue;
+      if (!state.paused) continue;
       const waiting = state.resume > Date.now();
       store.put("source", state.source, { ...state, paused:false, awaiting_login:false, failures:0,
         result:waiting ? "平台限流，请稍后重试" : "账号已核对，等待下一次同步" });
@@ -97,8 +97,10 @@ class CollectionGuard {
     const reason =
       rules.pause_collect || !cfg.enabled
         ? "管理员已暂停该来源"
-        : cur.paused && (cur.awaiting_login || cur.version === version)
-          ? "请核对账号授权并由管理员复核后恢复"
+        : cur.paused && cur.awaiting_login
+          ? "采集已暂停：请到「多店管理」先点「浏览器登录」或「导入 Cookie」，再点「刷新状态」自动恢复"
+          : cur.paused && cur.version === version
+            ? "采集因连续失败已暂停：请到「多店管理」点「刷新状态」自动恢复"
           : hour < cfg.start || hour >= cfg.end
             ? "请在授权时段内采集"
             : count >= cfg.daily

@@ -557,6 +557,10 @@ function bindEvents() {
   });
 
   // Topbar controls
+  document.querySelector(".ov-top-brand")?.addEventListener("click", e => {
+    e.preventDefault();
+    navigate("dashboard");
+  });
   document.querySelector(".space-switch")?.addEventListener("click", e => {
     const link = e.target.closest("a[data-nav]");
     if (!link) return;
@@ -1320,6 +1324,22 @@ function bindEvents() {
       if (s) openModalHtml(renderShopModal("cfg", s));
       return;
     }
+    const pollAllBtn = e.target.closest("[data-shop-poll-all]");
+    if (pollAllBtn) {
+      pollAllBtn.disabled = true;
+      try {
+        const nextOn = pollAllBtn.dataset.enabled !== "1";
+        await api.post(`/1688/shops/${pollAllBtn.dataset.shopPollAll}/polling`, {
+          data_hours: nextOn ? 1 : 0,
+          template_hours: nextOn ? 24 : 0
+        }, { skipHydrate: true });
+        await load1688Data();
+        renderActiveView();
+        toast(nextOn ? "已开启后台自动轮询（1h 经营数据 · 24h 运费模板）" : "已关闭该店后台自动轮询");
+      } catch (err) { toast(err.message || "更新自动轮询失败", "err"); }
+      finally { pollAllBtn.disabled = false; }
+      return;
+    }
     const pollDataBtn = e.target.closest("[data-shop-poll-data]");
     if (pollDataBtn) {
       pollDataBtn.disabled = true;
@@ -1352,11 +1372,25 @@ function bindEvents() {
       const sid = Number(syncDataBtn.dataset.shopSyncData);
       try {
         toast("正在同步卖家待办与生意参谋数据…");
-        await api.post(`/1688/shops/${sid}/seller/sync`, {}, { skipHydrate: true }).catch(() => null);
-        await api.post(`/1688/shops/${sid}/traffic/sync`, { days: store.trafficDays || 7 }, { skipHydrate: true }).catch(() => null);
+        const errors = [];
+        let okCount = 0;
+        try {
+          await api.post(`/1688/shops/${sid}/seller/sync`, {}, { skipHydrate: true });
+          okCount += 1;
+        } catch (err) {
+          errors.push(err.message || "卖家数据同步失败");
+        }
+        try {
+          await api.post(`/1688/shops/${sid}/traffic/sync`, { days: store.trafficDays || 7 }, { skipHydrate: true });
+          okCount += 1;
+        } catch (err) {
+          errors.push(err.message || "流量数据同步失败");
+        }
         await load1688Data();
         renderActiveView();
-        toast("店铺经营数据已同步");
+        if (okCount === 2) toast("店铺经营数据已同步");
+        else if (okCount === 1) toast(`部分同步完成：${errors[0]}`, "warn");
+        else toast(errors[0] || "同步失败", "err");
       } catch (err) { toast(err.message || "同步失败", "err"); }
       finally { syncDataBtn.disabled = false; }
       return;
@@ -1384,7 +1418,7 @@ function bindEvents() {
         const checked = await api.get(`/1688/shops/${chkBtn.dataset.shopCheck}/status`, { skipHydrate: true });
         await load1688Data();
         renderActiveView();
-        if (checked.status?.is_logged_in) toast("店铺账号已核验");
+        if (checked.status?.is_logged_in) toast("店铺账号已核验，采集通道已恢复");
         else toast(checked.status?.message || "请在本店窗口登录后重新核验", "warn");
       } catch (err) { toast(err.message || "校验失败", "err"); }
       return;

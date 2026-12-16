@@ -139,7 +139,7 @@ class DerivationService {
     runInTransaction(this.db, () => {
       for (const bid of pendingBatches) {
         let task = null;
-        try { task = this.toolbox.getTask(bid); } catch {}
+        try { task = this.toolbox.getTask(bid, row.tenant_id); } catch {}
         if (!task || !Array.isArray(task.pages) || !task.pages.length) continue;
 
         const linked = items.filter(it => it.toolbox_batch_id === bid);
@@ -149,7 +149,7 @@ class DerivationService {
             if (!pg) continue;
             const img = String(pg.image_url || "").split("?")[0];
             const st = pg.status === "succeeded" ? "succeeded"
-              : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
+              : (pg.status === "failed" || pg.status === "interrupted" || pg.status === "cancelled") ? "failed"
               : pg.status === "generating" ? "running" : "queued";
             const err = String(pg.error || "").slice(0, 300);
             updateItem.run(img, st, err, now, it.id, row.tenant_id);
@@ -160,7 +160,7 @@ class DerivationService {
             const slot = idx + 1;
             const img = String(pg.image_url || "").split("?")[0];
             const st = pg.status === "succeeded" ? "succeeded"
-              : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
+              : (pg.status === "failed" || pg.status === "interrupted" || pg.status === "cancelled") ? "failed"
               : pg.status === "generating" ? "running" : "queued";
             const err = String(pg.error || "").slice(0, 300);
             const existingId = bySlot.get(slot);
@@ -310,7 +310,8 @@ class DerivationService {
       if (refImage && !isTenantCacheUrl(refImage, tenantId)) {
         throw appError("参考图需先上传至工作区缓存（/api/v1/cache/assets）。", 400, "DERIVATION_CACHE_IMAGE_REQUIRED");
       }
-      batchId = "batch-drv-" + (reqKey ? reqKey.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) : randomUUID().slice(0, 12));
+      const safeReq = reqKey ? reqKey.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) : "";
+      batchId = "batch-drv-" + (safeReq || randomUUID().slice(0, 12));
     }
 
     const rowId = runInTransaction(this.db, () => {
@@ -360,6 +361,9 @@ class DerivationService {
       }
       return insertedId;
     });
+
+    const retainUrls = [sourceImage, ...(refImage ? [refImage] : [])].filter(u => isTenantCacheUrl(u, tenantId));
+    if (retainUrls.length) this.images?.retainAssets?.(retainUrls, "derivation:" + rowId);
 
     const row = this.getRow(rowId, tenantId);
     this._publish({ resource: "derivations", action: "created", ids: [String(rowId)] }, requestId, tenantId);
@@ -535,11 +539,16 @@ class DerivationService {
   deleteRow(rowId, explicitTenantId, requestId = "") {
     const tenantId = requireTenantId(explicitTenantId);
     const id = Number(rowId);
+    const existing = this.db.prepare("SELECT source_image_url, reference_image_url FROM derivation_rows WHERE id = ? AND tenant_id = ?").get(id, tenantId);
     const deleted = runInTransaction(this.db, () => {
       this.db.prepare("DELETE FROM derivation_items WHERE row_id = ? AND tenant_id = ?").run(id, tenantId);
       return this.db.prepare("DELETE FROM derivation_rows WHERE id = ? AND tenant_id = ?").run(id, tenantId).changes;
     });
     if (!deleted) throw appError("找不到该爆款衍生记录。", 404, "DERIVATION_ROW_NOT_FOUND");
+    if (existing) {
+      const urls = [existing.source_image_url, existing.reference_image_url].filter(u => isTenantCacheUrl(u, tenantId));
+      if (urls.length) this.images?.releaseAssets?.(urls, "derivation:" + id, { keepUntilExpiry: true });
+    }
     this._publish({ resource: "derivations", action: "deleted", ids: [String(id)] }, requestId, tenantId);
     return { deleted: true, id };
   }

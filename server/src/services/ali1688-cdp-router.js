@@ -115,9 +115,11 @@ class ShopBrowserRouter {
     let ws=await this.endpoint(shop);
     if (old && ws && old.ws===ws && old.port===port && old.ip===ip) return {reused:true};
     this.release(shop);
-    const onDemandHeadless = interactive !== true && process.env.STARSPACE_ON_DEMAND_HEADLESS === "1"
+    const onDemandHeadless = interactive !== true && process.env.STARSPACE_ON_DEMAND_HEADLESS !== "0"
       && fs.existsSync(this.profile(shop));
-    if (!ws && interactive !== true && !onDemandHeadless) throw failure("LOGIN_REQUIRED","请先手动打开 cdp-"+shop.id+" 登录窗口。");
+    if (!ws && interactive !== true && !onDemandHeadless) {
+      throw failure("LOGIN_REQUIRED", "该店铺尚未登录，请先点「浏览器登录」或「导入 Cookie」完成首次登录。");
+    }
     const reused=Boolean(ws);
     let headlessChild = null;
     const sockets=new Set();

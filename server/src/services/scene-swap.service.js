@@ -106,7 +106,7 @@ class SceneSwapService {
     runInTransaction(this.db, () => {
       for (const bid of pendingIds) {
         let task = null;
-        try { task = this.toolbox.getTask(bid); } catch {}
+        try { task = this.toolbox.getTask(bid, batch.tenant_id); } catch {}
         if (!task || !Array.isArray(task.pages) || !task.pages.length) continue;
         for (const c of cells) {
           if (c.toolbox_batch_id !== bid) continue;
@@ -114,7 +114,7 @@ class SceneSwapService {
           if (!pg) continue;
           const out = String(pg.image_url || "").split("?")[0];
           const st = pg.status === "succeeded" ? "succeeded"
-            : (pg.status === "failed" || pg.status === "interrupted") ? "failed"
+            : (pg.status === "failed" || pg.status === "interrupted" || pg.status === "cancelled") ? "failed"
             : pg.status === "generating" ? "running" : "queued";
           upd.run(out, st, String(pg.error || "").slice(0, 300), now, c.id, batch.tenant_id);
         }
@@ -282,6 +282,10 @@ class SceneSwapService {
       return id;
     });
 
+    const retainRefs = [...new Set([...products.map(p => p.image_url), ...scenes.map(s => s.image_url)])]
+      .filter(u => typeof u === "string" && u.startsWith(`/api/v1/cache/image/${tenantId}/`));
+    if (retainRefs.length) this.images?.retainAssets?.(retainRefs, "scene_swap:" + batchId);
+
     const batch = this.getBatch(batchId, tenantId);
     this._publish({ resource: "scene_swap", action: "created", ids: [String(batchId)] }, requestId, tenantId);
     return { batch, deduplicated: false };
@@ -390,12 +394,18 @@ class SceneSwapService {
   deleteBatch(batchId, explicitTenantId, requestId = "") {
     const tenantId = requireTenantId(explicitTenantId);
     const id = Number(batchId);
+    const existing = this.db.prepare("SELECT products_json, scenes_json FROM scene_swap_batches WHERE tenant_id = ? AND id = ?").get(tenantId, id);
     const deleted = runInTransaction(this.db, () => {
       this.db.prepare("DELETE FROM scene_swap_cells WHERE tenant_id = ? AND batch_id = ?").run(tenantId, id);
       const r = this.db.prepare("DELETE FROM scene_swap_batches WHERE tenant_id = ? AND id = ?").run(tenantId, id);
       return r.changes > 0;
     });
     if (!deleted) throw appError("找不到该批量换场景任务。", 404, "SCENE_SWAP_NOT_FOUND");
+    if (existing) {
+      const urls = [...safeJson(existing.products_json, []).map(p => p?.image_url), ...safeJson(existing.scenes_json, []).map(s => s?.image_url)]
+        .filter(u => typeof u === "string" && u.startsWith(`/api/v1/cache/image/${tenantId}/`));
+      if (urls.length) this.images?.releaseAssets?.(urls, "scene_swap:" + id, { keepUntilExpiry: true });
+    }
     this._publish({ resource: "scene_swap", action: "deleted", ids: [String(id)] }, requestId, tenantId);
     return { deleted: true, id };
   }

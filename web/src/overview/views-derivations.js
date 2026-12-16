@@ -38,7 +38,7 @@ export function renderDerivationsView() {
         <span class="drv-stat-meta">共 ${fmtNum(sum.items)} 张衍生图${activeRunning ? " · 正在调 image2.6 生成中（自动刷新）" : ""}</span>
       </div>
       <div class="drv-head-right">
-        <button type="button" class="ov-btn-primary ov-btn-sm" data-drv-new>+ 传原图 · image2.6 生成 5 张</button>
+        <button type="button" class="ov-btn-secondary ov-btn-sm" data-drv-new>+ 传原图衍生</button>
         <button type="button" class="ov-btn-soft" data-drv-refresh>刷新</button>
       </div>
     </section>
@@ -51,7 +51,7 @@ export function renderDerivationsView() {
               <th style="width:72px;">序号</th>
               <th style="width:148px;">原图</th>
               <th>衍生图（默认 5 格 · 点图放大 · 点右上角 ✓ 选图）</th>
-              <th style="width:108px;">统计</th>
+              <th style="width:136px;">操作</th>
               <th style="width:220px;">提示词</th>
             </tr>
           </thead>
@@ -85,12 +85,12 @@ export function renderDerivationsView() {
                   </td>
                   <td class="drv-count-cell">
                     <div>总数 <strong>${stats.total}</strong> · 已选 <strong class="pick">${stats.picked}</strong></div>
-                    <button type="button" class="ov-btn-primary ov-btn-sm drv-studio-btn" data-drv-gen="${esc(row.id)}" ${isRowRunning ? "disabled" : ""}>
-                      ${isRowRunning ? "生图中…" : stats.total ? "+ 再生成 5 张" : "image2.6 生成 5 张"}
+                    <button type="button" class="ov-btn-secondary ov-btn-sm drv-studio-btn" data-drv-gen="${esc(row.id)}" ${isRowRunning ? "disabled" : ""}>
+                      ${isRowRunning ? "生成中…" : stats.total ? "追加 5 张" : "生成 5 张"}
                     </button>
                     ${failedCount ? `<button type="button" class="ov-btn-secondary ov-btn-sm drv-studio-btn" data-drv-retry-row="${esc(row.id)}">重跑失败 (${failedCount})</button>` : ""}
                     ${(stats.picked > 0 || stats.succeeded > 0) ? `<button type="button" class="ov-btn-secondary ov-btn-sm drv-studio-btn" data-drv-to-swap="${esc(row.id)}">送去换场景 →</button>` : ""}
-                    ${(stats.picked > 0 || stats.succeeded > 0 || srcImg) ? `<button type="button" class="ov-btn-soft ov-btn-sm drv-studio-btn" data-drv-to-studio="${esc(row.id)}">直接去精编 →</button>` : ""}
+                    ${(stats.picked > 0 || stats.succeeded > 0 || srcImg) ? `<button type="button" class="ov-btn-soft ov-btn-sm drv-studio-btn" data-drv-to-studio="${esc(row.id)}">去精编 →</button>` : ""}
                   </td>
                   <td class="drv-prompt-cell">
                     <div class="drv-prompt-box">${esc(row.prompt || "默认饰品爆款元素衍生")}</div>
@@ -104,7 +104,7 @@ export function renderDerivationsView() {
     ` : `
       <section class="ov-card drv-empty">
         <strong>还没有爆款衍生记录</strong>
-        <p>点右上角「+ 传原图 · image2.6 生成 5 张」传一张饰品图，或去「竞品库」挑一款点「送入爆款衍生」，立刻自动生成 5 款爆款变体供勾选。</p>
+        <p>点右上角「+ 传原图衍生」传一张饰品图，或去「盯竞品」挑一款点「送入爆款衍生」，自动出 5 款变体供勾选。</p>
       </section>
     `}
   `;

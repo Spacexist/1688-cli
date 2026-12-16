@@ -86,8 +86,11 @@ export function installQuickPublish({ barRoot, dialogRoot, shared, state, showTo
   function currentShopFromShared() {
     const snap = shared.logisticsSnapshot;
     if (snap?.shop) return snap.shop;
-    const shops = snap?.shops || [];
-    return shops.find(s => s.id === shared.shopId) || (shops.length === 1 ? shops[0] : null);
+    const shops = snap?.shops || modal.shops || [];
+    return shops.find(s => s.id === shared.shopId)
+      || shops.find(s => s.login_status === "online")
+      || shops[0]
+      || null;
   }
 
   function renderBar() {
@@ -112,6 +115,8 @@ export function installQuickPublish({ barRoot, dialogRoot, shared, state, showTo
       statusPill = `<span class="qp-pill ok">草稿已核验 #${esc(task.draft_id)}</span>`;
     } else if (sameVer && task.stage === "draft_mismatch") {
       statusPill = `<span class="qp-pill warn">草稿有差异 #${esc(task.draft_id)}</span>`;
+    } else if (sameVer && task.status === "failed") {
+      statusPill = `<span class="qp-pill err" title="${esc(task.error_message || "")}">发品失败：${esc((task.error_message || "请点右侧重查或重试").slice(0, 26))}</span>`;
     } else if (sameVer && isRunningTask(task)) {
       statusPill = `<span class="qp-pill info">${esc(STAGE_LABEL[task.stage] || "执行中")}…</span>`;
     } else if (sameVer && task.draft_id) {
@@ -128,12 +133,11 @@ export function installQuickPublish({ barRoot, dialogRoot, shared, state, showTo
       <div class="qp-bar-left">
         ${shopBadge}
         ${statusPill}
-        ${albumWarn ? `<span class="qp-pill warn">未选不公开相册</span>` : ""}
         ${state.dirty ? `<span class="qp-dirty-hint">有未保存修改 · 提交前将自动保存</span>` : ""}
       </div>
       <div class="qp-bar-actions">
         <button type="button" class="mini-btn" data-qpub="draft" ${!shop ? "disabled" : ""}>存 1688 草稿</button>
-        <button type="button" class="pill-btn primary qp-live-btn" data-qpub="live" ${!shop ? "disabled" : ""}>一键正式上架</button>
+        <button type="button" class="mini-btn accent qp-live-btn" data-qpub="live" ${!shop ? "disabled" : ""}>一键正式上架</button>
       </div>
     `;
   }
