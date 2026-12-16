@@ -1,4 +1,5 @@
 const { TubaAsyncImageService, PROVIDER_TIMEOUT_MS } = require("./tuba-async-image.service");
+const { ImageChannelScheduler } = require("./image-channel-scheduler");
 const crypto = require("crypto");
 const { reportImageFailure } = require("./image-failure.service");
 const { getTenantContext } = require("../db/tenant-context");
@@ -111,6 +112,10 @@ class ProviderService {
     this.images = settings.images;
     this.imageTaskQueue = settings.imageTaskQueue;
     this.asyncImages = settings.asyncImages || new TubaAsyncImageService();
+    this.imageScheduler = settings.imageScheduler || new ImageChannelScheduler({
+      now: () => this.asyncImages.now?.() ?? Date.now(),
+      onChange: () => this.diagnostics?.scheduleQueueUpdate?.()
+    });
     this.channelService = settings.channelService || null;
     this.modelTelemetry = require("./model-telemetry.service").safeModelTelemetry(settings.modelTelemetry);
     this.diagnostics = settings.diagnostics;
@@ -495,7 +500,6 @@ class ProviderService {
 
   /** Submit and poll one Tuba single-image edit while holding its shared queue slot. */
   async executeImageEdit(input, mode, requestId) {
-    const requestMode = "edit";
     const source = input && typeof input === "object" ? input : {};
     this.throwIfImageEditCancelled(source);
     if (mode && mode !== "edit") {
@@ -504,11 +508,21 @@ class ProviderService {
     const imageUrls = Array.isArray(source.image_urls) ? source.image_urls : [];
     if (imageUrls.length < 1 || imageUrls.length > 6) throw createProviderError("请提交 1 到 6 张参考图。", 400, "IMAGE_REFERENCE_COUNT_INVALID");
     const config = this.getImageConfig();
-    let candidates = this.getImageCandidates(config);
-    candidates = candidates.filter(candidate => imageUrls.length === 1 || (candidate.supports_multi_image && Number(candidate.max_reference_images) >= imageUrls.length && !candidate.is_cooling_down));
+    const candidates = this.getImageCandidates(config).filter(candidate => imageUrls.length === 1 ||
+      (candidate.supports_multi_image && Number(candidate.max_reference_images) >= imageUrls.length && !candidate.is_cooling_down));
     if (!candidates.length) {
       throw createProviderError(imageUrls.length > 1 ? "当前渠道不支持全部参考图。" : "未配置可用的生图渠道或 API Key。", imageUrls.length > 1 ? 400 : 503, imageUrls.length > 1 ? "CHANNEL_MULTI_IMAGE_UNSUPPORTED" : "IMAGE_CHANNEL_UNCONFIGURED");
     }
+    // Reserve capacity before materializing the reference buffers or FormData.
+    const first = await this.imageScheduler.acquire(candidates, source.cancel_signal);
+    try {
+      if (first.index) candidates.unshift(candidates.splice(first.index, 1)[0]);
+      return await this.runAdmittedImageEdit(source, requestId, config, candidates, first);
+    } finally { first.release(); }
+  }
+
+  async runAdmittedImageEdit(source, requestId, config, candidates, first) {
+    const requestMode = "edit", imageUrls = source.image_urls;
     const maskUrl = String(source.mask_url || "").trim();
     const promptPayload = this.buildImageEditPrompt(config, source, requestMode, maskUrl);
     const prompt = promptPayload.prompt;
@@ -594,9 +608,20 @@ class ProviderService {
     let downloadMs = null;
     let providerUsage = null;
     const resultReadLeases = [];
+    let lease = first;
     try {
       for (let idx = 0; idx < candidates.length; idx += 1) {
         const candidate = candidates[idx];
+        if (idx) lease = await this.imageScheduler.acquire([candidate], source.cancel_signal);
+        this.throwIfImageEditCancelled(source);
+        if (candidate.channel_id && this.channelService?.db) {
+          const current = this.getImageCandidates(this.getImageConfig()).find(c=>c.channel_id===candidate.channel_id);
+          if (!current || current.url !== candidate.url || current.apikey !== candidate.apikey ||
+              current.model !== candidate.model || current.protocol_mode !== candidate.protocol_mode ||
+              (imageUrls.length > 1 && (!current.supports_multi_image || current.max_reference_images < imageUrls.length))) {
+            throw Object.assign(createProviderError("排队期间渠道已变更，生图请求未发送。", 409, "PROVIDER_SUBMISSION_NOT_SENT"), {submissionNotSent:true});
+          }
+        }
         chosenCandidate = candidate;
         const candidateModel = String(candidate.model || config.model || "gpt-image-2");
         const candidateQuality = this.normalizeImageQuality(candidate.quality || config.quality);
@@ -651,6 +676,7 @@ class ProviderService {
         try {
           const apiPolicy = this.readApiPolicy();
           generatedSource = await this.asyncImages.generate({
+            onPressure: lease.pressure,
             deferImageValidation: true,
             onResultReadLease(release) { resultReadLeases.push(release); },
             readApiPolicy: this.readApiPolicy,
@@ -683,6 +709,7 @@ class ProviderService {
             writeLog: this.writeLog.bind(this),
             requestId: requestId
           });
+          lease.release(true);
           const latencyMs = Date.now() - startedAt;
           chosenCandidate = candidate;
           if (this.channelService && candidate.channel_id) {
@@ -698,6 +725,7 @@ class ProviderService {
           lastError = null;
           break;
         } catch (error) {
+          lease.release();
           const latencyMs = Date.now() - startedAt;
           attempts.push({
             channel_id: candidate.channel_id || null,
@@ -851,6 +879,7 @@ class ProviderService {
       }
       throw execErr;
     } finally {
+      lease.release();
       for (const release of resultReadLeases) release();
     }
   }

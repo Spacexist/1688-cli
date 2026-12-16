@@ -191,6 +191,8 @@ class DiagnosticsService {
       return;
     }
     client.closed = true;
+    if (client.drain) client.response.removeListener?.("drain",client.drain);
+    client.latest = null;
     if (client.heartbeat) {
       clearInterval(client.heartbeat);
       client.heartbeat = null;
@@ -206,11 +208,26 @@ class DiagnosticsService {
     if (!client || client.closed) {
       return false;
     }
+    const queue = clientList === this.queueClients && typeof client.response.once === "function";
+    if (queue && client.drain) {
+      if (!message.startsWith(":")) client.latest = message;
+      return false;
+    }
     const destroyOnBackpressure = !(options && options.ignoreBackpressure);
     try {
       const writable = client.response.write(message);
       if (writable === false) {
-        if (destroyOnBackpressure) {
+        if (queue) {
+          // A large snapshot can exceed the stream high-water mark all by itself.
+          // Keep only the newest replacement until the socket is writable.
+          client.drain = () => {
+            client.drain = null;
+            const latest = client.latest;
+            client.latest = null;
+            if (latest) this.writeSseClient(clientList,client,latest);
+          };
+          client.response.once("drain",client.drain);
+        } else if (destroyOnBackpressure) {
           this.removeSseClient(clientList, client);
           if (client.response && typeof client.response.destroy === "function") {
             client.response.destroy();
@@ -230,6 +247,10 @@ class DiagnosticsService {
     const service = this;
     /** Write one heartbeat comment and remove an unresponsive client. */
     function writeHeartbeat() {
+      if (clientList === service.queueClients) {
+        service.scheduleQueueUpdate();
+        return;
+      }
       service.writeSseClient(clientList, client, ": heartbeat\n\n");
     }
     client.heartbeat = setInterval(writeHeartbeat, this.sseHeartbeatMs);
@@ -318,18 +339,36 @@ class DiagnosticsService {
     request.on("close", removeQueueClient);
     if (typeof response.on === "function") {
       response.on("error", removeQueueClient);
+      response.on("close", removeQueueClient);
     }
   }
 
-  /** Broadcast one queue transition to every diagnostics page. */
-  handleQueueChange(snapshot, event) {
+  // Admission can change without a global queue transition (cooldown, resize).
+  scheduleQueueUpdate() {
+    if (!this.queueClients.length || this.queueUpdateTimer) return;
+    this.queueUpdateTimer = setTimeout(() => {
+      this.queueUpdateTimer = null;
+      this.broadcastQueue();
+    },250);
+    this.queueUpdateTimer.unref();
+  }
+
+  handleQueueChange(event) {
+    if (!this.queueClients.length) return;
+    this.lastQueueEvent = event;
+    this.scheduleQueueUpdate();
+  }
+
+  broadcastQueue() {
+    if (!this.queueClients.length) return;
     this.queueSequence += 1;
     const payload = {
       action: "queue_snapshot",
       event_id: this.queueSequence,
-      event: event || null,
-      queue: snapshot || this.getQueueSnapshot()
+      event: this.lastQueueEvent || null,
+      queue: this.getQueueSnapshot()
     };
+    this.lastQueueEvent = null;
     const message = this.createSseMessage(payload, payload.event_id);
     for (let index = this.queueClients.length - 1; index >= 0; index -= 1) {
       this.writeSseClient(this.queueClients, this.queueClients[index], message);

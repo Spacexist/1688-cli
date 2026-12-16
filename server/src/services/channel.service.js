@@ -108,6 +108,7 @@ class ChannelService {
       timeout_ms: Number(row.timeout_ms || 120000),
       supports_multi_image: Number(row.supports_multi_image) === 1,
       max_reference_images: Number(row.max_reference_images || 1),
+      image_max_concurrency: Number(row.image_max_concurrency || 100),
       supports_vision: Number(row.supports_vision) === 1,
       result_hosts: (() => { try { return JSON.parse(row.result_hosts_json || "[]"); } catch (_) { return []; } })(),
       has_apikey: Boolean(rawKey),
@@ -184,8 +185,12 @@ class ChannelService {
     const weight = Math.max(1, Math.min(100, Math.floor(Number(data.weight !== undefined ? data.weight : 1))));
     const isActive = data.is_active === undefined ? 1 : (data.is_active ? 1 : 0);
     const previousCapabilities = channelId
-      ? this.db.prepare("SELECT supports_multi_image, max_reference_images, supports_vision, result_hosts_json, protocol_mode, poll_endpoint FROM upstream_channels WHERE id = ?").get(Number(channelId))
+      ? this.db.prepare("SELECT supports_multi_image, max_reference_images, image_max_concurrency, supports_vision, result_hosts_json, protocol_mode, poll_endpoint FROM upstream_channels WHERE id = ?").get(Number(channelId))
       : null;
+    const imageMax = kind === "image" ? Number(data.image_max_concurrency ?? previousCapabilities?.image_max_concurrency ?? 100) : 100;
+    if (!Number.isInteger(imageMax) || imageMax < 1 || imageMax > 500) {
+      throw channelError("生图渠道并发上限须为 1 到 500 的整数。", 400, "INVALID_IMAGE_CONCURRENCY");
+    }
     const defaultKimiVision = kind === "kimi" && (/^(?:deepseek-flash|deepseek-v4-pro)$/i.test(model) || /vision|vl|4o|gemini|k2\.5/i.test(model));
     const supportsVision = isTextKind
       ? (data.supports_vision !== undefined ? Boolean(data.supports_vision) : (previousCapabilities ? Number(previousCapabilities.supports_vision) === 1 : defaultKimiVision))
@@ -241,8 +246,9 @@ class ChannelService {
       this.db.prepare(
         "UPDATE upstream_channels SET kind = ?, name = ?, baseurl = ?, endpoint = ?, model = ?, quality = ?, timeout_ms = ?, apikey_enc = ?, priority = ?, weight = ?, is_active = ?, fail_count = 0, cooldown_until = NULL, last_error = NULL, updated_at = ? WHERE id = ?"
       ).run(kind, name, baseurl, endpoint, model, quality, timeoutMs, apikeyEnc, priority, weight, isActive, now, Number(channelId));
-      this.db.prepare("UPDATE upstream_channels SET supports_multi_image = ?, max_reference_images = ?, supports_vision = ?, result_hosts_json = ?, protocol_mode = ?, poll_endpoint = ? WHERE id = ?")
-        .run(supportsMulti ? 1 : 0, maxReferences, supportsVision ? 1 : 0, JSON.stringify(resultHosts), protocolMode, pollEndpoint, Number(channelId));
+      this.db.prepare("UPDATE upstream_channels SET supports_multi_image = ?, max_reference_images = ?, supports_vision = ?, result_hosts_json = ?, protocol_mode = ?, poll_endpoint = ?, image_max_concurrency = ? WHERE id = ?")
+        .run(supportsMulti ? 1 : 0, maxReferences, supportsVision ? 1 : 0, JSON.stringify(resultHosts), protocolMode, pollEndpoint, imageMax, Number(channelId));
+      if (kind === "image") this.imageScheduler?.configure(Number(channelId), imageMax);
       return this._formatAdminRow(this.db.prepare("SELECT * FROM upstream_channels WHERE id = ?").get(Number(channelId)));
     }
 
@@ -254,8 +260,8 @@ class ChannelService {
       "INSERT INTO upstream_channels (kind, name, baseurl, endpoint, model, quality, timeout_ms, apikey_enc, priority, weight, is_active, fail_count, cooldown_until, created_at, updated_at) "
       + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)"
     ).run(kind, name, baseurl, endpoint, model, quality, timeoutMs, apikeyEnc, priority, weight, isActive, now, now);
-    this.db.prepare("UPDATE upstream_channels SET supports_multi_image = ?, max_reference_images = ?, supports_vision = ?, result_hosts_json = ?, protocol_mode = ?, poll_endpoint = ? WHERE id = ?")
-      .run(supportsMulti ? 1 : 0, maxReferences, supportsVision ? 1 : 0, JSON.stringify(resultHosts), protocolMode, pollEndpoint, Number(info.lastInsertRowid));
+    this.db.prepare("UPDATE upstream_channels SET supports_multi_image = ?, max_reference_images = ?, supports_vision = ?, result_hosts_json = ?, protocol_mode = ?, poll_endpoint = ?, image_max_concurrency = ? WHERE id = ?")
+      .run(supportsMulti ? 1 : 0, maxReferences, supportsVision ? 1 : 0, JSON.stringify(resultHosts), protocolMode, pollEndpoint, imageMax, Number(info.lastInsertRowid));
     return this._formatAdminRow(this.db.prepare("SELECT * FROM upstream_channels WHERE id = ?").get(Number(info.lastInsertRowid)));
   }
 
@@ -312,6 +318,7 @@ class ChannelService {
       if (!apikey || !url) continue;
       const item = {
         channel_id: Number(row.id),
+        image_max_concurrency: Number(row.image_max_concurrency || 100),
         name: String(row.name),
         kind: String(row.kind),
         baseurl: String(row.baseurl),

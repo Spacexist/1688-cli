@@ -24,6 +24,7 @@ class ConcurrencyController {
       ? settings.getStartIntervalMs
       : null;
     this.onChange = typeof settings.onChange === "function" ? settings.onChange : null;
+    this.onTransition = typeof settings.onTransition === "function" ? settings.onTransition : null;
     this.pendingTasks = [];
     this.activeTasks = [];
     this.activeCount = 0;
@@ -249,14 +250,17 @@ class ConcurrencyController {
 
   /** Notify the optional queue observer after one queue state transition. */
   notifyChange(action, task) {
-    if (!this.onChange) {
+    if (!this.onChange && !this.onTransition) {
       return;
     }
     try {
-      this.onChange(this.getSnapshot(), {
+      const event = {
         action: String(action || "update"),
         task: this.createTaskSnapshot(task)
-      });
+      };
+      // Coalesced observers can read one current snapshot when they flush.
+      this.onTransition?.(event);
+      this.onChange?.(this.getSnapshot(), event);
     } catch (error) {
       return;
     }

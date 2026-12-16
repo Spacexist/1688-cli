@@ -89,7 +89,10 @@ class ImageTaskQueue {
 
   /** Return image queue state for diagnostics. */
   getSnapshot() {
-    return this.controller.getSnapshot();
+    const live = this.controller.getSnapshot();
+    if (this.imageScheduler) live.elastic = this.imageScheduler.snapshot();
+    if (live.elastic && this.cpuPool?.getSnapshot) live.elastic.cpu_pool = this.cpuPool.getSnapshot();
+    return live;
   }
 }
 

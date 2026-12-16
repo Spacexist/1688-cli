@@ -157,7 +157,7 @@ function createApp(appOptions) {
     getConcurrency: () => authService.getImageQueueSettings().server_max_concurrency,
     getPerAccountConcurrency: () => authService.getImageQueueSettings().per_account_max_concurrency,
     getStartIntervalMs: () => authService.getImageQueueSettings().submit_interval_ms,
-    onChange: diagnostics.handleQueueChange.bind(diagnostics)
+    onTransition: diagnostics.handleQueueChange.bind(diagnostics)
   });
   diagnostics.setImageTaskQueue(imageTaskQueue);
 
@@ -179,6 +179,9 @@ function createApp(appOptions) {
     diagnostics,
     modelTelemetry
   });
+  imageTaskQueue.imageScheduler = providers.imageScheduler;
+  imageTaskQueue.cpuPool = imageCpuPool;
+  channelService.imageScheduler = providers.imageScheduler;
   const directImages = new directImageRuntimeModule.DirectImageRuntimeService({
     db,
     providers,

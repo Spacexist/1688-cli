@@ -109,12 +109,15 @@ export function registerChannelsFeatures(adminContext) {
       s.allChannels = Array.isArray(chRes.channels) ? chRes.channels : [];
       if (epRes) s.endpointsView = epRes;
     } else if (sub === "queue") {
-      const [qRes, tRes, fRes, cRes] = await Promise.all([
+      const [qRes, tRes, fRes, cRes, channels] = await Promise.all([
         adminApi("/queue"),
         adminApi("/image-tasks"),
         adminApi("/image-failures"),
-        adminApi("/image-concurrency").catch(() => null)
+        adminApi("/image-concurrency").catch(() => null),
+        adminApi("/channels").catch(() => null)
       ]);
+      if (s.activeView !== "channels" || s.subTabs.channels !== "queue") return;
+      if (channels) s.allChannels = channels.channels || [];
       s.queueSnapshot = qRes?.queue || cRes?.live || {};
       s.imageTasksData = tRes || { tasks: [] };
       s.imageFailuresData = fRes || { tasks: [] };
@@ -160,27 +163,44 @@ export function registerChannelsFeatures(adminContext) {
   }
 
   function connectQueueSse() {
+    if (queueSseHandle?.sse.readyState === 2) stopQueueSse();
     if (queueSseHandle) return;
     const handle = openAdminEventStream("/queue/events", "queue", null, () => 0);
     queueSseHandle = handle;
+    const showConnection = () => {
+      const el = document.getElementById("sxQueueConnection");
+      if (!el || queueSseHandle !== handle) return;
+      const connected = handle.sse.readyState === 1;
+      el.className = "sx-pill " + (connected ? "green" : "amber");
+      el.textContent = connected ? "实时更新" : "重新连接中";
+    };
+    handle.sse.onopen = showConnection;
+    handle.sse.onerror = () => queueMicrotask(showConnection);
     handle.sse.onmessage = (event) => {
+      if (handle !== queueSseHandle) return;
       if (s.activeView !== "channels" || s.subTabs.channels !== "queue") {
         stopQueueSse();
         return;
       }
       try {
         const parsed = JSON.parse(String(event.data || "{}"));
-        if (parsed && (parsed.concurrency !== undefined || parsed.active !== undefined)) {
-          s.queueSnapshot = parsed;
-          renderChannels();
+        const queue = parsed?.queue ?? parsed;
+        if (queue && queue.active !== undefined) {
+          s.queueSnapshot = queue;
+          const panel = document.getElementById("sxElastic");
+          if (panel) panel.innerHTML = elasticPanel(queue.elastic);
+          showConnection();
           if (!queueRefreshDebounce) {
             queueRefreshDebounce = setTimeout(() => {
               queueRefreshDebounce = null;
-              if (s.activeView !== "channels" || s.subTabs.channels !== "queue") return;
+              if (handle !== queueSseHandle || s.activeView !== "channels" || s.subTabs.channels !== "queue") return;
               Promise.all([adminApi("/image-tasks"), adminApi("/image-failures")]).then(([tRes, fRes]) => {
+                if (handle !== queueSseHandle) return;
                 if (tRes) s.imageTasksData = tRes;
                 if (fRes) s.imageFailuresData = fRes;
-                if (s.activeView === "channels" && s.subTabs.channels === "queue") renderChannels();
+                const editing = [...document.querySelectorAll('[id^="sxChImgConc"]')].some(el =>
+                  el === document.activeElement || el.value !== el.defaultValue);
+                if (!editing && s.activeView === "channels" && s.subTabs.channels === "queue") renderChannels();
               }).catch(() => {});
             }, 1200);
           }
@@ -251,6 +271,11 @@ export function registerChannelsFeatures(adminContext) {
             <label>最多参考图片（1–6 张，支持单图/多图参考）</label>
             <input id="sxChReferences" class="sx-input sx-input-full" type="number" min="1" max="6" value="${Number(existing?.max_reference_images || 6)}" />
           </div>
+          <div class="sx-field" id="sxChLimitField">
+            <label for="sxChLimit">本渠道生图并发上限（1–500）</label>
+            <input id="sxChLimit" class="sx-input sx-input-full mono" type="number" min="1" max="500" step="1" required value="${Number(existing?.image_max_concurrency ?? 100)}" />
+            <small>根据负载自动调整。调低上限后，已提交的任务继续执行。</small>
+          </div>
           <div class="sx-field" id="sxChHostsField">
             <label>成图下载域名（支持 *.通配符，逗号分隔）</label>
             <input id="sxChResultHosts" class="sx-input sx-input-full mono" value="${esc((existing?.result_hosts || []).join(', '))}" placeholder="例如 *.fycsai.com, *.shyfai.cn" />
@@ -302,6 +327,8 @@ export function registerChannelsFeatures(adminContext) {
       toggle("sxChPollField", isImg);
       toggle("sxChQualityField", isImg);
       toggle("sxChRefField", isImg);
+      toggle("sxChLimitField", isImg);
+      document.getElementById("sxChLimit").disabled = !isImg;
       toggle("sxChHostsField", isImg);
       toggle("sxChVisionField", isVisionChatCapable);
       const hintEl = document.getElementById("sxChModelHint");
@@ -365,6 +392,7 @@ export function registerChannelsFeatures(adminContext) {
       timeout_ms: Number(document.getElementById("sxChTimeout")?.value || 120000),
       supports_multi_image: Number(document.getElementById("sxChReferences")?.value || 1) > 1,
       max_reference_images: Number(document.getElementById("sxChReferences")?.value || 1),
+      image_max_concurrency: Number(document.getElementById("sxChLimit").value),
       supports_vision: document.getElementById("sxChVision")?.value === "1",
       result_hosts: String(document.getElementById("sxChResultHosts")?.value || "").split(/[,，\s]+/).filter(Boolean),
       protocol_mode: String(document.getElementById("sxChProto")?.value || "auto"),
@@ -832,6 +860,26 @@ export function registerChannelsFeatures(adminContext) {
     });
   }
 
+  function elasticPanel(data) {
+    if (!data) return '<div class="sx-empty">暂无渠道调度数据</div>';
+    const reasons = {initial:"初始容量",healthy:"稳定扩容",configured:"调整上限",cpu:"CPU 繁忙",memory:"内存紧张",
+      "429":"上游限流",network:"连接中断",upstream:"上游异常"};
+    const live = new Map(data.channels.map(c=>[c.channel_id,c]));
+    const list = (s.allChannels || []).filter(c=>c.kind==="image" && (c.is_active || live.get(c.id)?.active));
+    if (live.has(null)) list.push({id:null,name:"默认生图渠道",is_active:true});
+    return `<div class="sx-card-head"><div><h3>渠道弹性调度</h3>
+      <p>等待渠道 ${fmtNum(data.pending)} 个 · CPU ${fmtNum(data.cpu_percent)}% · 内存 ${fmtNum(data.memory_percent)}%${data.cpu_pool ? " · 图片线程 "+fmtNum(data.cpu_pool.workers)+" / "+fmtNum(data.cpu_pool.size) : ""}</p></div>
+      <span class="sx-pill ${data.paused?"amber":"green"}">${data.paused?"内存紧张，暂停新任务":"自动调度"}</span></div>
+      ${list.length ? `<div class="sx-table-wrap"><table class="sx-table">
+      <thead><tr><th>生图渠道</th><th>执行中</th><th>当前并发额度</th><th>设置上限</th><th>峰值</th><th>最近调整</th></tr></thead>
+      <tbody>${list.map(c=>{
+        const row=live.get(c.id), max=row?.ceiling ?? c.image_max_concurrency ?? 100;
+        const reason=!c.is_active?"停用，等待完成":row?.cooldown_ms>0?"限流冷却中":reasons[row?.reason] || "等待任务";
+        return `<tr><td>${esc(c.name)}</td><td>${fmtNum(row?.active || 0)}</td><td>${fmtNum(row?.limit ?? Math.min(16,max))}</td>
+          <td>${fmtNum(max)}</td><td>${fmtNum(row?.peak || 0)}</td><td>${reason}</td></tr>`;
+      }).join("")}</tbody></table></div>`:'<div class="sx-empty">在渠道列表中配置并启用生图渠道</div>'}`;
+  }
+
   function renderChannels() {
     const body = document.getElementById("sxViewBody");
     if (!body) return;
@@ -981,7 +1029,7 @@ export function registerChannelsFeatures(adminContext) {
       body.innerHTML = `
         <div class="sx-grid sx-g4" style="margin-bottom:14px;">
           <div class="sx-kpi">
-            <div class="sx-kpi-label"><span>服务器生图并发槽位</span><span class="sx-pill green">SSE 实时连接</span></div>
+            <div class="sx-kpi-label"><span>服务器生图并发槽位</span><span id="sxQueueConnection" class="sx-pill ${queueSseHandle?.sse.readyState===1?"green":"amber"}">${queueSseHandle?.sse.readyState===1?"实时更新":"连接中"}</span></div>
             <div class="sx-kpi-val">${fmtNum(q.active || 0)} <span style="font-size:14px;color:var(--muted);">/ ${fmtNum(q.server_max_concurrency || q.concurrency || imgPol.server_max_concurrency || 1000)}</span></div>
             <div class="sx-kpi-sub">单账号上限 ${fmtNum(q.per_account_concurrency || imgPol.per_account_max_concurrency || 100)} · 排队 ${fmtNum(q.pending || 0)} 个</div>
           </div>
@@ -1001,6 +1049,7 @@ export function registerChannelsFeatures(adminContext) {
             <div class="sx-kpi-sub">点击下方失败样本打开诊断抽屉</div>
           </div>
         </div>
+        <div id="sxElastic" class="sx-card" style="margin-bottom:14px;">${elasticPanel(q.elastic)}</div>
         <div class="sx-card" style="margin-bottom:14px;">
           <div class="sx-card-head">
             <div><h3>生图并发配额热更新</h3><p>即时调整单账号并发上限与服务器总并发上限，立即唤醒排队中的任务</p></div>

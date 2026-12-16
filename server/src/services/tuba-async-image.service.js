@@ -271,7 +271,7 @@ class TubaAsyncImageService {
   // Bound short async HTTP exchanges, not the number of queued/running image jobs.
   // Consuming each body before releasing its slot lets Node's shared fetch pool reuse the connection.
   async acquireOrigin(url, init, options, deadline) {
-    if (init.method === "POST" && !["tuba_async", "newapi_async"].includes(options.protocolMode)) return () => {};
+    if (init.method === "POST" && options.synchronousSubmit) return () => {};
     const origin = new URL(url).origin;
     let pool = this.origins.get(origin);
     if (!pool) {
@@ -378,7 +378,11 @@ class TubaAsyncImageService {
         // A malformed successful polling response is treated as an unknown state.
       }
       const retryMs = retryAfterMs(response, payload, this.now());
-      if (response.status === 429 && retryMs > 0) this.cooldowns.set(rateKey, this.now() + retryMs);
+      if (response.status === 429 && retryMs > 0) {
+        this.cooldowns.set(rateKey, Math.max(this.cooldowns.get(rateKey) || 0, this.now() + retryMs));
+      }
+      if (response.status === 429) options.onPressure?.("429", retryMs);
+      else if (response.status === 408 || response.status >= 500) options.onPressure?.("upstream");
       const task = taskPayload(payload), status = String(task.status || task.state || payload.status || "").toLowerCase();
       if (response.ok && typeof options.onResultReadLease === "function"
         && !PENDING_STATUSES.has(status) && !FAILED_STATUSES.has(status)
@@ -389,6 +393,7 @@ class TubaAsyncImageService {
       return { ok: response.ok, status: response.status, payload: payload, retryAfterMs: retryMs };
     } catch (error) {
       assertImageActive(options);
+      if (fetching || signal.aborted || !String(error.code || "").startsWith("PROVIDER_")) options.onPressure?.("network");
       if (fetching && !signal.aborted && init.method === "POST" && new URL(url).protocol === "https:" && resetBeforeTls(error)) {
         const failure = notSent("TLS 连接建立前中断，生图请求未发送。", error);
         failure.preTlsReset = true;
@@ -493,6 +498,9 @@ class TubaAsyncImageService {
       throw imageError("生图服务图片端点必须为 /images/generations 或 /images/edits 路径。", "PROVIDER_ENDPOINT_INVALID", 400);
     }
     const isOfficialOpenAiSync = protocolMode === "openai_sync" || (protocolMode === "auto" && endpoint.hostname.toLowerCase() === "api.openai.com");
+    // Use the same decision for the wire format and admission. Auto still needs
+    // its original mode later to select the polling route from the task ID.
+    const submitOptions = { ...settings, synchronousSubmit: isOfficialOpenAiSync };
     const headers = { Authorization: "Bearer " + settings.apiKey };
     let body;
     if (settings.body instanceof FormData) {
@@ -517,7 +525,7 @@ class TubaAsyncImageService {
       for (;;) {
         assertImageActive(settings);
         try {
-          submitted = await this.request(endpoint.toString(), init, settings, deadline - this.now());
+          submitted = await this.request(endpoint.toString(), init, submitOptions, deadline - this.now());
           break;
         } catch (error) {
           if (error.code === "IMAGE_TASK_CANCELLED") throw error;

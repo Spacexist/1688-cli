@@ -14,7 +14,7 @@ const { makeTestConfig } = require("./temporary-config.cjs");
 const { TubaAsyncImageService } = require("../src/services/tuba-async-image.service");
 const { DEFAULTS } = require("../../shared/api-policy");
 
-test("HTTP and MCP generation share live admin policy, including zero RPM and changes while polling", async t => {
+async function imageFixture(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "provider-policy-"));
   const config = makeTestConfig(dir);
   config.storage.privateImagesDirectory = path.join(dir, "images");
@@ -44,6 +44,11 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
     assert.ok(res.ok && (json.ok || json.result?.isError === false), JSON.stringify(json));
     return json.data ?? json.result.structuredContent;
   };
+  return {app,auth,providers,channelService,user,config,call};
+}
+
+test("HTTP and MCP generation share live admin policy, including zero RPM and changes while polling", async t => {
+  const {auth,providers,channelService,user,config,call}=await imageFixture(t);
   const save = patch => auth.updateApiPolicy(patch, user.id, "127.0.0.1");
   assert.deepEqual(auth.getApiPolicy(), { ...DEFAULTS, ...config.api_policy });
   assert.deepEqual(providers.getConfig().api_policy, auth.getApiPolicy());
@@ -106,6 +111,63 @@ test("HTTP and MCP generation share live admin policy, including zero RPM and ch
   assert.equal(config.api_policy.provider_submit_rpm, 8);
   assert.equal(providers.getConfig().api_policy.provider_submit_rpm, 0);
   assert.equal(providers.getConfig().api_policy.provider_status_rpm, 0);
+});
+
+test("concurrent automatic image batches recover dropped polls without resubmitting or leaking slots", async t => {
+  const {app,auth,providers,channelService,user,call}=await imageFixture(t);
+  const transport=providers.asyncImages;
+  const gate=Promise.withResolvers(), polls=new Map();
+  const png=createCanvas(96,96).encodeSync("png");
+  let active=0, peak=0, submitted=0;
+  transport.wait=async()=>delay(1);
+  transport.fetch=async(url,{method,body})=>{
+    assert.equal(new URL(url).origin,"https://burst.invalid");
+    peak=Math.max(peak,++active);
+    try {
+      if (method==="POST") {
+        assert.equal(body.get("async"),"true");
+        const id="image-"+ ++submitted;
+        await gate.promise;
+        return Response.json({task_id:id,status:"queued"});
+      }
+      const id=new URL(url).pathname.split("/").at(-1);
+      polls.set(id,(polls.get(id)||0)+1);
+      if (polls.get(id)===1) throw new TypeError("simulated poll disconnect");
+      return Response.json({task_id:id,status:"completed",data:[{b64_json:png.toString("base64")}]});
+    } finally { active--; }
+  };
+  auth.updateApiPolicy({provider_submit_rpm:0,provider_status_rpm:0},user.id,"127.0.0.1");
+  auth.updateImageQueueSettings({submit_interval_ms:0},user.id);
+  channelService.saveChannel(null,{kind:"image",name:"burst",baseurl:"https://burst.invalid",apikey:randomUUID(),
+    model:"offline",protocol_mode:"auto",quality:"medium",max_reference_images:1,is_active:true});
+  const image=await call("/api/v1/cache/assets",png,{"Content-Type":"image/png",
+    "X-Image-Bytes":String(png.length),"X-Image-Sha256":createHash("sha256").update(png).digest("hex")});
+  const product={platform:"1688",platform_id:"burst"};
+  await call("/api/v1/studio/products",{...product,product_name:"模拟并发",gallery_image_urls:[image.image_url]});
+  const target={kind:"gallery",index:0}, base="/api/v1/production/images";
+  const inputs=Array.from({length:4},(_,i)=>({...product,version:1,request_key:"test-burst-"+i,
+    source:{slot:target},target,prompt:"fixture",ratio:"1:1",count:10,max_credits:1000}));
+  let jobs;
+  try {
+    jobs=await Promise.all(inputs.map(input=>call(base+"/generate",input)));
+    assert.equal((await call(base+"/generate",inputs[0])).job_id,jobs[0].job_id);
+  } finally { gate.resolve(); }
+  for (let i=0;i<150 && jobs.some(j=>["queued","generating","running"].includes(j.status));i++) {
+    await delay(20);
+    jobs=await Promise.all(jobs.map(job=>call(base+"/"+job.job_id)));
+  }
+  const results=jobs.flatMap(job=>job.candidates);
+  assert.equal(results.length,40);
+  assert.ok(results.every(c=>c.status==="succeeded" && c.image_url),JSON.stringify(results.map(c=>c.error_code)));
+  assert.equal(submitted,40);
+  assert.equal(polls.size,40);
+  assert.ok([...polls.values()].every(n=>n===2));
+  assert.equal(peak,16);
+  assert.equal(transport.origins.size,0);
+  assert.equal(transport.responseReads,0);
+  assert.equal(transport.responseWaiters.length,0);
+  const queue=app.locals.imageTaskQueue.getSnapshot();
+  assert.equal(queue.active+queue.pending,0);
 });
 
 test("a waiting submission observes unlimited RPM without waiting out the old window", async () => {

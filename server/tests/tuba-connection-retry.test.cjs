@@ -134,6 +134,41 @@ test("short requests share an origin limit, other origins progress and cancelled
   assert.equal(f.service.origins.size,0);
 });
 
+test("auto async submissions share the origin pool with explicit modes and release all slots", async () => {
+  const gate = Promise.withResolvers();
+  const f = fixture(async () => { await gate.promise; return success(); });
+  const modes = ["auto", undefined, " NEWAPI_ASYNC ", "tuba_async", "newapi_async"];
+  const pending = Array.from({length:40}, (_,i) => f.run({protocolMode:modes[i % modes.length]}));
+  const controller = new AbortController();
+  const cancelled = f.run({protocolMode:"auto",signal:controller.signal});
+  const all = Promise.allSettled([...pending,cancelled]);
+  await new Promise(resolve => setImmediate(resolve));
+  const peak = f.requests.length;
+  controller.abort();
+  gate.resolve();
+  const results = await all;
+  assert.equal(peak,16);
+  assert.equal(results.pop().reason?.code,"IMAGE_TASK_CANCELLED");
+  assert.ok(results.every(result => result.status === "fulfilled" && result.value === image));
+  assert.equal(f.requests.length,40);
+  assert.ok(f.requests.every(r => JSON.parse(r.body).async === true));
+  assert.equal(f.service.origins.size,0);
+  assert.equal(f.service.responseReads,0);
+  assert.equal(f.service.responseWaiters.length,0);
+});
+
+test("synchronous generation stays outside the short async transport pool", async () => {
+  const f = fixture(() => {
+    assert.equal(f.service.origins.size,0);
+    return success();
+  });
+  for (const options of [{protocolMode:"openai_sync"},
+    {protocolMode:"auto",endpoint:"https://api.openai.com/v1/images/edits"}]) {
+    assert.equal(await f.run(options),image);
+    assert.equal(JSON.parse(f.requests.at(-1).body).async,undefined);
+  }
+});
+
 test("a reset during GET poll uses polling backoff only and never resubmits", async () => {
   const f = fixture(n => {
     if (n === 1) return Response.json({ task_id: "job", status: "queued" });

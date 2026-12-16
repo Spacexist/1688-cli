@@ -52,6 +52,8 @@ function workingBytes(type, input) {
 class ImageCpuPool {
   constructor(options = {}) {
     this.size = bounded(options.size, 2, 0, 8);
+    this.idleMs = bounded(options.idle_ms, 30000, 50, 600000);
+    this.idleTimer = null;
     this.maxPending = bounded(options.max_pending, 16, 1, 256);
     this.maxPerTenant = bounded(options.max_per_tenant, 8, 1, 256);
     this.maxInputBytes = bounded(options.max_input_mb, 128, 32, 1024) * MIB;
@@ -216,6 +218,10 @@ class ImageCpuPool {
 
   pump() {
     if (this.closed) return;
+    if (this.pending.length && this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
     while (this.pending.length) {
       let index = this.pending.findIndex(job => this.activeWorkingBytes + job.workingBytes <= this.maxWorkingBytes && job.key !== this.lastTenant);
       if (index < 0) index = this.pending.findIndex(job => this.activeWorkingBytes + job.workingBytes <= this.maxWorkingBytes);
@@ -255,10 +261,24 @@ class ImageCpuPool {
     this.settle(job, error, image);
     if (!slot.retired) slot.worker.unref();
     this.pump();
+    if (!this.closing && !this.pending.length && this.workers.length > 1 &&
+        !this.workers.some(item=>item.job)) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => {
+        this.idleTimer = null;
+        if (this.closing || this.pending.length || this.workers.some(item=>item.job)) return;
+        // Keep one warm worker. The normal admission path scales up on demand.
+        for (const spare of this.workers.splice(1)) {
+          spare.retired = true;
+          spare.worker.terminate().catch(()=>{});
+        }
+      },this.idleMs);
+      this.idleTimer.unref();
+    }
   }
 
   getSnapshot() {
-    return { size: this.size, active: this.workers.filter(slot => slot.job).length, pending: this.pending.length,
+    return { size: this.size, workers: this.workers.length, active: this.workers.filter(slot => slot.job).length, pending: this.pending.length,
       waiting_for_capacity: this.admissions.length, input_bytes: this.inputBytes, working_bytes: this.activeWorkingBytes,
       completed: this.completed, failed: this.failed, worker_restarts: this.workerRestarts, closed: this.closed };
   }
@@ -266,6 +286,7 @@ class ImageCpuPool {
   async close(options = {}) {
     if (this.closePromise) return this.closePromise;
     this.closing = true;
+    clearTimeout(this.idleTimer);
     this.closePromise = (async () => {
       const deadline = Date.now() + (options.timeoutMs || 10000);
       while ((this.pending.length || this.admissions.length || this.workers.some(slot => slot.job)) && Date.now() < deadline) {
