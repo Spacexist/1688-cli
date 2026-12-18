@@ -78,10 +78,21 @@ function renderOverview(d) {
     document.getElementById('cfgRetries').value = c.maxRetries ?? 2;
     document.getElementById('cfgMaxKb').value = c.exportMaxKb || 500;
     document.getElementById('cfgApiUrl').value = c.apiUrl || '';
-    document.getElementById('cfgModel').value = c.model || 'gpt-image-2';
+    document.getElementById('cfgModel').value = c.model || 'gpt-image-2.6';
+    document.getElementById('cfgDsUrl').value = c.deepseekUrl || 'https://api.deepseek.com/v1/chat/completions';
+    document.getElementById('cfgDsModel').value = c.deepseekModel || 'deepseek-flash';
+    if (c.prompts) {
+      document.getElementById('promptScene').value = c.prompts.scene || '';
+      document.getElementById('promptWhiteBg').value = c.prompts.whiteBg || '';
+      document.getElementById('promptSkuAnalyze').value = c.prompts.skuAnalyze || '';
+      document.getElementById('promptSkuSplit').value = c.prompts.skuSplit || '';
+    }
   }
   document.getElementById('keyMask').textContent = c.apiKeyMasked || '未填写';
+  document.getElementById('dsKeyMask').textContent = c.deepseekKeyMasked || '未填写';
   document.getElementById('pwdState').textContent = c.hasAdminPassword ? '已开启密码保护' : '未设（本地开放）';
+
+  const kindLabel = (k) => k === 'whitebg' ? '白底图' : (k === 'sku_item' ? 'SKU拆单' : (k === 'sku_analyze' ? 'DeepSeek识图' : '换场景'));
 
   // Active & Queued table
   const activeBody = document.getElementById('activeBody');
@@ -89,7 +100,7 @@ function renderOverview(d) {
     ...d.queue.active.map(a => `
       <tr>
         <td><span class="badge badge-run">运行中</span></td>
-        <td>${a.kind === 'whitebg' ? '白底图' : '换场景'}</td>
+        <td>${kindLabel(a.kind)}</td>
         <td style="font-family:ui-monospace,monospace;">${esc(a.key)}</td>
         <td style="font-family:ui-monospace,monospace;">${a.elapsedSec}s</td>
         <td>${a.attempt}/${a.maxAttempts}</td>
@@ -100,7 +111,7 @@ function renderOverview(d) {
     ...d.queue.queued.map(x => `
       <tr>
         <td><span class="badge badge-q">排队 #${x.pos}</span></td>
-        <td>${x.kind === 'whitebg' ? '白底图' : '换场景'}</td>
+        <td>${kindLabel(x.kind)}</td>
         <td style="font-family:ui-monospace,monospace;">${esc(x.key)}</td>
         <td>等待空位</td>
         <td>-</td>
@@ -168,31 +179,80 @@ document.getElementById('btnSaveApiCfg').onclick = async () => {
   try {
     const patch = {
       apiUrl: document.getElementById('cfgApiUrl').value.trim(),
-      model: document.getElementById('cfgModel').value.trim()
+      model: document.getElementById('cfgModel').value.trim(),
+      deepseekUrl: document.getElementById('cfgDsUrl').value.trim(),
+      deepseekModel: document.getElementById('cfgDsModel').value.trim()
     };
     const key = document.getElementById('cfgApiKey').value.trim();
     if (key) patch.apiKey = key;
+    const dsKey = document.getElementById('cfgDsKey').value.trim();
+    if (dsKey) patch.deepseekApiKey = dsKey;
     const pwdEl = document.getElementById('cfgAdminPwd');
     if (pwdEl.value !== '') patch.adminPassword = pwdEl.value;
     await api('/api/admin/config', 'POST', patch);
     document.getElementById('cfgApiKey').value = '';
+    document.getElementById('cfgDsKey').value = '';
     pwdEl.value = '';
-    showToast('接口与安全配置已保存');
+    showToast('接口与 DeepSeek 配置已保存');
     refresh();
   } catch (e) { showToast(e.message); }
 };
 
 document.getElementById('btnTestApi').onclick = async () => {
   const el = document.getElementById('apiTestRes');
-  el.textContent = '正在探测接口连通性...';
+  el.style.color = '#a1a1aa';
+  el.textContent = '正在探测生图接口...';
   try {
     const res = await api('/api/admin/test-api', 'POST', {});
+    el.style.color = '#6ee7b7';
+    el.textContent = `✓ 生图：${res.detail} · ${res.latencyMs}ms`;
+  } catch (e) {
+    el.style.color = '#fca5a5';
+    el.textContent = `✕ 生图：${e.message}`;
+  }
+};
+
+document.getElementById('btnTestDeepseek').onclick = async () => {
+  const el = document.getElementById('apiTestRes');
+  el.style.color = '#a1a1aa';
+  el.textContent = '正在探测 DeepSeek 接口...';
+  try {
+    const res = await api('/api/admin/test-deepseek', 'POST', {});
     el.style.color = '#6ee7b7';
     el.textContent = `✓ ${res.detail} · ${res.latencyMs}ms`;
   } catch (e) {
     el.style.color = '#fca5a5';
-    el.textContent = `✕ ${e.message}`;
+    el.textContent = `✕ DeepSeek：${e.message}`;
   }
+};
+
+document.getElementById('btnSavePrompts').onclick = async () => {
+  try {
+    await api('/api/admin/config', 'POST', {
+      prompts: {
+        scene: document.getElementById('promptScene').value,
+        whiteBg: document.getElementById('promptWhiteBg').value,
+        skuAnalyze: document.getElementById('promptSkuAnalyze').value,
+        skuSplit: document.getElementById('promptSkuSplit').value
+      }
+    });
+    showToast('4 套提示词已保存并立即生效');
+    refresh();
+  } catch (e) { showToast(e.message); }
+};
+
+document.getElementById('btnResetPrompts').onclick = async () => {
+  if (!confirm('确认将 4 套提示词全部恢复为默认模板？')) return;
+  try {
+    const res = await api('/api/admin/config', 'POST', { resetPrompts: true });
+    const p = res.config.prompts;
+    document.getElementById('promptScene').value = p.scene || '';
+    document.getElementById('promptWhiteBg').value = p.whiteBg || '';
+    document.getElementById('promptSkuAnalyze').value = p.skuAnalyze || '';
+    document.getElementById('promptSkuSplit').value = p.skuSplit || '';
+    showToast('已恢复全部默认提示词');
+    refresh();
+  } catch (e) { showToast(e.message); }
 };
 
 document.getElementById('btnTogglePause').onclick = async () => {

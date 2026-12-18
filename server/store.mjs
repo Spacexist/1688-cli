@@ -198,8 +198,10 @@ export class WorkspaceStore {
       scenes: [],
       cells: {},
       customTemplates: [],
+      skuGroups: [],
       nextProdSeq: 1,
-      nextSceneSeq: 1
+      nextSceneSeq: 1,
+      nextSkuGroupSeq: 1
     };
   }
 
@@ -228,7 +230,65 @@ export class WorkspaceStore {
           }
           delete p.whiteBgStartedAt;
         }
-        return { ...this.emptyState(), ...parsed };
+        const state = { ...this.emptyState(), ...parsed };
+        let migrated = false;
+        const productsById = new Map((state.products || []).map(p => [p.id, p]));
+        const scenesById = new Map((state.scenes || []).map(s => [s.id, s]));
+        const dedupedGroups = [];
+        const seenPid = new Set();
+
+        for (const g of state.skuGroups || []) {
+          if (g.status === 'analyzing') {
+            g.status = g.items?.length ? 'ready' : 'failed';
+            g.errorMsg = g.items?.length ? '' : '服务重启中断，请重新拆 SKU';
+          }
+          for (const it of g.items || []) {
+            if (it.status === 'running' || it.status === 'queued') {
+              it.status = it.versions?.length ? 'done' : 'failed';
+              it.errorMsg = it.versions?.length ? '' : '服务重启中断，请点重跑';
+            }
+            delete it.startedAt;
+            delete it.attempt;
+          }
+
+          // Auto-migrate legacy SKUxx groups to share parent Product ID (P01, P02...)
+          let pid = g.productId || '';
+          let sid = g.sceneId || '';
+          if (!pid && g.fromCellKey && g.fromCellKey.includes('_')) {
+            const parts = g.fromCellKey.split('_');
+            pid = parts[0];
+            sid = sid || parts[1] || '';
+          }
+          if (pid && productsById.has(pid)) {
+            const prod = productsById.get(pid);
+            const scene = sid ? scenesById.get(sid) : null;
+            if (g.id !== pid || g.productId !== pid || g.name !== prod.name || (scene && !g.sceneName)) {
+              g.id = pid;
+              g.productId = pid;
+              g.name = prod.name;
+              g.sceneId = sid;
+              g.sceneName = g.sceneName || scene?.name || '';
+              migrated = true;
+            }
+            if (seenPid.has(pid)) {
+              migrated = true;
+              continue;
+            }
+            seenPid.add(pid);
+            dedupedGroups.push(g);
+          } else {
+            // Preserve standalone legacy groups if any, without crashing
+            if (!g.productId) g.productId = g.id;
+            dedupedGroups.push(g);
+          }
+        }
+        state.skuGroups = dedupedGroups;
+
+        if (migrated) {
+          this.state = state;
+          this.save();
+        }
+        return state;
       }
     } catch (err) {
       console.error('[store] load failed, starting fresh:', err.message);

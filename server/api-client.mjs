@@ -168,12 +168,11 @@ export async function callImageModel({ imagePaths, prompt, prefix = 'out', signa
 
 export async function testApiConnectivity() {
   const cfg = loadConfig();
-  if (!cfg.apiKey) throw new Error('未填写 API Key');
+  if (!cfg.apiKey) throw new Error('未填写生图 API Key');
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('连接超时')), 25000);
   try {
-    // Try /v1/models first (zero-cost check); if unsupported, do a tiny chat probe
     const modelsUrl = cfg.apiUrl.replace(/\/chat\/completions\/?$/, '/models');
     if (modelsUrl !== cfg.apiUrl) {
       const r = await fetch(modelsUrl, {
@@ -193,6 +192,147 @@ export async function testApiConnectivity() {
     const txt = await resp.text();
     if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 140)}`);
     return { ok: true, latencyMs: Date.now() - startedAt, detail: `接口可用 (HTTP ${resp.status})` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseJsonObjectLoose(rawContent) {
+  const txt = String(rawContent || '').trim();
+  // Strip ```json ... ``` fences if present
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
+  const candidate = fenced ? fenced[1].trim() : txt;
+  try {
+    return JSON.parse(candidate);
+  } catch {}
+  const firstBrace = candidate.indexOf('{');
+  const lastBrace = candidate.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+  }
+  throw new Error(`DeepSeek 返回非合法 JSON：${txt.slice(0, 180)}`);
+}
+
+/**
+ * Call DeepSeek-V4.1-Flash (deepseek-flash) vision multimodal API to inspect a group jewelry photo
+ * and return structured JSON schema listing each distinct SKU to split concurrently!
+ */
+export async function analyzeSkuWithDeepSeek({ imagePath, prompt, signal }) {
+  const cfg = loadConfig();
+  if (!cfg.deepseekApiKey) {
+    throw new Error('尚未配置 DeepSeek API Key，请先到「后台」填写');
+  }
+  if (!fs.existsSync(imagePath)) {
+    throw new Error(`合照源图不存在：${path.basename(imagePath)}`);
+  }
+
+  const dataUrl = await fileToApiDataUrl(imagePath, 1024);
+  const basePayload = {
+    model: cfg.deepseekModel || 'deepseek-flash',
+    temperature: 0.1,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: dataUrl } }
+        ]
+      }
+    ]
+  };
+
+  async function doCall(useJsonMode) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('DeepSeek 识图超时')), 90000);
+    const onAbort = () => controller.abort(new Error('任务已手动取消'));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const payload = useJsonMode ? { ...basePayload, response_format: { type: 'json_object' } } : basePayload;
+      const resp = await fetch(cfg.deepseekUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${cfg.deepseekApiKey}`
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      const rawText = await resp.text();
+      if (!resp.ok) {
+        let detail = rawText.slice(0, 220);
+        try {
+          const j = JSON.parse(rawText);
+          detail = j?.error?.message || j?.message || detail;
+        } catch {}
+        const err = new Error(`DeepSeek HTTP ${resp.status}: ${detail}`);
+        err.status = resp.status;
+        throw err;
+      }
+      const data = JSON.parse(rawText);
+      const content = data?.choices?.[0]?.message?.content;
+      const textContent = Array.isArray(content)
+        ? content.map(p => p?.text || '').join('\n')
+        : String(content || '');
+      return parseJsonObjectLoose(textContent);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  let parsed;
+  try {
+    parsed = await doCall(true);
+  } catch (err) {
+    // Fallback if a proxy doesn't support response_format
+    if (err.status === 400 && !signal?.aborted) {
+      parsed = await doCall(false);
+    } else {
+      throw err;
+    }
+  }
+
+  const rawItems = Array.isArray(parsed?.items) ? parsed.items : (Array.isArray(parsed?.skus) ? parsed.skus : []);
+  if (!rawItems.length) {
+    throw new Error('DeepSeek 未识别出可拆分的 SKU 列表');
+  }
+
+  const items = rawItems.slice(0, 24).map((it, idx) => ({
+    skuName: String(it.sku_name || it.name || `SKU${idx + 1}`).trim().slice(0, 24) || `SKU${idx + 1}`,
+    position: String(it.position || `第${idx + 1}个位置`).trim().slice(0, 60),
+    desc: String(it.desc || it.description || it.sku_name || `第${idx + 1}件饰品`).trim().slice(0, 140),
+    unit: String(it.unit || '单件').trim().slice(0, 16) || '单件'
+  }));
+
+  return { total: items.length, items };
+}
+
+export async function testDeepSeekConnectivity() {
+  const cfg = loadConfig();
+  if (!cfg.deepseekApiKey) throw new Error('未填写 DeepSeek API Key');
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('连接超时')), 25000);
+  try {
+    const modelsUrl = cfg.deepseekUrl.replace(/\/chat\/completions\/?$/, '/models');
+    if (modelsUrl !== cfg.deepseekUrl) {
+      const r = await fetch(modelsUrl, {
+        headers: { 'Authorization': `Bearer ${cfg.deepseekApiKey}` },
+        signal: controller.signal
+      });
+      if (r.ok) {
+        return { ok: true, latencyMs: Date.now() - startedAt, detail: `DeepSeek 连接正常 (HTTP ${r.status})` };
+      }
+    }
+    const resp = await fetch(cfg.deepseekUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.deepseekApiKey}` },
+      body: JSON.stringify({ model: cfg.deepseekModel || 'deepseek-flash', messages: [{ role: 'user', content: 'hi' }], max_tokens: 5 }),
+      signal: controller.signal
+    });
+    const txt = await resp.text();
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 140)}`);
+    return { ok: true, latencyMs: Date.now() - startedAt, detail: `DeepSeek 接口可用 (HTTP ${resp.status})` };
   } finally {
     clearTimeout(timer);
   }

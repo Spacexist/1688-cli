@@ -8,8 +8,8 @@ import {
 } from './config.mjs';
 import { WorkspaceStore, saveDataUrlToDir, convertToOptimizedJpg, getDirSizeBytes, DEFAULT_SEED_DIR } from './store.mjs';
 import { AsyncTaskQueue } from './queue.mjs';
-import { testApiConnectivity } from './api-client.mjs';
-import { buildExportPlan, exportByProduct } from './exporter.mjs';
+import { testApiConnectivity, testDeepSeekConnectivity } from './api-client.mjs';
+import { buildExportPlan, exportByProduct, buildSkuExportPlan, exportSkuByProduct, buildProductsBundle } from './exporter.mjs';
 
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const PORT = Number(process.env.PORT || 3788);
@@ -204,6 +204,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       }
 
+      if (method === 'POST' && pathname === '/api/admin/test-deepseek') {
+        const result = await testDeepSeekConnectivity();
+        return sendJson(res, 200, result);
+      }
+
       if (method === 'POST' && pathname === '/api/admin/queue/pause') {
         const body = await readJsonBody(req);
         return sendJson(res, 200, { ok: true, stats: queue.setPaused(Boolean(body.paused)) });
@@ -249,6 +254,17 @@ const server = http.createServer(async (req, res) => {
         }
         for (const t of (store.state.customTemplates || [])) {
           if (t.file) usedFiles.add(t.file);
+        }
+        for (const g of (store.state.skuGroups || [])) {
+          if (g.sourceFile) usedFiles.add(g.sourceFile);
+          for (const it of (g.items || [])) {
+            for (const v of (it.versions || [])) {
+              if (v.file) usedFiles.add(v.file);
+              if (v.jpgFile) usedFiles.add(v.jpgFile);
+            }
+            if (it.templateRender?.file) usedFiles.add(it.templateRender.file);
+            if (it.templateRender?.jpgFile) usedFiles.add(it.templateRender.jpgFile);
+          }
         }
         let removed = 0;
         for (const dir of [UPLOADS_DIR, OUTPUTS_DIR]) {
@@ -298,6 +314,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, created });
     }
 
+    // 4b. Unified Product Bundles (Shared Product ID -> Main + WhiteBg + SKUs, for 「星缕空间 · 商品精编」 import)
+    if (method === 'GET' && pathname === '/api/products/bundle') {
+      const presetId = urlObj.searchParams.get('presetId') || null;
+      return sendJson(res, 200, {
+        ok: true,
+        schema: 'xinglv-product-bundle-v1',
+        products: buildProductsBundle(store, presetId)
+      });
+    }
+    const prodBundleMatch = /^\/api\/products\/([^/]+)\/bundle$/.exec(pathname);
+    if (prodBundleMatch && method === 'GET') {
+      const presetId = urlObj.searchParams.get('presetId') || null;
+      const list = buildProductsBundle(store, presetId, prodBundleMatch[1]);
+      if (!list.length) return sendJson(res, 404, { error: '产品不存在' });
+      return sendJson(res, 200, { ok: true, schema: 'xinglv-product-bundle-v1', product: list[0] });
+    }
+
     const prodMatch = /^\/api\/products\/([^/]+)$/.exec(pathname);
     if (prodMatch) {
       const id = prodMatch[1];
@@ -306,7 +339,12 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        if (body.name !== undefined && String(body.name).trim()) prod.name = String(body.name).trim().slice(0, 28);
+        if (body.name !== undefined && String(body.name).trim()) {
+          prod.name = String(body.name).trim().slice(0, 28);
+          // Sync shared product name to linked SKU split group
+          const linkedSku = (store.state.skuGroups || []).find(g => (g.productId || g.id) === id);
+          if (linkedSku) linkedSku.name = prod.name;
+        }
         if (body.dataUrl) {
           const saved = saveDataUrlToDir(UPLOADS_DIR, body.dataUrl, body.filename || 'prod.jpg', 'prod');
           prod.file = saved.filename;
@@ -321,6 +359,7 @@ const server = http.createServer(async (req, res) => {
         for (const k of Object.keys(store.state.cells)) {
           if (store.state.cells[k].productId === id) delete store.state.cells[k];
         }
+        store.state.skuGroups = (store.state.skuGroups || []).filter(g => (g.productId || g.id) !== id);
         store.save();
         broadcast({ type: 'state', stats: queue.getStats() });
         return sendJson(res, 200, { ok: true });
@@ -637,19 +676,248 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // 11. Export strictly by Product (Row Export)
+    // 11. Unified Export by Shared Product ID (Main + WhiteBg + SKU)
     if (method === 'GET' && pathname === '/api/export/plan') {
       const presetId = urlObj.searchParams.get('presetId') || null;
-      return sendJson(res, 200, { ok: true, plan: buildExportPlan(store, presetId) });
+      const scope = urlObj.searchParams.get('scope') || 'all';
+      return sendJson(res, 200, { ok: true, plan: buildExportPlan(store, presetId, scope) });
     }
     if (method === 'POST' && pathname === '/api/export/run') {
       const body = await readJsonBody(req);
       const result = await exportByProduct(store, {
         presetId: body.presetId || null,
+        scope: body.scope || 'all',
         openFolder: Boolean(body.openFolder),
         makeZip: body.makeZip !== false
       });
       return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    // 11b. SKU Split Module Routes (Tab 2 — strictly shares Product ID P01/P02... with Tab 1)
+    if (method === 'POST' && pathname === '/api/sku/from-cell') {
+      const body = await readJsonBody(req);
+      const cell = store.state.cells[body.key];
+      if (!cell || !cell.versions?.length) return sendJson(res, 404, { error: '该格子尚无成图' });
+      const v = cell.versions[cell.activeVer] || cell.versions[cell.versions.length - 1];
+      const p = store.state.products.find(x => x.id === cell.productId);
+      const s = store.state.scenes.find(x => x.id === cell.sceneId);
+      const pid = cell.productId;
+      store.state.skuGroups = store.state.skuGroups || [];
+
+      const existing = store.state.skuGroups.find(x => (x.productId || x.id) === pid);
+      if (existing) {
+        // Same product & same source cell -> jump straight to existing without duplicating
+        if (existing.fromCellKey === cell.key && !body.replace) {
+          existing.sourceFile = v.file;
+          existing.sourceUrl = v.url;
+          existing.name = p?.name || existing.name;
+          existing.sceneId = cell.sceneId;
+          existing.sceneName = s?.name || existing.sceneName || '';
+          store.save();
+          if (body.autoSplit && (!existing.items?.length || existing.status === 'idle' || existing.status === 'failed')) {
+            queue.startSkuGroupSplit(existing.id);
+          }
+          return sendJson(res, 200, { ok: true, reused: true, group: existing });
+        }
+        // Same product but different scene -> ask client to confirm before overwriting, unless replace=true
+        if (!body.replace) {
+          return sendJson(res, 200, { ok: true, exists: true, group: existing });
+        }
+        // Replace existing product's SKU source with the newly selected scene cell
+        existing.id = pid;
+        existing.productId = pid;
+        existing.name = p?.name || pid;
+        existing.sourceFile = v.file;
+        existing.sourceUrl = v.url;
+        existing.fromCellKey = cell.key;
+        existing.sceneId = cell.sceneId;
+        existing.sceneName = s?.name || '';
+        existing.status = 'idle';
+        existing.errorMsg = '';
+        existing.items = [];
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        if (body.autoSplit) queue.startSkuGroupSplit(existing.id);
+        return sendJson(res, 200, { ok: true, replaced: true, group: existing });
+      }
+
+      const g = {
+        id: pid,
+        productId: pid,
+        name: p?.name || pid,
+        sourceFile: v.file,
+        sourceUrl: v.url,
+        fromCellKey: cell.key,
+        sceneId: cell.sceneId,
+        sceneName: s?.name || '',
+        status: 'idle',
+        errorMsg: '',
+        items: []
+      };
+      store.state.skuGroups.unshift(g);
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      if (body.autoSplit) {
+        queue.startSkuGroupSplit(g.id);
+      }
+      return sendJson(res, 200, { ok: true, group: g });
+    }
+
+    if (method === 'GET' && pathname === '/api/sku/export/plan') {
+      return sendJson(res, 200, { ok: true, plan: buildSkuExportPlan(store) });
+    }
+    if (method === 'POST' && pathname === '/api/sku/export/run') {
+      const body = await readJsonBody(req);
+      const result = await exportSkuByProduct(store, {
+        openFolder: Boolean(body.openFolder),
+        makeZip: body.makeZip !== false
+      });
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    const skuItemTplMatch = /^\/api\/sku\/groups\/([^/]+)\/items\/([^/]+)\/template$/.exec(pathname);
+    if (skuItemTplMatch) {
+      const [, gid, iid] = skuItemTplMatch;
+      const g = (store.state.skuGroups || []).find(x => x.id === gid);
+      const it = g?.items?.find(x => x.id === iid);
+      if (!it) return sendJson(res, 404, { error: 'SKU 格不存在' });
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!body.dataUrl) return sendJson(res, 400, { error: '缺少套版成图数据' });
+        const saved = saveDataUrlToDir(OUTPUTS_DIR, body.dataUrl, 'sku_tpl.jpg', `${gid}_tpl`);
+        const jpgName = saved.filename.replace(/\.[^.]+$/, '_1688.jpg');
+        const opt = await convertToOptimizedJpg(saved.fullPath, path.join(OUTPUTS_DIR, jpgName), 1200, loadConfig().exportMaxKb || 500);
+        it.templateRender = {
+          templateId: body.templateId || '',
+          templateName: body.templateName || 'SKU 模板',
+          templateShop: body.templateShop || '',
+          templateKind: body.templateKind || 'sku',
+          skuFields: body.skuFields || null,
+          transform: body.transform || { zoom: 1, offsetX: 0, offsetY: 0 },
+          file: saved.filename,
+          url: `/files/outputs/${saved.filename}`,
+          jpgFile: opt.ok ? jpgName : saved.filename,
+          jpgUrl: opt.ok ? `/files/outputs/${jpgName}` : `/files/outputs/${saved.filename}`,
+          jpgSizeKb: Math.round(opt.size / 1024),
+          needsReapply: false,
+          updatedAt: new Date().toISOString()
+        };
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, item: it });
+      }
+      if (method === 'DELETE') {
+        it.templateRender = null;
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, item: it });
+      }
+    }
+
+    const skuItemGenMatch = /^\/api\/sku\/groups\/([^/]+)\/items\/([^/]+)\/generate$/.exec(pathname);
+    if (skuItemGenMatch && method === 'POST') {
+      const [, gid, iid] = skuItemGenMatch;
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { ok: true, ...queue.enqueueSkuItems(gid, [{ itemId: iid, comment: body.comment || '' }]) });
+    }
+
+    const skuItemMatch = /^\/api\/sku\/groups\/([^/]+)\/items\/([^/]+)$/.exec(pathname);
+    if (skuItemMatch && method === 'PATCH') {
+      const [, gid, iid] = skuItemMatch;
+      const g = (store.state.skuGroups || []).find(x => x.id === gid);
+      const it = g?.items?.find(x => x.id === iid);
+      if (!it) return sendJson(res, 404, { error: 'SKU 格不存在' });
+      const body = await readJsonBody(req);
+      if (body.skuName !== undefined && String(body.skuName).trim()) it.skuName = String(body.skuName).trim().slice(0, 28);
+      if (body.position !== undefined) it.position = String(body.position).trim().slice(0, 60);
+      if (body.desc !== undefined) it.desc = String(body.desc).trim().slice(0, 140);
+      if (body.deleted !== undefined) it.deleted = Boolean(body.deleted);
+      if (body.activeVer !== undefined) {
+        const idx = Number(body.activeVer);
+        if (idx >= 0 && idx < it.versions.length) it.activeVer = idx;
+      }
+      if (body.removeCommentIdx !== undefined) {
+        const idx = Number(body.removeCommentIdx);
+        if (idx >= 0 && idx < it.comments.length) it.comments.splice(idx, 1);
+      }
+      if (body.dataUrl) {
+        const saved = saveDataUrlToDir(OUTPUTS_DIR, body.dataUrl, body.filename || 'sku_manual.jpg', `${gid}_manual`);
+        const jpgName = saved.filename.replace(/\.[^.]+$/, '_1688.jpg');
+        const opt = await convertToOptimizedJpg(saved.fullPath, path.join(OUTPUTS_DIR, jpgName), 1200, loadConfig().exportMaxKb || 500);
+        const nextVer = it.versions.length + 1;
+        it.versions.push({
+          ver: nextVer,
+          file: saved.filename,
+          url: `/files/outputs/${saved.filename}`,
+          jpgFile: opt.ok ? jpgName : saved.filename,
+          jpgUrl: opt.ok ? `/files/outputs/${jpgName}` : `/files/outputs/${saved.filename}`,
+          jpgSizeKb: Math.round(opt.size / 1024),
+          origSizeKb: Math.round(fs.statSync(saved.fullPath).size / 1024),
+          comment: '本地上传替换',
+          prompt: '',
+          createdAt: new Date().toISOString()
+        });
+        it.activeVer = it.versions.length - 1;
+        it.status = 'done';
+        it.deleted = false;
+        it.errorMsg = '';
+      }
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, item: it });
+    }
+
+    const skuGroupSplitMatch = /^\/api\/sku\/groups\/([^/]+)\/split$/.exec(pathname);
+    if (skuGroupSplitMatch && method === 'POST') {
+      return sendJson(res, 200, queue.startSkuGroupSplit(skuGroupSplitMatch[1]));
+    }
+
+    const skuGroupRetryMatch = /^\/api\/sku\/groups\/([^/]+)\/retry-failed$/.exec(pathname);
+    if (skuGroupRetryMatch && method === 'POST') {
+      const g = (store.state.skuGroups || []).find(x => x.id === skuGroupRetryMatch[1]);
+      if (!g) return sendJson(res, 404, { error: '组不存在' });
+      const failed = (g.items || []).filter(it => !it.deleted && (it.status === 'failed' || it.status === 'idle')).map(it => ({ itemId: it.id }));
+      return sendJson(res, 200, { ok: true, ...queue.enqueueSkuItems(g.id, failed) });
+    }
+
+    const skuGroupRestoreMatch = /^\/api\/sku\/groups\/([^/]+)\/restore-row$/.exec(pathname);
+    if (skuGroupRestoreMatch && method === 'POST') {
+      const g = (store.state.skuGroups || []).find(x => x.id === skuGroupRestoreMatch[1]);
+      if (!g) return sendJson(res, 404, { error: '组不存在' });
+      for (const it of g.items || []) it.deleted = false;
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const skuGroupMatch = /^\/api\/sku\/groups\/([^/]+)$/.exec(pathname);
+    if (skuGroupMatch) {
+      const gid = skuGroupMatch[1];
+      const g = (store.state.skuGroups || []).find(x => x.id === gid);
+      if (!g) return sendJson(res, 404, { error: 'SKU 合照组不存在' });
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.name !== undefined && String(body.name).trim()) {
+          g.name = String(body.name).trim().slice(0, 28);
+          // Reverse sync shared product name back to Tab 1 product
+          const prod = store.state.products.find(p => p.id === (g.productId || g.id));
+          if (prod) prod.name = g.name;
+        }
+        if (body.dataUrl) {
+          const saved = saveDataUrlToDir(UPLOADS_DIR, body.dataUrl, body.filename || 'group.jpg', 'skusrc');
+          g.sourceFile = saved.filename;
+          g.sourceUrl = `/files/uploads/${saved.filename}`;
+        }
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, group: g });
+      }
+      if (method === 'DELETE') {
+        store.state.skuGroups = (store.state.skuGroups || []).filter(x => x.id !== gid);
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true });
+      }
     }
 
     const zipMatch = /^\/api\/export-zip\/([^/]+)$/.exec(pathname);

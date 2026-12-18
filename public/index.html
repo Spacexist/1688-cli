@@ -7,13 +7,17 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <!-- 极简深色顶栏（零啰嗦文案） -->
+  <!-- 极简深色顶栏（双 Tab：批量换场景 | SKU 拆分） -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand">
         <span class="brand-dot" id="sseDot" title="后台连接状态"></span>
         <span>换场景工作台</span>
       </div>
+      <nav class="main-nav-tabs" aria-label="功能模块">
+        <button class="main-nav-tab active" data-main-tab="scene" id="navTabScene">批量换场景</button>
+        <button class="main-nav-tab" data-main-tab="sku" id="navTabSku">SKU 拆分</button>
+      </nav>
       <select class="preset-select" id="presetSelect" style="display:none;" title="切换场景组"></select>
       <span class="stat-pill busy" id="busyPill" style="display:none;"></span>
     </div>
@@ -23,15 +27,21 @@
       <button class="btn btn-primary" id="btnRunAll">一键全跑</button>
       <button class="btn" id="btnExport">按产品导出 (0)</button>
       <button class="btn" id="btnToggleDrawer">套图模板</button>
-      <a class="btn" href="/admin" target="_blank" title="打开管理后台（控制并发 / 日志 / 配置）">后台</a>
+      <a class="btn" href="/admin" target="_blank" title="打开管理后台（并发 / DeepSeek / 提示词 / 日志）">后台</a>
     </div>
   </header>
 
   <!-- 矩阵主工作区 + 右侧可收起「套图模板」抽屉 -->
   <main class="workspace">
+    <!-- Tab 1: 批量换场景矩阵 -->
     <div class="matrix-scroll" id="matrixScroll">
       <div class="matrix-grid" id="matrixGrid"></div>
       <button class="add-product-row" id="btnAddProduct">+ 新增原图</button>
+    </div>
+
+    <!-- Tab 2: SKU 拆分工作台（共享 Tab 1 产品 ID，直接从批量换场景点「拆SKU」送入） -->
+    <div class="matrix-scroll" id="skuScroll" style="display:none;">
+      <div class="sku-rows-wrap" id="skuRowsWrap"></div>
     </div>
 
     <!-- 右侧可收起套图模板抽屉（分店铺 + 直接拖到格子/行/列渲染） -->
@@ -77,11 +87,11 @@
 
     <div class="lb-stage">
       <div class="lb-img-frame tri-mode" id="lbImgFrame">
-        <div class="lb-pane">
+        <div class="lb-pane" id="lbOrigPane">
           <img id="lbOrigImg" alt="产品原图" />
-          <span class="lb-pane-label">产品原图</span>
+          <span class="lb-pane-label" id="lbOrigLabel">产品原图</span>
         </div>
-        <div class="lb-pane">
+        <div class="lb-pane" id="lbScenePane">
           <img id="lbSceneImg" alt="原场景图" />
           <span class="lb-pane-label">原场景图</span>
         </div>
