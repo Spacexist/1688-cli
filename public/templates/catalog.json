@@ -1831,6 +1831,900 @@
         "size": "9.6*20.2",
         "charmSize": ""
       }
+    },
+    {
+      "id": "hengguang-seamless-hoop-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "无缝圈耳扣",
+      "name": "恒光无缝圈耳扣 SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-seamless-hoop-sku-example.jpg",
+      "skuLayoutName": "hengguang-seamless-hoop",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 579,
+          "firstBaseline": 1030,
+          "lineHeight": 74,
+          "fontSize": 41,
+          "width": 350,
+          "finalLines": [
+            "线径：0.8mm",
+            "到手无缝圈耳扣一只！"
+          ],
+          "separator": {
+            "x": 554,
+            "fieldWidth": 377,
+            "finalWidth": 377,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178901b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "6*18.4"
+      }
+    },
+    {
+      "id": "hengguang-copper-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "直杆耳扣（无吊坠）",
+      "name": "恒光直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-copper-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-copper-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 589,
+          "baseline": 1259,
+          "lineHeight": 81,
+          "fontSize": 41,
+          "width": 335,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 564,
+            "fieldWidth": 355,
+            "finalWidth": 355,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B177701b",
+        "color": "咖啡金",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-copper-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "直杆耳扣（有吊坠）",
+      "name": "恒光直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-copper-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-copper-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 589,
+          "baseline": 1319,
+          "lineHeight": 81,
+          "fontSize": 41,
+          "width": 350,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 564,
+            "fieldWidth": 355,
+            "finalWidth": 355,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.3"
+      }
+    },
+    {
+      "id": "hengguang-titanium-single-thread-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "钛钢单头外螺纹",
+      "name": "恒光钛钢单头外螺纹 SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-titanium-single-thread-sku-example.jpg",
+      "skuLayoutName": "hengguang-titanium-single-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 579,
+          "baseline": 1259,
+          "lineHeight": 81,
+          "fontSize": 41,
+          "width": 350,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手耳骨钉一只！"
+          ],
+          "separator": {
+            "x": 554,
+            "fieldWidth": 355,
+            "finalWidth": 355,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B138601b",
+        "color": "粉色",
+        "size": "4.3*19.9",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-seamless-hoop-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "无缝圈耳扣",
+      "name": "夜兰无缝圈耳扣 SKU 图",
+      "blank": "/templates/assets/yelan-seamless-hoop-sku-blank.png",
+      "example": "/templates/assets/yelan-seamless-hoop-sku-example.jpg",
+      "skuLayoutName": "yelan-seamless-hoop",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 828,
+          "firstBaseline": 1140,
+          "lineHeight": 50,
+          "fontSize": 42,
+          "width": 580,
+          "finalLines": [
+            "线径：0.8mm",
+            "到手无缝圈耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178803b",
+        "color": "浅海蓝",
+        "size": "8",
+        "charmSize": "3.5*19.6"
+      }
+    },
+    {
+      "id": "yelan-copper-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "直杆耳扣（无吊坠）",
+      "name": "夜兰直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-copper-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-copper-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-copper-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 876,
+          "baseline": 1307,
+          "lineHeight": 71,
+          "fontSize": 54,
+          "width": 540,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B124301b",
+        "color": "白色",
+        "size": "0.8*11",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-copper-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "直杆耳扣（有吊坠）",
+      "name": "夜兰直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-copper-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-copper-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-copper-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 876,
+          "firstBaseline": 1136,
+          "lineHeight": 62,
+          "fontSize": 48,
+          "width": 540,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.8"
+      }
+    },
+    {
+      "id": "yelan-horseshoe-hoop-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "马蹄环耳扣",
+      "name": "夜兰马蹄环耳扣 SKU 图",
+      "blank": "/templates/assets/yelan-horseshoe-hoop-sku-blank.png",
+      "example": "/templates/assets/yelan-horseshoe-hoop-sku-example.jpg",
+      "skuLayoutName": "yelan-horseshoe-hoop",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 868,
+          "firstBaseline": 1140,
+          "lineHeight": 50,
+          "fontSize": 42,
+          "width": 550,
+          "finalLines": [
+            "杆粗：0.8mm",
+            "到手马蹄环一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B124301b",
+        "color": "枪黑色",
+        "size": "0.8*11",
+        "charmSize": "4*6.6"
+      }
+    },
+    {
+      "id": "zhengyue-seamless-hoop-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "无缝圈耳扣",
+      "name": "正樾无缝圈耳扣 SKU 图",
+      "blank": "/templates/assets/zhengyue-seamless-hoop-sku-blank.png",
+      "example": "/templates/assets/zhengyue-seamless-hoop-sku-example.jpg",
+      "skuLayoutName": "zhengyue-seamless-hoop",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 938,
+          "lineHeight": 62,
+          "fontSize": 44,
+          "width": 447,
+          "finalLines": [
+            "线径：0.8mm",
+            "到手无缝圈耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178901b",
+        "color": "白色",
+        "size": "8",
+        "charmSize": "6*18.4"
+      }
+    },
+    {
+      "id": "zhengyue-copper-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "直杆耳扣（无吊坠）",
+      "name": "正樾直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/zhengyue-copper-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/zhengyue-copper-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "zhengyue-copper-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 980,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 447,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B161201b",
+        "color": "粉蓝紫黄",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "zhengyue-copper-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "直杆耳扣（有吊坠）",
+      "name": "正樾直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/zhengyue-copper-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/zhengyue-copper-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "zhengyue-copper-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 962,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 447,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B148201b",
+        "color": "白色",
+        "size": "10",
+        "charmSize": "12.6*16.6"
+      }
+    },
+    {
+      "id": "zhengyue-titanium-single-thread-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "钛钢单头外螺纹",
+      "name": "正樾钛钢单头外螺纹 SKU 图",
+      "blank": "/templates/assets/zhengyue-titanium-single-thread-sku-blank.png",
+      "example": "/templates/assets/zhengyue-titanium-single-thread-sku-example.jpg",
+      "skuLayoutName": "zhengyue-single-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 827,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 918,
+          "firstBaseline": 870,
+          "lineHeight": 61,
+          "fontSize": 40,
+          "width": 502,
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手外螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B156201b",
+        "color": "18K金+白色",
+        "size": "3.5*11.7",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "zhengyue-horseshoe-hoop-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "马蹄环",
+      "name": "正樾马蹄环 SKU 图",
+      "blank": "/templates/assets/zhengyue-horseshoe-hoop-sku-blank.png",
+      "example": "/templates/assets/zhengyue-horseshoe-hoop-sku-example.jpg",
+      "skuLayoutName": "zhengyue-horseshoe-hoop",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 938,
+          "lineHeight": 62,
+          "fontSize": 44,
+          "width": 447,
+          "finalLines": [
+            "杆粗：0.8mm",
+            "到手马蹄环一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B173201b",
+        "color": "粉蓝",
+        "size": "10",
+        "charmSize": "13.4*13.5"
+      }
+    },
+    {
+      "id": "funingna1-seamless-hoop-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "无缝圈耳扣",
+      "name": "芙宁娜1无缝圈耳扣 SKU 图",
+      "blank": "/templates/assets/funingna1-seamless-hoop-sku-blank.png",
+      "example": "/templates/assets/funingna1-seamless-hoop-sku-example.jpg",
+      "skuLayoutName": "funingna1-seamless-hoop",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 134,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 250,
+          "finalLines": [
+            "线径：0.8mm",
+            "到手无缝圈耳扣一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 99,
+            "height": 52,
+            "icon": [
+              26,
+              90,
+              64
+            ],
+            "clear": [
+              20,
+              82,
+              392,
+              480
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178901b",
+        "color": "白色",
+        "size": "8",
+        "charmSize": "6*18.4"
+      }
+    },
+    {
+      "id": "funingna1-copper-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "直杆耳扣（无吊坠）",
+      "name": "芙宁娜1直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-copper-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-copper-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-copper-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 212,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 245,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 177,
+            "height": 52,
+            "icon": [
+              29,
+              170,
+              64
+            ],
+            "clear": [
+              20,
+              162,
+              392,
+              320
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B35603b",
+        "color": "浅紫",
+        "size": "12",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-copper-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "直杆耳扣（有吊坠）",
+      "name": "芙宁娜1直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-copper-straight-hoop-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-copper-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-copper-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 134,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 245,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 99,
+            "height": 52,
+            "icon": [
+              26,
+              90,
+              64
+            ],
+            "clear": [
+              20,
+              82,
+              392,
+              408
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金+橄榄绿",
+        "size": "8",
+        "charmSize": "12.6*15.3"
+      }
+    },
+    {
+      "id": "funingna1-horseshoe-hoop-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "马蹄环",
+      "name": "芙宁娜1马蹄环 SKU 图",
+      "blank": "/templates/assets/funingna1-horseshoe-hoop-sku-blank.png",
+      "example": "/templates/assets/funingna1-horseshoe-hoop-sku-example.jpg",
+      "skuLayoutName": "funingna1-horseshoe-hoop",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 134,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 250,
+          "finalLines": [
+            "杆粗：0.8mm",
+            "到手马蹄环一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 99,
+            "height": 52,
+            "icon": [
+              26,
+              90,
+              64
+            ],
+            "clear": [
+              20,
+              82,
+              392,
+              480
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B173201b",
+        "color": "粉蓝",
+        "size": "10",
+        "charmSize": "13.4*13.5"
+      }
     }
   ]
 }

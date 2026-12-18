@@ -1,5 +1,5 @@
 // Exact Canvas rendering engine ported from 恒光饰品工作台 (cover-render.js + sku-batch.js)
-// Supports all 11 Main Cover templates, 33 SKU templates, custom transparent PNGs, and optional pan/zoom transform.
+// Supports all 11 Main Cover templates, 50 SKU templates, custom transparent PNGs, and optional pan/zoom transform.
 
 const imgCache = new Map();
 
