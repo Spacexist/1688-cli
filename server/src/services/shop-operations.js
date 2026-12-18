@@ -573,6 +573,15 @@ class ShopOperations {
       );
       const shop = this.ali.sellerShop(store.shop, store.tenant);
       ensure(job.binding !== "unbound" && shopBinding(shop) === job.binding, "账号绑定变化。");
+      if (this.ali.shopBusy?.(shop)) {
+        const latest = store.get("schedule", job.source) || job;
+        store.put("schedule", job.source, {
+          ...latest,
+          next: now + 60000,
+          last_error: "该店浏览器正忙，一分钟后再试"
+        });
+        return;
+      }
       await runWithTenantContext(ctx, () =>
         this.run(
           "sync",
@@ -591,10 +600,12 @@ class ShopOperations {
     } catch (e) {
       store.audit(job.actor.user, "schedule", job.source, e.code || "暂停");
       const latest = store.get("schedule", job.source) || job;
-      const pause = e.statusCode === 403 || e.statusCode === 409 || /LOGIN|SESSION|AUTH|VERIFICATION/.test(String(e.code || ""));
+      const code = String(e.code || "");
+      const browserDown = code === "CDP_NOT_READY" || code === "CDP_PORT_BUSY" || code === "CDP_CHROME_MISSING";
+      const pause = !browserDown && (e.statusCode === 403 || e.statusCode === 409 || /LOGIN|SESSION|AUTH|VERIFICATION/.test(code));
       store.put("schedule", job.source, {
         ...latest,
-        next: pause ? null : latest.next,
+        next: pause ? null : (browserDown ? Date.now() + 60000 : latest.next),
         last_error: String(e.message || e.code || "同步失败").slice(0, 160)
       });
     }

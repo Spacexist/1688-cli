@@ -153,6 +153,16 @@ class Ali1688Service {
       || this.runningJobs.size > 0 || Boolean(this.processManager && this.processManager.hasActiveWork());
   }
 
+  shopBusy(shop) {
+    if (!shop?.id) return false;
+    const id = shop.id;
+    const tenant = shop.tenant_id;
+    if (this.sessionChanges.has(id) || this.shopPublishQueues.has(String(id))) return true;
+    if (this.sellerSyncs.has(tenant + ":" + id)) return true;
+    if (this.repository?.shopScraping?.(id, tenant)) return true;
+    return Boolean(this.processManager?.shopBusy?.(shop));
+  }
+
   _publish(event, requestId, explicitTenantId) {
     if (!this.events || typeof this.events.publish !== "function") return;
     try {
@@ -1830,14 +1840,13 @@ class Ali1688Service {
     if (this.watchTimer) return;
     this.repository.watch.startup();
     const check = () => {
-      if (this.hasActiveWork()) return;
       this.checkDueCompetitor(authService).catch(() => console.warn("竞对定时检查暂不可用"));
     };
     check();
     const tickMs = Math.max(5000, Math.min(30000, Number(process.env.STARSPACE_COMPETITOR_WATCH_TICK_MS) || 30000));
     this.watchTimer = setInterval(() => {
       check();
-      if (!this.hasActiveWork()) this.operations?.tick().catch(() => console.warn("店铺同步暂不可用"));
+      this.operations?.tick().catch(() => console.warn("店铺同步暂不可用"));
     }, tickMs);
     this.watchTimer.unref();
   }
@@ -1861,10 +1870,18 @@ class Ali1688Service {
         watch.markError(due, "请核对绑定店铺和登录状态");
         return null;
       }
+      if (this.shopBusy(shop)) {
+        watch.defer(due, 60000, "该店浏览器正忙，一分钟后再试");
+        return null;
+      }
       return await runWithTenantContext(ctx, () => this.runScrapeTemplate(due.template_id,
         { shop_id: due.shop_id, scheduled: true }, tenant, randomUUID()));
-    } catch {
-      watch.markError(due, "定时检查未启动，请核对授权并重新保存");
+    } catch (e) {
+      const code = String(e.code || "");
+      const message = String(e.message || e.code || "定时检查失败").slice(0, 160);
+      const transient = code === "CDP_NOT_READY" || code === "CDP_PORT_BUSY" || code === "CDP_CHROME_MISSING";
+      if (transient) watch.defer(due, 60000, message);
+      else watch.markError(due, message);
       return null;
     }
   }
@@ -1883,7 +1900,7 @@ class Ali1688Service {
         throw Object.assign(new Error("找不到指定的 1688 店铺账号。"), { statusCode: 404, code: "ALI1688_SHOP_NOT_FOUND" });
       }
     }
-    const options=input.share_new ? {interval_hours:3,max_pages:1,max_products:40,...input,include_details:false,ingest_to_pool:false} : input;
+    const options=input.share_new ? {interval_hours:3,max_products:40,...input,max_pages:1,include_details:false,ingest_to_pool:false} : input;
     return this.repository.saveCompetitor(null, { ...options, company_url: companyUrl }, tenantId);
   }
 
@@ -1934,7 +1951,7 @@ class Ali1688Service {
       template_id: tpl.id,
       scheduled: overrides.scheduled === true,
       company_url: tpl.company_url,
-      max_pages: tpl.max_pages,
+      max_pages: tpl.share_new ? 1 : tpl.max_pages,
       max_products: tpl.max_products,
       include_details: tpl.share_new ? false : tpl.include_details,
       detail_limit: tpl.detail_limit,
@@ -2032,7 +2049,7 @@ class Ali1688Service {
       const result = await this.clientFor(shop).scrapeCompany(shop, {
         company_url: targetUrl,
         ...(input.share_new && {recent_since:previousDay()}),
-        max_pages: input.max_pages || 1,
+        max_pages: input.share_new ? 1 : (input.max_pages || 1),
         max_products: input.max_products || 40,
         include_details: Boolean(input.include_details),
         detail_limit: input.detail_limit || 5

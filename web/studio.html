@@ -6,11 +6,11 @@
   <title>星绘空间 · 精编工作台</title>
   <link rel="icon" href="/icon.ico" type="image/x-icon">
   <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/studio.css?v=st-side-1">
   <link rel="stylesheet" href="/listing.css">
   <link rel="stylesheet" href="/operations.css">
   <link rel="stylesheet" href="/src/ali1688/publish.css">
-  <link rel="stylesheet" href="/shop-panels.css">
+  <link rel="stylesheet" href="/shop-panels.css?v=center-1">
   <link rel="stylesheet" href="/workspace.css">
   <script src="/shared/http-client.js"></script>
   <script src="/src/auth-bootstrap.js"></script>
@@ -24,41 +24,43 @@
   </div>
 
   <div id="stApp" class="app-shell" hidden>
-    <!-- Clean 54px Glass Topbar (Obsidian Atelier) -->
-    <header class="topbar">
-      <div class="tb-left">
-        <button id="btnToggleRail" class="icon-btn" type="button" title="收起/展开商品队列">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-        </button>
-        <div class="brand">
-          <div class="brand-mark">
-            <svg class="brand-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+    <aside class="ov-sidebar">
+      <div class="ov-side-brand">
+        <a class="ov-brand-link" href="/overview#dashboard" title="星绘空间">
+          <span class="ov-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
               <defs>
-                <linearGradient id="starspaceBrandGrad" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+                <linearGradient id="stSideGrad" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stop-color="#ff8c4e"/>
                   <stop offset="48%" stop-color="#e05b7d"/>
                   <stop offset="100%" stop-color="#7b62f6"/>
                 </linearGradient>
               </defs>
-              <rect width="64" height="64" rx="16" fill="url(#starspaceBrandGrad)"/>
+              <rect width="64" height="64" rx="16" fill="url(#stSideGrad)"/>
               <path d="M44.5 23.2a19.5 8.5 -26 1 1 -8.5 -5.8" stroke="rgba(255,248,244,0.92)" stroke-width="3.2" stroke-linecap="round" fill="none"/>
               <path d="M29.8 14.5C31.2 25.2 35.8 29.8 46.5 31.2C35.8 32.6 31.2 37.2 29.8 47.9C28.4 37.2 23.8 32.6 13.1 31.2C23.8 29.8 28.4 25.2 29.8 14.5Z" fill="#fffdfb"/>
               <path d="M46.8 12.2C47.4 16.4 49.1 18.1 53.3 18.7C49.1 19.3 47.4 21 46.8 25.2C46.2 21 44.5 19.3 40.3 18.7C44.5 18.1 46.2 16.4 46.8 12.2Z" fill="#fff0b8"/>
             </svg>
-          </div>
-          <div class="brand-name">星绘空间</div>
-        </div>
+          </span>
+          <span class="ov-brand-txt"><strong>星绘空间</strong></span>
+        </a>
       </div>
-
-      <div class="tb-center">
-        <nav class="space-switch" aria-label="工作区">
-          <a id="backOverview" href="/overview">经营总览</a>
-          <a href="/overview#sourcing">1. 盯竞品</a>
-          <a href="/overview#derivations">2. 爆款衍生</a>
-          <a href="/overview#scene-swap">3. 批量换场景</a>
-          <a href="/studio" aria-current="page">4. 商品精编</a>
-          <a href="/overview#publish">5. 多店管理</a>
-        </nav>
+      <nav id="stSideNav" class="ov-nav" aria-label="工作区">
+        <a class="ov-nav-item" href="/overview#dashboard"><span class="ov-nav-text">经营总览</span></a>
+        <a class="ov-nav-item" href="/overview#sourcing"><span class="ov-nav-text">盯竞品</span></a>
+        <a class="ov-nav-item" href="/overview#derivations"><span class="ov-nav-text">爆款衍生</span></a>
+        <a class="ov-nav-item" href="/overview#scene-swap"><span class="ov-nav-text">批量换场景</span></a>
+        <a class="ov-nav-item" href="/studio" aria-current="page"><span class="ov-nav-text">商品精编</span></a>
+        <a class="ov-nav-item" href="/overview#publish"><span class="ov-nav-text">多店管理</span></a>
+      </nav>
+    </aside>
+    <div class="st-workspace">
+    <header class="topbar">
+      <div class="tb-left">
+        <button id="btnToggleRail" class="icon-btn" type="button" title="收起/展开商品队列">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <h1 class="st-page-title">商品精编</h1>
       </div>
 
       <div class="tb-right">
@@ -208,6 +210,7 @@
         <footer id="stSideFooter" class="dock-footer"></footer>
       </aside>
     </main>
+    </div>
   </div>
 
   <!-- Anchored Image Picker Popover -->
@@ -264,6 +267,6 @@
   <dialog id="matrix" aria-label="多店管理"></dialog>
   <dialog id="listing" aria-label="单店上传控制台"></dialog>
   <dialog id="quickPublishDialog" class="qp-dialog" aria-label="1688 一键发草稿与正式上架"></dialog>
-  <script type="module" src="/src/studio/main.js"></script>
+  <script type="module" src="/src/studio/main.js?v=st-side-1"></script>
 </body>
 </html>

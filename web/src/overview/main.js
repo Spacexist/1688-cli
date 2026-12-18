@@ -43,17 +43,14 @@ function loadClassicScript(src) {
 
 function syncChrome() {
   const shell = document.getElementById("ovApp");
-  if (shell) shell.classList.toggle("is-collapsed", Boolean(store.sidebarCollapsed));
+  if (shell) shell.classList.remove("is-collapsed");
   const collapseBtn = document.getElementById("btnCollapseSide");
   if (collapseBtn) collapseBtn.title = store.sidebarCollapsed ? "展开导航" : "收起导航";
 
   const meta = NAV_META[store.activeNav] || NAV_META.dashboard;
   const titleEl = document.getElementById("ovPageTitle");
   const subEl = document.getElementById("ovPageSub");
-  if (titleEl) {
-    titleEl.textContent = meta.title;
-    titleEl.hidden = true;
-  }
+  if (titleEl) titleEl.textContent = meta.title;
   if (subEl) subEl.textContent = meta.sub;
 
   document.querySelectorAll("[data-nav]").forEach(btn => {
@@ -61,7 +58,7 @@ function syncChrome() {
   });
   const topSwitchActive = ["sourcing", "derivations", "scene-swap", "publish"].includes(store.activeNav)
     ? store.activeNav : "dashboard";
-  document.querySelectorAll(".space-switch a[data-nav]").forEach(link => {
+  document.querySelectorAll("#ovSideNav a[data-nav]").forEach(link => {
     if (link.dataset.nav === topSwitchActive) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
@@ -557,11 +554,11 @@ function bindEvents() {
   });
 
   // Topbar controls
-  document.querySelector(".ov-top-brand")?.addEventListener("click", e => {
+  document.querySelector(".ov-brand-link")?.addEventListener("click", e => {
     e.preventDefault();
     navigate("dashboard");
   });
-  document.querySelector(".space-switch")?.addEventListener("click", e => {
+  document.getElementById("ovSideNav")?.addEventListener("click", e => {
     const link = e.target.closest("a[data-nav]");
     if (!link) return;
     e.preventDefault();

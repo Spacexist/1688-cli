@@ -25,11 +25,10 @@
   #shopRail .fc-rail-btn .ico { width: 14px; height: 14px; }
   #shopRail .fc-rail-btn[data-panel][aria-pressed=true] { background: #fafafa; color: #09090b; border-color: #fafafa; }
   .workspace { padding-left: 12px; }
-  :is(#listing,#ops,#matrix)[open] { inset: 60px auto auto 16px; }
 }
 @media (max-width: 960px) {
   #shopRail{
-    position:fixed;top:66px;left:12px;z-index:46;display:flex;flex-direction:column;
+    position:fixed;top:114px;left:12px;z-index:46;display:flex;flex-direction:column;
     align-items:center;gap:5px;width:44px;border-radius:100px;padding:6px 4px;
   }
   .workspace{padding-left:0}
@@ -66,18 +65,18 @@
 #stShade{position:fixed;inset:0;background:#04050a38;z-index:40}
 #stApp:has(#stShade:not([hidden])) .left-rail{visibility:hidden}
 #stApp:has(#stShade:not([hidden])) .center-workbench{opacity:.72}
-@keyframes shop-enter{0%{opacity:0;transform:translateX(-12px) scale(.98)}75%{transform:translateX(1px)}100%{opacity:1;transform:none}}
+@keyframes shop-enter{0%{opacity:0;transform:scale(.97)}100%{opacity:1;transform:none}}
 :is(#listing,#ops,#matrix)[open]{
-  --panel-size:520px;position:fixed;inset:66px auto auto 66px;display:flex;flex-direction:column;
-  width:min(var(--panel-size),calc(100vw - 80px));height:auto;max-width:none;max-height:calc(100dvh - 82px);
-  overflow:hidden;border-radius:20px;padding:0;margin:0;z-index:44;transform-origin:left top;animation:shop-enter .2s var(--ease);
-  transition:width .2s var(--ease);color:var(--text-1);color-scheme:dark;
-  text-align:left;font:12px/1.55 var(--font-sans);box-shadow:var(--bevel),0 20px 60px #0007;
+  --panel-size:1040px;position:fixed;inset:0;margin:auto;display:flex;flex-direction:column;
+  width:min(var(--panel-size),calc(100vw - 64px));height:min(760px,calc(100dvh - 64px));max-width:none;max-height:calc(100dvh - 48px);
+  overflow:hidden;border-radius:20px;padding:0;z-index:44;transform-origin:center;animation:shop-enter .2s var(--ease);
+  transition:width .2s var(--ease),height .2s var(--ease);color:var(--text-1);color-scheme:dark;
+  text-align:left;font:12px/1.55 var(--font-sans);box-shadow:var(--bevel),0 24px 80px #000a;
 }
-#ops[open]{--panel-size:836px;--op-bg:#13141c;--op-line:var(--border-strong);--op-panel:#1c1d27;--op-text:var(--text-1);--op-muted:var(--text-2);--op-chip:#e5835222;--op-accent:#f4a46c}
-#matrix[open]{--panel-size:492px}
-:is(#listing,#ops,#matrix).is-wide[open]{--panel-size:1000px;height:calc(100dvh - 82px)}
-#matrix.is-wide[open]{--panel-size:860px}
+#ops[open]{--panel-size:1120px;--op-bg:#13141c;--op-line:var(--border-strong);--op-panel:#1c1d27;--op-text:var(--text-1);--op-muted:var(--text-2);--op-chip:#e5835222;--op-accent:#f4a46c}
+#matrix[open]{--panel-size:960px}
+:is(#listing,#ops,#matrix).is-wide[open]{--panel-size:1280px;width:min(var(--panel-size),calc(100vw - 48px));height:calc(100dvh - 48px)}
+#matrix.is-wide[open]{--panel-size:1180px}
 :is(#listing,#ops,#matrix) :is(button,input:not([type=checkbox]),select){
   color:var(--text-1);font-size:12px;line-height:1.4;min-height:30px;min-width:0;padding:5px 10px;border-radius:9px;
   background:var(--bg-card);border:1px solid var(--border-strong);
@@ -97,7 +96,7 @@
 .shop-square .ico{width:15px;height:15px}
 .shop-square[aria-pressed=true] .ico{transform:scale(-1,1)}
 .shop-wait{padding:20px;color:var(--text-2)}
-#listing .ls-layout,#ops .ops-grid{min-height:0;display:flex;flex-direction:column;height:auto;overflow:hidden}
+#listing .ls-layout,#ops .ops-grid,#matrix .shop-content{min-height:0;flex:1;display:flex;flex-direction:column;height:auto;overflow:hidden}
 #listing main, #ops main{padding:12px;min-width:0;min-height:0;overflow:auto}
 #listing .shop-bar,#ops .shop-bar{margin:0 0 10px;gap:7px;justify-content:flex-start;flex-wrap:wrap}
 #lsShop{max-width:56%;flex:1}
@@ -173,7 +172,7 @@
   .workspace.no-product:not(.rail-collapsed){grid-template-columns:284px minmax(0,1fr)}
 }
 @media(max-width:850px){
-  :is(#listing,#ops,#matrix)[open]{inset:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 16px);z-index:55}
+  :is(#listing,#ops,#matrix)[open]{inset:8px;width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);margin:0;z-index:55}
   #listing .ls-layout{display:flex}
   #listing .ls-metrics button{padding:7px;font-size:11px}
   #listing .ls-metrics b{font-size:17px}
