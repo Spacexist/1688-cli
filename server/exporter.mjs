@@ -52,12 +52,15 @@ export function buildExportPlan(store, presetId = null) {
       const cell = state.cells[`${p.id}_${s.id}`];
       if (!cell || cell.deleted || cell.status !== 'done' || !cell.versions.length) continue;
       const verObj = cell.versions[cell.activeVer] || cell.versions[cell.versions.length - 1];
-      const srcPath = store.getFilePathFromUrl(verObj.jpgUrl || verObj.url);
+      const tplRender = cell.templateRender;
+      const targetUrl = (tplRender && (tplRender.jpgUrl || tplRender.url)) || verObj.jpgUrl || verObj.url;
+      const srcPath = store.getFilePathFromUrl(targetUrl);
       if (!srcPath || !fs.existsSync(srcPath)) continue;
+      const tplTag = tplRender?.templateShop ? `_${safeName(tplRender.templateShop)}` : '';
       rowFiles.push({
-        filename: `${String(idx++).padStart(2, '0')}_${safeName(s.name)}.jpg`,
+        filename: `${String(idx++).padStart(2, '0')}_${safeName(s.name)}${tplTag}.jpg`,
         srcPath,
-        sizeKb: verObj.jpgSizeKb || Math.round(fs.statSync(srcPath).size / 1024)
+        sizeKb: (tplRender?.jpgSizeKb || verObj.jpgSizeKb || Math.round(fs.statSync(srcPath).size / 1024))
       });
     }
     if (rowFiles.length) {

@@ -22,16 +22,39 @@
       <button class="btn btn-danger" id="btnRetryFailed" style="display:none;">重跑失败 (0)</button>
       <button class="btn btn-primary" id="btnRunAll">一键全跑</button>
       <button class="btn" id="btnExport">按产品导出 (0)</button>
+      <button class="btn" id="btnToggleDrawer">套图模板</button>
       <a class="btn" href="/admin" target="_blank" title="打开管理后台（控制并发 / 日志 / 配置）">后台</a>
     </div>
   </header>
 
-  <!-- 矩阵主工作区 -->
+  <!-- 矩阵主工作区 + 右侧可收起「套图模板」抽屉 -->
   <main class="workspace">
     <div class="matrix-scroll" id="matrixScroll">
       <div class="matrix-grid" id="matrixGrid"></div>
       <button class="add-product-row" id="btnAddProduct">+ 新增原图</button>
     </div>
+
+    <!-- 右侧可收起套图模板抽屉（分店铺 + 直接拖到格子/行/列渲染） -->
+    <aside class="tpl-drawer" id="tplDrawer">
+      <div class="tpl-head">
+        <span class="tpl-title">套图模板</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="btn btn-sm" id="btnUploadCustomPng">+ 上传 PNG</button>
+          <button class="tpl-collapse-btn" id="btnCloseDrawer" title="收起抽屉">»</button>
+        </div>
+      </div>
+
+      <div class="tpl-controls">
+        <div class="tpl-kind-tabs">
+          <button class="tpl-kind-btn active" data-tpl-kind="main" id="tabMainTpl">主图模板</button>
+          <button class="tpl-kind-btn" data-tpl-kind="sku" id="tabSkuTpl">SKU 模板</button>
+        </div>
+        <div class="tpl-shop-tabs" id="tplShopTabs"></div>
+        <div class="tpl-hint">拖到任意成图格、产品行或场景列，松手即 0 积分合成</div>
+      </div>
+
+      <div class="tpl-grid" id="tplGrid"></div>
+    </aside>
   </main>
 
   <!-- 大图重绘弹窗（仅放大三图对比 · OpenAI 点图评论图钉 · 白底图） -->
@@ -117,6 +140,7 @@
   <input type="file" id="fileAddScenes" class="hidden-input" accept="image/*" multiple />
   <input type="file" id="folderAddScenes" class="hidden-input" webkitdirectory directory multiple />
   <input type="file" id="fileReplaceSingle" class="hidden-input" accept="image/*" />
+  <input type="file" id="fileUploadCustomTpl" class="hidden-input" accept="image/png,image/webp,image/jpeg" />
 
   <div class="toast" id="toast"></div>
 

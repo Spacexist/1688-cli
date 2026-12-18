@@ -326,6 +326,9 @@ export class AsyncTaskQueue {
       cell.activeVer = cell.versions.length - 1;
       cell.status = 'done';
       cell.errorMsg = '';
+      if (cell.templateRender) {
+        cell.templateRender.needsReapply = true;
+      }
       delete cell.startedAt;
       delete cell.attempt;
       this.totals.succeeded++;

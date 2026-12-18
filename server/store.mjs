@@ -197,6 +197,7 @@ export class WorkspaceStore {
       products: [],
       scenes: [],
       cells: {},
+      customTemplates: [],
       nextProdSeq: 1,
       nextSceneSeq: 1
     };

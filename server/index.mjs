@@ -244,6 +244,11 @@ const server = http.createServer(async (req, res) => {
             if (v.file) usedFiles.add(v.file);
             if (v.jpgFile) usedFiles.add(v.jpgFile);
           }
+          if (c.templateRender?.file) usedFiles.add(c.templateRender.file);
+          if (c.templateRender?.jpgFile) usedFiles.add(c.templateRender.jpgFile);
+        }
+        for (const t of (store.state.customTemplates || [])) {
+          if (t.file) usedFiles.add(t.file);
         }
         let removed = 0;
         for (const dir of [UPLOADS_DIR, OUTPUTS_DIR]) {
@@ -469,6 +474,79 @@ const server = http.createServer(async (req, res) => {
         store.save();
         broadcast({ type: 'state', stats: queue.getStats() });
         return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    // 8b. Custom PNG Templates CRUD & Cell Non-Destructive Template Overlay
+    if (method === 'POST' && pathname === '/api/templates') {
+      const body = await readJsonBody(req);
+      if (!body.dataUrl) return sendJson(res, 400, { error: '缺少 PNG 图片数据' });
+      const saved = saveDataUrlToDir(UPLOADS_DIR, body.dataUrl, body.filename || 'template.png', 'tpl');
+      const tpl = {
+        id: 'custom_' + Date.now(),
+        kind: body.kind === 'sku' ? 'sku' : 'main',
+        shop: String(body.shop || '自定义').trim().slice(0, 16) || '自定义',
+        material: '自定义透明 PNG',
+        name: String(body.name || body.filename || '自定义模板').replace(/\.[^.]+$/, '').trim().slice(0, 28),
+        file: saved.filename,
+        blank: `/files/uploads/${saved.filename}`,
+        example: `/files/uploads/${saved.filename}`,
+        photoFraction: 1,
+        photoLayout: { fit: 'cover', overlay: true },
+        isCustom: true
+      };
+      store.state.customTemplates = store.state.customTemplates || [];
+      store.state.customTemplates.unshift(tpl);
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, template: tpl });
+    }
+
+    const tplDelMatch = /^\/api\/templates\/([^/]+)$/.exec(pathname);
+    if (tplDelMatch && method === 'DELETE') {
+      const id = tplDelMatch[1];
+      store.state.customTemplates = (store.state.customTemplates || []).filter(t => t.id !== id);
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const cellTplMatch = /^\/api\/cells\/([^/]+)\/template$/.exec(pathname);
+    if (cellTplMatch) {
+      const key = cellTplMatch[1];
+      const cell = store.state.cells[key];
+      if (!cell) return sendJson(res, 404, { error: '格子不存在' });
+
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!body.dataUrl) return sendJson(res, 400, { error: '缺少套版成图数据' });
+        const saved = saveDataUrlToDir(OUTPUTS_DIR, body.dataUrl, 'tpl_out.jpg', `${key}_tpl`);
+        const jpgName = saved.filename.replace(/\.[^.]+$/, '_1688.jpg');
+        const opt = await convertToOptimizedJpg(saved.fullPath, path.join(OUTPUTS_DIR, jpgName), 1200, loadConfig().exportMaxKb || 500);
+        cell.templateRender = {
+          templateId: body.templateId || '',
+          templateName: body.templateName || '套图模板',
+          templateShop: body.templateShop || '',
+          templateKind: body.templateKind || 'main',
+          skuFields: body.skuFields || null,
+          transform: body.transform || { zoom: 1, offsetX: 0, offsetY: 0 },
+          file: saved.filename,
+          url: `/files/outputs/${saved.filename}`,
+          jpgFile: opt.ok ? jpgName : saved.filename,
+          jpgUrl: opt.ok ? `/files/outputs/${jpgName}` : `/files/outputs/${saved.filename}`,
+          jpgSizeKb: Math.round(opt.size / 1024),
+          needsReapply: false,
+          updatedAt: new Date().toISOString()
+        };
+        store.save();
+        broadcast({ type: 'cell_update', key: cell.key, stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, cell });
+      }
+      if (method === 'DELETE') {
+        cell.templateRender = null;
+        store.save();
+        broadcast({ type: 'cell_update', key: cell.key, stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, cell });
       }
     }
 

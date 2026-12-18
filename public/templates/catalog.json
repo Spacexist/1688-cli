@@ -1,0 +1,1836 @@
+{
+  "shops": [
+    "恒光",
+    "芙宁娜1",
+    "正樾",
+    "夜兰"
+  ],
+  "mainTemplates": [
+    {
+      "id": "hengguang-titanium-straight-hoop",
+      "kind": "main",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣",
+      "name": "恒光钛钢直杆耳扣主图",
+      "blank": "/templates/assets/hengguang-titanium-straight-hoop-blank.png",
+      "example": "/templates/assets/hengguang-titanium-straight-hoop-example.jpg",
+      "photoFraction": 0.8347222222222223,
+      "photoLayout": {
+        "fit": "cover"
+      }
+    },
+    {
+      "id": "hengguang-titanium-double-thread",
+      "kind": "main",
+      "shop": "恒光",
+      "material": "钛钢双头外螺纹",
+      "name": "恒光钛钢双头外螺纹主图",
+      "blank": "/templates/assets/hengguang-titanium-double-thread-blank.png",
+      "example": "/templates/assets/hengguang-titanium-double-thread-example.jpg",
+      "photoFraction": 0.8361111111111111,
+      "photoLayout": {
+        "fit": "cover"
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-external-thread",
+      "kind": "main",
+      "shop": "恒光",
+      "material": "铜+钛外螺纹",
+      "name": "恒光铜+钛外螺纹主图",
+      "blank": "/templates/assets/hengguang-copper-titanium-external-thread-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-external-thread-example.jpg",
+      "photoFraction": 0.8381944444444445,
+      "photoLayout": {
+        "fit": "cover"
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-standard-thread",
+      "kind": "main",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "恒光铜+钛内螺纹正常牙主图",
+      "blank": "/templates/assets/hengguang-copper-titanium-standard-thread-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 0.8966666666666666,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "contrastText": [
+          {
+            "x": 78,
+            "y": 135,
+            "width": 186,
+            "height": 39
+          },
+          {
+            "x": 39,
+            "y": 177,
+            "width": 263,
+            "height": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-extended-thread",
+      "kind": "main",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "恒光铜+钛内螺纹加长牙主图",
+      "blank": "/templates/assets/hengguang-copper-titanium-extended-thread-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 0.8965277777777778,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "contrastText": [
+          {
+            "x": 372,
+            "y": 59,
+            "width": 157,
+            "height": 73
+          },
+          {
+            "x": 54,
+            "y": 165,
+            "width": 222,
+            "height": 47
+          },
+          {
+            "x": 316,
+            "y": 165,
+            "width": 140,
+            "height": 47
+          },
+          {
+            "x": 486,
+            "y": 165,
+            "width": 118,
+            "height": 47
+          }
+        ]
+      }
+    },
+    {
+      "id": "funina1-copper-titanium-extended-thread",
+      "kind": "main",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "芙宁娜1铜+钛内螺纹加长牙主图",
+      "blank": "/templates/assets/funina1-copper-titanium-extended-thread-blank.jpg",
+      "example": "/templates/assets/funina1-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnFraction": 0.6923611111111111,
+        "mark": "/templates/assets/funina1-copper-titanium-extended-thread-mark.png",
+        "markX": 63,
+        "markY": 68,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      }
+    },
+    {
+      "id": "funina1-copper-titanium-standard-thread",
+      "kind": "main",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "芙宁娜1铜+钛内螺纹正常牙主图",
+      "blank": "/templates/assets/funina1-copper-titanium-standard-thread-blank.png",
+      "example": "/templates/assets/funina1-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnFraction": 0.6923611111111111,
+        "fit": "cover",
+        "overlay": true,
+        "aiRatio": "3:4",
+        "placementHint": "左上两行规格字自动切换黑白。商品图等比放入左侧，右侧为固定说明。",
+        "contrastText": [
+          {
+            "x": 99,
+            "y": 164,
+            "width": 180,
+            "height": 38
+          },
+          {
+            "x": 61,
+            "y": 205,
+            "width": 254,
+            "height": 39
+          }
+        ]
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-extended-thread",
+      "kind": "main",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "正樾铜+钛内螺纹加长牙主图",
+      "blank": "/templates/assets/qingguang-copper-titanium-extended-thread-blank.jpg",
+      "example": "/templates/assets/qingguang-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnStartFraction": 0.41805555555555557,
+        "columnFraction": 0.5819444444444445,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-standard-thread",
+      "kind": "main",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "正樾铜+钛内螺纹正常牙主图",
+      "blank": "/templates/assets/qingguang-copper-titanium-standard-thread-blank.jpg",
+      "example": "/templates/assets/qingguang-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 1,
+      "photoLayout": {
+        "columnStartFraction": 0.41805555555555557,
+        "columnFraction": 0.5819444444444445,
+        "fit": "cover",
+        "aiRatio": "3:4"
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-extended-thread",
+      "kind": "main",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "夜兰铜+钛内螺纹加长牙主图",
+      "blank": "/templates/assets/yelan-copper-titanium-extended-thread-blank.png",
+      "example": "/templates/assets/yelan-copper-titanium-extended-thread-example.jpg",
+      "photoFraction": 0.8055555555555556,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "placementHint": "左下角叠加加长牙说明，商品适合放在画面中间偏右。"
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-standard-thread",
+      "kind": "main",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "夜兰铜+钛内螺纹正常牙主图",
+      "blank": "/templates/assets/yelan-copper-titanium-standard-thread-blank.png",
+      "example": "/templates/assets/yelan-copper-titanium-standard-thread-example.jpg",
+      "photoFraction": 0.8055555555555556,
+      "photoLayout": {
+        "fit": "cover",
+        "overlay": true,
+        "placementHint": "左下角叠加正常牙结构图，商品适合放在画面中间偏右。"
+      }
+    }
+  ],
+  "skuTemplates": [
+    {
+      "id": "hengguang-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/templates/assets/hengguang-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayoutName": "extended-thread",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 832,
+          "height": 848,
+          "background": "#fcfcfc"
+        },
+        "text": {
+          "x": 869,
+          "baseline": 528,
+          "lineHeight": 43,
+          "fontSize": 36,
+          "width": 310,
+          "clear": [
+            855,
+            398,
+            345,
+            228
+          ],
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "到手成品耳钉一只！"
+          ]
+        },
+        "position": "模板右侧",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B24201b",
+        "color": "",
+        "size": "10 × 11",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "恒光铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/templates/assets/hengguang-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayoutName": "hengguang-standard-thread",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 832,
+          "height": 848,
+          "background": "#fcfcfc"
+        },
+        "text": {
+          "x": 869,
+          "baseline": 528,
+          "lineHeight": 43,
+          "fontSize": 36,
+          "width": 310,
+          "clear": [
+            855,
+            398,
+            345,
+            228
+          ],
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "到手成品耳钉一只！"
+          ]
+        },
+        "position": "模板右侧",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T001002",
+        "color": "",
+        "size": "9*12.4",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "夜兰铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/templates/assets/yelan-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/templates/assets/yelan-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayoutName": "yelan-standard-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 29,
+          "y": 33,
+          "width": 873,
+          "height": 1371,
+          "radius": 19,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 361,
+          "baseline": 1130,
+          "lineHeight": 75,
+          "fontSize": 46,
+          "width": 491,
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "到手内螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板左下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T020901",
+        "color": "",
+        "size": "8.8 × 8",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "夜兰铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/templates/assets/yelan-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/templates/assets/yelan-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayoutName": "yelan-extended-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 29,
+          "y": 33,
+          "width": 873,
+          "height": 1371,
+          "radius": 19,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 410,
+          "baseline": 1205,
+          "lineHeight": 75,
+          "fontSize": 46,
+          "width": 470,
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "到手内螺纹耳骨钉一只！"
+          ],
+          "sizeLabel": "尺寸"
+        },
+        "position": "模板左下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T042901",
+        "color": "代白金",
+        "size": "6.7*10.4",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "芙宁娜1铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/templates/assets/funingna1-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/templates/assets/funingna1-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayoutName": "funingna1-extended-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1018,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 1048,
+          "firstBaseline": 1061,
+          "lineHeight": 50,
+          "fontSize": 40,
+          "width": 371,
+          "styleLabel": "货号",
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "内螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T012901",
+        "color": "白色",
+        "size": "6.6*6.6",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "芙宁娜1铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/templates/assets/funingna1-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/templates/assets/funingna1-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayoutName": "funingna1-standard-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1018,
+          "height": 1440,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 1053,
+          "firstBaseline": 1066,
+          "lineHeight": 50,
+          "fontSize": 40,
+          "width": 371,
+          "styleLabel": "货号",
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "内螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T005501",
+        "color": "",
+        "size": "3.8*11.9",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "zhengyue-copper-titanium-extended-thread-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹加长牙",
+      "name": "正樾铜+钛内螺纹加长牙 SKU 图",
+      "blank": "/templates/assets/zhengyue-copper-titanium-extended-thread-sku-blank.png",
+      "example": "/templates/assets/zhengyue-copper-titanium-extended-thread-sku-example.jpg",
+      "skuLayoutName": "zhengyue-extended-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 604,
+          "y": 0,
+          "width": 836,
+          "height": 1440,
+          "background": "#333"
+        },
+        "text": {
+          "x": 84,
+          "firstBaseline": 1005,
+          "lineHeight": 50,
+          "fontSize": 40,
+          "width": 482,
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "成品内螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板左下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T006101",
+        "color": "白色",
+        "size": "11.7*5.4",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-standard-thread-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "铜+钛内螺纹正常牙",
+      "name": "正樾铜+钛内螺纹正常牙 SKU 图",
+      "blank": "/templates/assets/qingguang-copper-titanium-standard-thread-sku-blank.png",
+      "example": "/templates/assets/qingguang-copper-titanium-standard-thread-sku-example.jpg",
+      "skuLayoutName": "qingguang-standard-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 604,
+          "y": 0,
+          "width": 836,
+          "height": 1440,
+          "background": "#333"
+        },
+        "text": {
+          "x": 84,
+          "firstBaseline": 1005,
+          "lineHeight": 50,
+          "fontSize": 40,
+          "width": 482,
+          "finalLines": [
+            "穿戴：1.2*6mm",
+            "成品内螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板左下",
+        "wearingSize": "1.2 × 6 mm"
+      },
+      "skuExample": {
+        "style": "T006701",
+        "color": "白色",
+        "size": "11.7*5.4",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "qingguang-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "铜+钛外螺纹",
+      "name": "正樾铜+钛外螺纹 SKU 图",
+      "blank": "/templates/assets/qingguang-copper-titanium-external-thread-sku-blank.png",
+      "example": "/templates/assets/qingguang-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayoutName": "qingguang-copper-external-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 827,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 920,
+          "firstBaseline": 550,
+          "lineHeight": 61,
+          "fontSize": 40,
+          "width": 486,
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手钛合金外螺纹",
+            "双头可拧耳骨钉一只！"
+          ]
+        },
+        "position": "模板右侧",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "F0021302",
+        "color": "粉色",
+        "size": "7.4*14.8",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "铜+钛外螺纹",
+      "name": "芙宁娜1铜+钛外螺纹 SKU 图",
+      "blank": "/templates/assets/funingna1-copper-titanium-external-thread-sku-blank.png",
+      "example": "/templates/assets/funingna1-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayoutName": "funingna1-copper-external-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 500,
+          "y": 0,
+          "width": 940,
+          "height": 1440,
+          "background": "#fefcfd"
+        },
+        "text": {
+          "x": 148,
+          "baseline": 173,
+          "lineHeight": 100,
+          "fontSize": 32,
+          "width": 314,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            [
+              "到手钛合金杆外螺纹耳",
+              "钉一只！"
+            ]
+          ],
+          "cards": {
+            "x": 119,
+            "y": 127,
+            "height": 68,
+            "icon": [
+              19,
+              117,
+              84
+            ],
+            "clear": [
+              12,
+              108,
+              488,
+              548
+            ],
+            "background": "#fafafa"
+          }
+        },
+        "position": "模板左侧",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "F0021302",
+        "color": "粉色",
+        "size": "7.4*14.8",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-titanium-external-thread-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "钛钢外螺纹",
+      "name": "夜兰钛钢外螺纹 SKU 图",
+      "blank": "/templates/assets/yelan-titanium-external-thread-sku-blank.png",
+      "example": "/templates/assets/yelan-titanium-external-thread-sku-example.jpg",
+      "skuLayoutName": "yelan-titanium-external-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 850,
+          "baseline": 1271,
+          "lineHeight": 74,
+          "fontSize": 55,
+          "width": 575,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手外螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B178201b",
+        "color": "黑色",
+        "size": "6.7*10.4",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "铜+钛外螺纹",
+      "name": "夜兰铜+钛外螺纹 SKU 图",
+      "blank": "/templates/assets/yelan-copper-titanium-external-thread-sku-blank.png",
+      "example": "/templates/assets/yelan-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayoutName": "yelan-copper-external-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 820,
+          "baseline": 1264,
+          "lineHeight": 61,
+          "fontSize": 48,
+          "width": 615,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手钛合金外螺纹耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "F0021601",
+        "color": "浅紫",
+        "size": "9.6*20.2",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "夜兰钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 783,
+          "baseline": 1311,
+          "lineHeight": 68,
+          "fontSize": 51,
+          "width": 638,
+          "finalLines": [
+            "到手316L钛钢直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B155203b",
+        "color": "浅紫",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "夜兰钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-titanium-straight-hoop-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 783,
+          "baseline": 1344,
+          "lineHeight": 68,
+          "fontSize": 51,
+          "width": 638,
+          "finalLines": [
+            "到手316L钛钢直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6"
+      }
+    },
+    {
+      "id": "yelan-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "夜兰弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-curved-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 873,
+          "baseline": 1307,
+          "lineHeight": 71,
+          "fontSize": 54,
+          "width": 548,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B163301b",
+        "color": "代白金",
+        "size": "12",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "yelan-curved-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "夜兰",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "夜兰弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/yelan-curved-hoop-charm-sku-blank.png",
+      "example": "/templates/assets/yelan-curved-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "yelan-curved-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1064,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 873,
+          "baseline": 1344,
+          "lineHeight": 71,
+          "fontSize": 54,
+          "width": 548,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.8"
+      }
+    },
+    {
+      "id": "qingguang-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "正樾弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/qingguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/qingguang-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "qingguang-curved-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 962,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 447,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B154601b",
+        "color": "枪黑+深紫",
+        "size": "8",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "qingguang-curved-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "正樾弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/qingguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/qingguang-curved-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "qingguang-curved-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 973,
+          "firstBaseline": 962,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 447,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金+橄榄绿",
+        "size": "8",
+        "charmSize": "12.6*15.3"
+      }
+    },
+    {
+      "id": "qingguang-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "正樾钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/qingguang-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/qingguang-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "qingguang-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 919,
+          "firstBaseline": 984,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 506,
+          "finalLines": [
+            "到手螺纹杆直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B161201b",
+        "color": "粉蓝紫黄",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "qingguang-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "正樾钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/qingguang-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/qingguang-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "qingguang-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 888,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 919,
+          "firstBaseline": 984,
+          "lineHeight": 68,
+          "fontSize": 45,
+          "width": 506,
+          "finalLines": [
+            "到手螺纹杆直杆耳扣一只！"
+          ]
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6"
+      }
+    },
+    {
+      "id": "hengguang-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "恒光弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-curved-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 587,
+          "baseline": 1259,
+          "lineHeight": 81,
+          "fontSize": 41,
+          "width": 331,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 565,
+            "fieldWidth": 353,
+            "finalWidth": 353,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B163301b",
+        "color": "代白金",
+        "size": "12",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-curved-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "恒光弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-curved-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-curved-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1440,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 587,
+          "baseline": 1319,
+          "lineHeight": 81,
+          "fontSize": 41,
+          "width": 331,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 565,
+            "fieldWidth": 353,
+            "finalWidth": 353,
+            "offset": 10,
+            "rise": 5
+          }
+        },
+        "position": "模板下方居中",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金",
+        "size": "8",
+        "charmSize": "12.6*15.3"
+      }
+    },
+    {
+      "id": "funingna1-curved-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "弯杆耳扣（无吊坠）",
+      "name": "芙宁娜1弯杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-curved-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-curved-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-curved-hoop-no-charm",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 392,
+          "y": 0,
+          "width": 808,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 212,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 226,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 177,
+            "height": 52,
+            "icon": [
+              29,
+              170,
+              64
+            ],
+            "clear": [
+              20,
+              162,
+              372,
+              320
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B35603b",
+        "color": "浅紫",
+        "size": "12",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-curved-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "弯杆耳扣（有吊坠）",
+      "name": "芙宁娜1弯杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-curved-hoop-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-curved-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-curved-hoop-charm",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 130,
+          "baseline": 134,
+          "lineHeight": 79,
+          "fontSize": 24,
+          "width": 226,
+          "finalLines": [
+            "到手弯杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 106,
+            "y": 99,
+            "height": 52,
+            "icon": [
+              26,
+              90,
+              64
+            ],
+            "clear": [
+              20,
+              82,
+              397,
+              400
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B178301b",
+        "color": "浅钛金+橄榄绿",
+        "size": "8",
+        "charmSize": "12.6*15.3"
+      }
+    },
+    {
+      "id": "funingna1-titanium-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "芙宁娜1钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-titanium-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-titanium-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 500,
+          "y": 0,
+          "width": 940,
+          "height": 1440,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 156,
+          "baseline": 255,
+          "lineHeight": 95,
+          "fontSize": 29,
+          "width": 272,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 128,
+            "y": 213,
+            "height": 62,
+            "icon": [
+              34,
+              204,
+              78
+            ],
+            "clear": [
+              24,
+              194,
+              476,
+              384
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B160901b",
+        "color": "黑色滴油",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-titanium-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "芙宁娜1钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/funingna1-titanium-straight-hoop-charm-sku-blank.png",
+      "example": "/templates/assets/funingna1-titanium-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "funingna1-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 500,
+          "y": 0,
+          "width": 940,
+          "height": 1440,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 156,
+          "baseline": 255,
+          "lineHeight": 95,
+          "fontSize": 29,
+          "width": 272,
+          "finalLines": [
+            "到手直杆耳扣一只！"
+          ],
+          "cards": {
+            "x": 128,
+            "y": 213,
+            "height": 62,
+            "icon": [
+              34,
+              204,
+              78
+            ],
+            "clear": [
+              24,
+              194,
+              476,
+              480
+            ]
+          }
+        },
+        "position": "模板左侧",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "B166501b",
+        "color": "14K金",
+        "size": "8",
+        "charmSize": "7.6*7.6"
+      }
+    },
+    {
+      "id": "hengguang-straight-hoop-no-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣（无吊坠）",
+      "name": "恒光钛钢直杆耳扣（无吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-straight-hoop-no-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-straight-hoop-no-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1202,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 808,
+          "baseline": 1091,
+          "lineHeight": 73,
+          "fontSize": 45,
+          "width": 590,
+          "finalLines": [
+            "到手钛钢螺纹杆直杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 781,
+            "fieldWidth": 371,
+            "finalWidth": 630,
+            "offset": 11,
+            "rise": 7
+          }
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        }
+      },
+      "skuExample": {
+        "style": "B155201b",
+        "color": "白色",
+        "size": "10",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-straight-hoop-charm-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "钛钢直杆耳扣（有吊坠）",
+      "name": "恒光钛钢直杆耳扣（有吊坠）SKU 图",
+      "blank": "/templates/assets/hengguang-straight-hoop-no-charm-sku-blank.png",
+      "example": "/templates/assets/hengguang-straight-hoop-charm-sku-example.jpg",
+      "skuLayoutName": "hengguang-straight-hoop-charm",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1202,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 808,
+          "baseline": 1091,
+          "lineHeight": 73,
+          "fontSize": 45,
+          "width": 590,
+          "finalLines": [
+            "到手钛钢螺纹杆直杆耳扣一只！"
+          ],
+          "separator": {
+            "x": 781,
+            "fieldWidth": 371,
+            "finalWidth": 630,
+            "offset": 11,
+            "rise": 7
+          }
+        },
+        "position": "模板右下",
+        "measurement": {
+          "key": "diameter",
+          "label": "内径",
+          "aliases": [
+            "圈内径",
+            "耳扣内径",
+            "内径mm",
+            "inner diameter"
+          ]
+        },
+        "hasCharmSize": true
+      },
+      "skuExample": {
+        "style": "",
+        "color": "",
+        "size": "",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-titanium-double-thread-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "钛钢双头外螺纹",
+      "name": "恒光钛钢双头外螺纹 SKU 图",
+      "blank": "/templates/assets/hengguang-titanium-double-thread-sku-blank.png",
+      "example": "/templates/assets/hengguang-titanium-double-thread-sku-example.jpg",
+      "skuLayoutName": "hengguang-double-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1204,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 960,
+          "baseline": 1008,
+          "lineHeight": 72,
+          "fontSize": 45,
+          "width": 415,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "外螺纹耳骨钉一只！"
+          ],
+          "separator": {
+            "x": 932,
+            "fieldWidth": 445,
+            "finalWidth": 445,
+            "offset": 11,
+            "rise": 7
+          }
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B178401b",
+        "color": "咖啡金",
+        "size": "9.6*20.2",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "zhengyue-titanium-double-thread-sku",
+      "kind": "sku",
+      "shop": "正樾",
+      "material": "钛钢双头外螺纹",
+      "name": "正樾钛钢双头外螺纹 SKU 图",
+      "blank": "/templates/assets/zhengyue-titanium-double-thread-sku-blank.png",
+      "example": "/templates/assets/zhengyue-titanium-double-thread-sku-example.jpg",
+      "skuLayoutName": "zhengyue-double-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 827,
+          "height": 1440,
+          "background": "#000"
+        },
+        "text": {
+          "x": 918,
+          "firstBaseline": 941,
+          "lineHeight": 61,
+          "fontSize": 40,
+          "width": 502,
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手双头可拧耳骨钉一只！"
+          ]
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B143601b",
+        "color": "白色",
+        "size": "7.2*13.3",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-titanium-double-thread-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "钛钢双头外螺纹",
+      "name": "芙宁娜1钛钢双头外螺纹 SKU 图",
+      "blank": "/templates/assets/funingna1-titanium-double-thread-sku-blank.png",
+      "example": "/templates/assets/funingna1-titanium-double-thread-sku-example.jpg",
+      "skuLayoutName": "funingna1-double-thread",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 122,
+          "baseline": 146,
+          "lineHeight": 83,
+          "fontSize": 25,
+          "width": 262,
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手双头可拧耳钉一只！"
+          ],
+          "cards": {
+            "x": 98,
+            "y": 105,
+            "height": 56,
+            "icon": [
+              16,
+              98,
+              69
+            ],
+            "clear": [
+              10,
+              92,
+              407,
+              415
+            ],
+            "background": "#fafafa"
+          }
+        },
+        "position": "模板左侧",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B178001b",
+        "color": "浅钛金+橄榄绿",
+        "size": "5.9*7.3",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "funingna1-titanium-single-thread-sku",
+      "kind": "sku",
+      "shop": "芙宁娜1",
+      "material": "钛钢单头外螺纹",
+      "name": "芙宁娜1钛钢单头外螺纹 SKU 图",
+      "blank": "/templates/assets/funingna1-titanium-double-thread-sku-blank.png",
+      "example": "/templates/assets/funingna1-titanium-single-thread-sku-example.jpg",
+      "skuLayoutName": "funingna1-single-thread",
+      "skuLayout": {
+        "size": 1200,
+        "photo": {
+          "x": 417,
+          "y": 0,
+          "width": 783,
+          "height": 1200,
+          "background": "#282828"
+        },
+        "text": {
+          "x": 122,
+          "baseline": 146,
+          "lineHeight": 83,
+          "fontSize": 25,
+          "width": 262,
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手外螺纹耳钉一只！"
+          ],
+          "cards": {
+            "x": 98,
+            "y": 105,
+            "height": 56,
+            "icon": [
+              16,
+              98,
+              69
+            ],
+            "clear": [
+              10,
+              92,
+              407,
+              415
+            ],
+            "background": "#fafafa"
+          }
+        },
+        "position": "模板左侧",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "B125101b",
+        "color": "咖啡金",
+        "size": "8.7*8.7",
+        "charmSize": ""
+      }
+    },
+    {
+      "id": "hengguang-copper-titanium-external-thread-sku",
+      "kind": "sku",
+      "shop": "恒光",
+      "material": "铜+钛外螺纹",
+      "name": "恒光铜+钛外螺纹 SKU 图",
+      "blank": "/templates/assets/hengguang-copper-titanium-external-thread-sku-blank.png",
+      "example": "/templates/assets/hengguang-copper-titanium-external-thread-sku-example.jpg",
+      "skuLayoutName": "hengguang-copper-external-thread",
+      "skuLayout": {
+        "size": 1440,
+        "photo": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1207,
+          "background": "#fff"
+        },
+        "text": {
+          "x": 835,
+          "baseline": 1016,
+          "lineHeight": 72,
+          "fontSize": 45,
+          "width": 582,
+          "sizeLabel": "尺寸",
+          "finalLines": [
+            "穿戴：0.8*6mm",
+            "到手钛合金外螺纹耳骨钉一只！"
+          ],
+          "separator": {
+            "x": 807,
+            "fieldWidth": 398,
+            "finalWidth": 615,
+            "offset": 11,
+            "rise": 7
+          }
+        },
+        "position": "模板右下",
+        "wearingSize": "0.8 × 6 mm"
+      },
+      "skuExample": {
+        "style": "F0021601",
+        "color": "浅紫",
+        "size": "9.6*20.2",
+        "charmSize": ""
+      }
+    }
+  ]
+}

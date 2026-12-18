@@ -1,3 +1,5 @@
+import { renderTemplateToDataUrl } from '/template-engine.js';
+
 const DL_ICON = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 const RING_R = 24;
 const RING_C = +(2 * Math.PI * RING_R).toFixed(2);
@@ -9,6 +11,11 @@ const ui = {
   stats: { running: 0, queued: 0, paused: false, isBusy: false, concurrency: 3, avgSec: 45 },
   config: null,
   isLocalWin: false,
+  catalog: { shops: ['恒光', '芙宁娜1', '正樾', '夜兰'], mainTemplates: [], skuTemplates: [] },
+  drawerOpen: window.innerWidth >= 1220,
+  tplKind: 'main', // 'main' | 'sku'
+  tplShop: '全部',
+  draggingTemplateId: null,
   focusedKey: null,
   replaceTarget: null, // { type: 'product'|'scene'|'whitebg'|'cell', id }
   lb: {
@@ -21,19 +28,16 @@ const ui = {
   }
 };
 
+const reapplyingKeys = new Set();
+
 function calcRingProgress(startedAt, avgSec = 45) {
   if (!startedAt) return { pct: 6, sec: 0, slow: false };
   const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
   const target = Math.max(25, Math.min(90, avgSec || 45));
   const ratio = sec / target;
-  let pct;
-  if (ratio <= 1) {
-    // Smooth ease-out 6% -> 88%
-    pct = 6 + 82 * (1 - Math.pow(1 - ratio, 1.7));
-  } else {
-    // Asymptotic tail 88% -> 99% (never stalls weirdly or exceeds 99% before real completion)
-    pct = 88 + 11 * (1 - Math.exp(-(ratio - 1) * 0.9));
-  }
+  const pct = ratio <= 1
+    ? 6 + 82 * (1 - Math.pow(1 - ratio, 1.7))
+    : 88 + 11 * (1 - Math.exp(-(ratio - 1) * 0.9));
   return { pct: Math.min(99, Math.max(6, Math.round(pct))), sec, slow: sec > target * 1.35 };
 }
 
@@ -86,6 +90,15 @@ function filterImageFiles(fileList) {
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
 }
 
+function getAllTemplates() {
+  const customs = ui.state?.customTemplates || [];
+  return [...customs, ...(ui.catalog.mainTemplates || []), ...(ui.catalog.skuTemplates || [])];
+}
+
+function findTemplateById(id) {
+  return getAllTemplates().find(t => t.id === id) || null;
+}
+
 function getVisibleScenes() {
   if (!ui.state) return [];
   const pr = ui.state.presets.find(p => p.id === ui.state.activePresetId);
@@ -111,6 +124,15 @@ function getCurrentVerObj(cell) {
   return cell.versions[cell.activeVer] || cell.versions[cell.versions.length - 1];
 }
 
+function getCellDisplayUrl(cell) {
+  const v = getCurrentVerObj(cell);
+  if (!v) return '';
+  if (cell.templateRender && !cell.templateRender.needsReapply) {
+    return cell.templateRender.jpgUrl || cell.templateRender.url || v.jpgUrl || v.url;
+  }
+  return v.jpgUrl || v.url;
+}
+
 function downloadUrl(url, filename) {
   const sep = url.includes('?') ? '&' : '?';
   const a = document.createElement('a');
@@ -122,7 +144,7 @@ function downloadUrl(url, filename) {
   showToast(`已开始下载：${filename}`);
 }
 
-/* ================= STATE SYNC, SSE & FALLBACK POLLING ================= */
+/* ================= STATE SYNC, SSE & AUTO RE-APPLY TEMPLATES ================= */
 let isFetching = false;
 async function fetchState() {
   if (isFetching) return;
@@ -134,8 +156,33 @@ async function fetchState() {
     ui.config = data.config;
     ui.isLocalWin = Boolean(data.isLocalWin);
     renderAll();
+    checkNeedsTemplateReapply();
   } finally {
     isFetching = false;
+  }
+}
+
+async function loadCatalog() {
+  try {
+    const res = await fetch('/templates/catalog.json');
+    if (res.ok) ui.catalog = await res.json();
+  } catch (err) {
+    console.warn('catalog load failed:', err);
+  }
+  renderDrawer();
+}
+
+// If an AI cell finished a new version (v2) while having a template attached, automatically re-render the template!
+function checkNeedsTemplateReapply() {
+  if (!ui.state) return;
+  for (const cell of Object.values(ui.state.cells)) {
+    if (cell.status === 'done' && !cell.deleted && cell.templateRender?.needsReapply && !reapplyingKeys.has(cell.key)) {
+      const tpl = findTemplateById(cell.templateRender.templateId);
+      if (!tpl) continue;
+      reapplyingKeys.add(cell.key);
+      renderAndSaveTemplateOnCell(cell.key, tpl, cell.templateRender.skuFields || {}, cell.templateRender.transform || null, true)
+        .finally(() => reapplyingKeys.delete(cell.key));
+    }
   }
 }
 
@@ -165,12 +212,10 @@ function connectSSE() {
   };
   open();
 
-  // Safety fallback poller: while jobs are running/queued, sync state every 5s in case proxy drops SSE
   setInterval(() => {
     if (ui.stats?.isBusy) fetchState().catch(() => {});
   }, 5000);
 
-  // Smooth 500ms circular progress ring ticker (DOM-only update, zero flicker!)
   setInterval(() => {
     if (!ui.state) return;
     document.querySelectorAll('[data-ring-cell]').forEach(wrap => {
@@ -205,11 +250,11 @@ function renderAll() {
   if (!ui.state) return;
   renderTopbar();
   renderMatrix();
+  renderDrawer();
   if (ui.lb.open) renderLightbox();
 }
 
 function renderTopbar() {
-  // Compact preset selector ONLY shown when user has > 1 scene groups (e.g. uploaded a scene folder)
   const sel = document.getElementById('presetSelect');
   if (ui.state.presets.length > 1) {
     sel.style.display = 'inline-block';
@@ -251,6 +296,78 @@ function renderTopbar() {
   retryBtn.textContent = `重跑失败 (${failedCount})`;
 
   document.getElementById('btnExport').textContent = `按产品导出 (${readyCount + wbCount})`;
+
+  const drawer = document.getElementById('tplDrawer');
+  const toggleBtn = document.getElementById('btnToggleDrawer');
+  drawer.classList.toggle('collapsed', !ui.drawerOpen);
+  toggleBtn.classList.toggle('active-drawer', ui.drawerOpen);
+}
+
+function renderDrawer() {
+  const customs = (ui.state?.customTemplates || []).filter(t => t.kind === ui.tplKind);
+  const builtins = ui.tplKind === 'sku' ? (ui.catalog.skuTemplates || []) : (ui.catalog.mainTemplates || []);
+  const allInKind = [...customs, ...builtins];
+
+  const mainCount = (ui.catalog.mainTemplates?.length || 0) + (ui.state?.customTemplates || []).filter(t => t.kind === 'main').length;
+  const skuCount = (ui.catalog.skuTemplates?.length || 0) + (ui.state?.customTemplates || []).filter(t => t.kind === 'sku').length;
+  document.getElementById('tabMainTpl').textContent = `主图模板 (${mainCount})`;
+  document.getElementById('tabSkuTpl').textContent = `SKU 模板 (${skuCount})`;
+  document.getElementById('tabMainTpl').classList.toggle('active', ui.tplKind === 'main');
+  document.getElementById('tabSkuTpl').classList.toggle('active', ui.tplKind === 'sku');
+
+  // Build shop list dynamically (preserving shop order: 恒光 / 芙宁娜1 / 正樾 / 夜兰 + any custom shop)
+  const shopSet = new Set(['全部', ...(ui.catalog.shops || [])]);
+  allInKind.forEach(t => { if (t.shop) shopSet.add(t.shop); });
+  const shops = Array.from(shopSet);
+  if (!shops.includes(ui.tplShop)) ui.tplShop = '全部';
+
+  const shopTabs = document.getElementById('tplShopTabs');
+  shopTabs.innerHTML = shops.map(shop => {
+    const cnt = shop === '全部' ? allInKind.length : allInKind.filter(t => t.shop === shop).length;
+    if (shop !== '全部' && cnt === 0) return '';
+    return `<button class="tpl-shop-pill ${shop === ui.tplShop ? 'active' : ''}" data-shop="${esc(shop)}">${esc(shop)}</button>`;
+  }).join('');
+
+  shopTabs.querySelectorAll('[data-shop]').forEach(btn => {
+    btn.onclick = () => { ui.tplShop = btn.dataset.shop; renderDrawer(); };
+  });
+
+  const filtered = ui.tplShop === '全部' ? allInKind : allInKind.filter(t => t.shop === ui.tplShop);
+  const grid = document.getElementById('tplGrid');
+  grid.innerHTML = filtered.map(t => `
+    <div class="tpl-card" draggable="true" data-tpl-id="${esc(t.id)}" title="${esc(t.name)}（拖到格子/行/列直接套版）">
+      <div class="tpl-card-img-wrap">
+        <img src="${esc(t.example || t.blank)}" alt="${esc(t.name)}" loading="lazy" />
+        <span class="tpl-shop-tag">${esc(t.shop)}</span>
+        ${t.isCustom ? `<button class="tpl-card-del" data-del-tpl="${esc(t.id)}" title="删除自定义模板">×</button>` : ''}
+      </div>
+      <div class="tpl-card-name">${esc(t.name)}</div>
+    </div>
+  `).join('');
+
+  grid.querySelectorAll('.tpl-card').forEach(card => {
+    const tplId = card.dataset.tplId;
+    card.ondragstart = (e) => {
+      ui.draggingTemplateId = tplId;
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('text/plain', tplId);
+    };
+    card.ondragend = () => {
+      ui.draggingTemplateId = null;
+      card.classList.remove('dragging');
+      document.querySelectorAll('.drop-over').forEach(el => el.classList.remove('drop-over'));
+    };
+  });
+
+  grid.querySelectorAll('[data-del-tpl]').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      await api(`/api/templates/${encodeURIComponent(btn.dataset.delTpl)}`, 'DELETE');
+      showToast('已删除自定义模板');
+      await fetchState();
+    };
+  });
 }
 
 function renderMatrix() {
@@ -260,20 +377,26 @@ function renderMatrix() {
 
   let html = `
     <div class="corner-cell">
-      <div class="corner-title">
-        <span>原图 × 场景</span>
-        <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--text-3);">${ui.state.products.length}×${scenes.length}</span>
+      <div>
+        <div class="corner-title">
+          <span>原图 × 场景</span>
+          <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--text-3);">${ui.state.products.length}×${scenes.length}</span>
+        </div>
+        <div class="corner-legend">
+          <span class="legend-item"><span class="legend-dot prod"></span>左列原图</span>
+          <span class="legend-item"><span class="legend-dot scene"></span>顶栏场景</span>
+        </div>
       </div>
       <div class="corner-actions">
-        <button class="btn" id="btnCornerProdFolder">+ 传产品文件夹</button>
-        <button class="btn" id="btnCornerSceneFolder">+ 传场景文件夹</button>
+        <button class="btn btn-prod-accent" id="btnCornerProdFolder">+ 传产品文件夹</button>
+        <button class="btn btn-scene-accent" id="btnCornerSceneFolder">+ 传场景文件夹</button>
       </div>
     </div>
   `;
 
   scenes.forEach(s => {
     html += `
-      <div class="scene-head">
+      <div class="scene-head" data-drop-col="${s.id}">
         <div class="scene-thumb-wrap">
           <img src="${s.url}" alt="${esc(s.name)}" loading="lazy" />
           <div class="scene-head-hover">
@@ -285,7 +408,7 @@ function renderMatrix() {
           <span class="scene-name" data-act="rename-scene" data-id="${s.id}" title="点击改名">${esc(s.name)}</span>
           <span class="scene-code">${s.id}</span>
         </div>
-        <button class="btn-run-axis" data-act="run-col" data-id="${s.id}">▶ 跑这列</button>
+        <button class="btn-run-axis btn-run-col" data-act="run-col" data-id="${s.id}">▶ 跑这列</button>
       </div>
     `;
   });
@@ -341,7 +464,7 @@ function renderMatrix() {
     }
 
     html += `
-      <div class="product-cell">
+      <div class="product-cell" data-drop-row="${p.id}">
         <div class="product-top">
           <div class="product-thumb-wrap">
             <img src="${p.url}" alt="${esc(p.name)}" loading="lazy" />
@@ -358,7 +481,7 @@ function renderMatrix() {
           </div>
         </div>
         <div class="row-action-strip">
-          <button class="btn-run-axis" data-act="run-row" data-id="${p.id}">▶ 跑这行</button>
+          <button class="btn-run-axis btn-run-row" data-act="run-row" data-id="${p.id}">▶ 跑这行</button>
           ${hasDeletedInRow ? `<button class="row-restore-btn" data-act="restore-row" data-id="${p.id}" title="恢复本行已删格子">恢复</button>` : ''}
         </div>
         ${wbHtml}
@@ -368,12 +491,13 @@ function renderMatrix() {
     scenes.forEach(s => {
       const cell = ui.state.cells[`${p.id}_${s.id}`];
       if (!cell) return;
+      const hasTpl = Boolean(cell.templateRender);
       const cls = [
         'gen-cell',
         ui.focusedKey === cell.key ? 'is-focused' : '',
         cell.deleted ? 'is-deleted' : '',
         cell.status === 'failed' ? 'is-failed' : '',
-        cell.versions.length > 1 ? 'has-multi' : ''
+        (cell.versions.length > 1 || hasTpl) ? 'has-multi' : ''
       ].filter(Boolean).join(' ');
 
       if (cell.deleted) {
@@ -434,21 +558,26 @@ function renderMatrix() {
           </div>
         `;
       } else {
-        const curVer = getCurrentVerObj(cell);
-        const verPills = cell.versions.length > 1
-          ? `<div class="ver-pills">${cell.versions.map((v, idx) => `<button class="ver-pill ${idx === cell.activeVer ? 'active' : ''}" data-act="set-ver" data-key="${cell.key}" data-ver="${idx}">v${v.ver}</button>`).join('')}</div>`
-          : `<div></div>`;
+        const displayUrl = getCellDisplayUrl(cell);
+        const leftPills = [];
+        if (hasTpl) {
+          leftPills.push(`<span class="tpl-applied-badge" title="${esc(cell.templateRender.templateName)}">${esc(cell.templateRender.templateShop || '已套')}</span>`);
+        }
+        if (cell.versions.length > 1) {
+          leftPills.push(...cell.versions.map((v, idx) => `<button class="ver-pill ${idx === cell.activeVer ? 'active' : ''}" data-act="set-ver" data-key="${cell.key}" data-ver="${idx}">v${v.ver}</button>`));
+        }
 
         html += `
-          <div class="${cls}" data-cell="${cell.key}">
-            <img class="gen-img" src="${curVer.jpgUrl || curVer.url}" alt="${esc(p.name)}-${esc(s.name)}" loading="lazy" />
+          <div class="${cls}" data-cell="${cell.key}" data-drop-cell="${cell.key}">
+            <img class="gen-img" src="${displayUrl}" alt="${esc(p.name)}-${esc(s.name)}" loading="lazy" />
             <button class="cell-del" data-act="del-cell" data-key="${cell.key}" title="删除">×</button>
             <button class="cell-dl" data-act="dl-cell" data-key="${cell.key}" title="单独下载">${DL_ICON}</button>
             <div class="cell-bottom">
-              ${verPills}
+              <div class="ver-pills">${leftPills.join('')}</div>
               <div class="cell-hover-only">
+                ${hasTpl ? `<button class="cell-act" data-act="tune-tpl" data-key="${cell.key}" title="微调底图位置/缩放">微调</button>` : ''}
+                ${hasTpl ? `<button class="cell-act" data-act="clear-tpl" data-key="${cell.key}" title="去掉模板，还原原成图">去模板</button>` : ''}
                 <button class="cell-act" data-act="open-lb" data-key="${cell.key}">改图</button>
-                <button class="cell-act" data-act="upload-cell" data-key="${cell.key}">替换</button>
               </div>
             </div>
           </div>
@@ -463,12 +592,281 @@ function renderMatrix() {
   bindMatrixEvents();
 }
 
+/* ================= DRAG-AND-DROP TEMPLATE APPLICATION ================= */
+async function renderAndSaveTemplateOnCell(key, tpl, skuFields = {}, transform = null, silent = false) {
+  const cell = ui.state.cells[key];
+  const v = getCurrentVerObj(cell);
+  if (!cell || !v) return;
+  const prod = ui.state.products.find(x => x.id === cell.productId);
+  const effectiveSku = tpl.kind === 'sku' ? {
+    style: skuFields.style ?? prod?.name ?? prod?.id ?? '',
+    color: skuFields.color ?? '',
+    size: skuFields.size ?? tpl.skuExample?.size ?? '',
+    charmSize: skuFields.charmSize ?? tpl.skuExample?.charmSize ?? ''
+  } : null;
+
+  const dataUrl = await renderTemplateToDataUrl({
+    template: tpl,
+    photoUrl: v.url,
+    skuFields: effectiveSku || {},
+    transform: transform || { zoom: 1, offsetX: 0, offsetY: 0 },
+    outputSize: 1200
+  });
+
+  await api(`/api/cells/${encodeURIComponent(key)}/template`, 'POST', {
+    templateId: tpl.id,
+    templateName: tpl.name,
+    templateShop: tpl.shop,
+    templateKind: tpl.kind,
+    skuFields: effectiveSku,
+    transform: transform || { zoom: 1, offsetX: 0, offsetY: 0 },
+    dataUrl
+  });
+  if (!silent) showToast(`已套用「${tpl.shop} · ${tpl.name}」`);
+}
+
+async function applyTemplateToKeys(tplId, keys) {
+  const tpl = findTemplateById(tplId);
+  if (!tpl) return;
+  const validKeys = keys.filter(k => {
+    const c = ui.state.cells[k];
+    return c && !c.deleted && c.status === 'done' && c.versions.length > 0;
+  });
+  if (!validKeys.length) return showToast('请先生成成图，再拖模板套版');
+
+  // If SKU template with text fields, show a wide live-preview dialog so user sees real-time typography on the big image!
+  if (tpl.kind === 'sku' && tpl.skuLayout) {
+    const firstCell = ui.state.cells[validKeys[0]];
+    const firstVer = getCurrentVerObj(firstCell);
+    const firstProd = ui.state.products.find(x => x.id === firstCell.productId);
+    const ex = tpl.skuExample || {};
+    const needCharm = Boolean(tpl.skuLayout?.hasCharmSize);
+    const measureLabel = tpl.skuLayout?.measurement?.label || tpl.skuLayout?.text?.sizeLabel || '头部尺寸 (mm)';
+
+    openDialog(
+      `SKU 套版预览 — ${tpl.shop} · ${tpl.name} (${validKeys.length} 张)`,
+      `
+        <div class="sku-live-layout">
+          <div>
+            <img id="skuLivePreview" class="sku-live-img" src="${esc(tpl.example || tpl.blank)}" alt="实时预览" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field-group">
+              <label class="field-label">款号 / 货号</label>
+              <input id="skuStyleInp" class="field-input" value="${esc(firstProd?.name || ex.style || '')}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">颜色（可选）</label>
+              <input id="skuColorInp" class="field-input" value="${esc(ex.color || '')}" placeholder="如：浅金色 / 白金色" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">${esc(measureLabel)}</label>
+              <input id="skuSizeInp" class="field-input" value="${esc(ex.size || '')}" placeholder="如：10 × 11" />
+            </div>
+            ${needCharm ? `
+              <div class="field-group">
+                <label class="field-label">吊坠尺寸 (mm)</label>
+                <input id="skuCharmInp" class="field-input" value="${esc(ex.charmSize || '')}" placeholder="如：12.6*15.3" />
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `,
+      `
+        <button class="btn" id="dlgCancelSku">取消</button>
+        <button class="btn btn-primary" id="dlgApplySku">立即合成 (${validKeys.length} 张)</button>
+      `,
+      { wide: true }
+    );
+
+    const readSkuFields = () => ({
+      style: document.getElementById('skuStyleInp').value.trim(),
+      color: document.getElementById('skuColorInp').value.trim(),
+      size: document.getElementById('skuSizeInp').value.trim(),
+      charmSize: document.getElementById('skuCharmInp')?.value.trim() || ''
+    });
+
+    let skuTimer = null;
+    const refreshSkuPreview = () => {
+      clearTimeout(skuTimer);
+      skuTimer = setTimeout(async () => {
+        try {
+          const url = await renderTemplateToDataUrl({ template: tpl, photoUrl: firstVer.url, skuFields: readSkuFields(), outputSize: 720 });
+          const img = document.getElementById('skuLivePreview');
+          if (img) img.src = url;
+        } catch {}
+      }, 80);
+    };
+    ['skuStyleInp', 'skuColorInp', 'skuSizeInp', 'skuCharmInp'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.oninput = refreshSkuPreview;
+    });
+    refreshSkuPreview();
+
+    document.getElementById('dlgCancelSku').onclick = closeDialog;
+    document.getElementById('dlgApplySku').onclick = async () => {
+      const skuFields = readSkuFields();
+      closeDialog();
+      showToast(`正在合成 ${validKeys.length} 张 SKU 套图...`);
+      for (const k of validKeys) {
+        await renderAndSaveTemplateOnCell(k, tpl, skuFields, null, true);
+      }
+      await fetchState();
+      showToast(`已完成 ${validKeys.length} 张「${tpl.shop}」SKU 套图`);
+    };
+    return;
+  }
+
+  // Main Cover Template / Custom Transparent PNG: instant 0-popup render!
+  showToast(validKeys.length > 1 ? `正在批量合成 ${validKeys.length} 张套图...` : `正在合成「${tpl.shop}」套图...`);
+  for (const k of validKeys) {
+    await renderAndSaveTemplateOnCell(k, tpl, {}, null, true);
+  }
+  await fetchState();
+  showToast(validKeys.length > 1 ? `已批量套用 ${validKeys.length} 张「${tpl.shop}」模板` : `已套用「${tpl.shop} · ${tpl.name}」`);
+}
+
+function openTuneTemplateDialog(key) {
+  const cell = ui.state.cells[key];
+  const v = getCurrentVerObj(cell);
+  const tr = cell?.templateRender;
+  if (!cell || !v || !tr) return;
+  const tpl = findTemplateById(tr.templateId);
+  if (!tpl) return showToast('未找到模板定义');
+
+  const tf = { zoom: tr.transform?.zoom ?? 1, offsetX: tr.transform?.offsetX ?? 0, offsetY: tr.transform?.offsetY ?? 0 };
+  openDialog(
+    `${tr.templateShop} · ${tr.templateName}（直接拖动图片挪位置 · 滚轮缩放）`,
+    `
+      <img id="tunePreviewImg" class="stage-hero-img" src="${tr.url || tr.jpgUrl}" alt="微调预览" />
+      <div class="stage-float-dock">
+        <div class="stage-sliders">
+          <div class="stage-slider-item">
+            <label><span>缩放</span><b id="tuneZoomVal">${Math.round(tf.zoom * 100)}%</b></label>
+            <input type="range" id="tuneZoom" min="60" max="180" value="${Math.round(tf.zoom * 100)}" />
+          </div>
+          <div class="stage-slider-item">
+            <label><span>左右</span><b id="tuneXVal">${tf.offsetX}%</b></label>
+            <input type="range" id="tuneX" min="-35" max="35" value="${tf.offsetX}" />
+          </div>
+          <div class="stage-slider-item">
+            <label><span>上下</span><b id="tuneYVal">${tf.offsetY}%</b></label>
+            <input type="range" id="tuneY" min="-35" max="35" value="${tf.offsetY}" />
+          </div>
+        </div>
+        <div class="stage-dock-actions">
+          <button class="btn" id="tuneReset">重置</button>
+          <button class="btn btn-primary" id="tuneSave">保存套图</button>
+        </div>
+      </div>
+    `,
+    '',
+    { stage: true }
+  );
+
+  let previewTimer = null;
+  const syncSliders = () => {
+    document.getElementById('tuneZoom').value = Math.round(tf.zoom * 100);
+    document.getElementById('tuneX').value = Math.round(tf.offsetX);
+    document.getElementById('tuneY').value = Math.round(tf.offsetY);
+    document.getElementById('tuneZoomVal').textContent = `${Math.round(tf.zoom * 100)}%`;
+    document.getElementById('tuneXVal').textContent = `${Math.round(tf.offsetX)}%`;
+    document.getElementById('tuneYVal').textContent = `${Math.round(tf.offsetY)}%`;
+  };
+  const renderNow = () => {
+    syncSliders();
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(async () => {
+      const dataUrl = await renderTemplateToDataUrl({ template: tpl, photoUrl: v.url, skuFields: tr.skuFields || {}, transform: tf, outputSize: 800 });
+      const img = document.getElementById('tunePreviewImg');
+      if (img) img.src = dataUrl;
+    }, 45);
+  };
+
+  document.getElementById('tuneZoom').oninput = () => { tf.zoom = Number(document.getElementById('tuneZoom').value) / 100; renderNow(); };
+  document.getElementById('tuneX').oninput = () => { tf.offsetX = Number(document.getElementById('tuneX').value); renderNow(); };
+  document.getElementById('tuneY').oninput = () => { tf.offsetY = Number(document.getElementById('tuneY').value); renderNow(); };
+
+  // Direct drag-to-pan and wheel-to-zoom on the big hero preview image!
+  const heroImg = document.getElementById('tunePreviewImg');
+  let dragStart = null;
+  heroImg.onmousedown = (e) => {
+    e.preventDefault();
+    dragStart = { x: e.clientX, y: e.clientY, ox: tf.offsetX, oy: tf.offsetY };
+  };
+  const onMove = (e) => {
+    if (!dragStart) return;
+    const rect = heroImg.getBoundingClientRect();
+    tf.offsetX = Math.max(-35, Math.min(35, Math.round(dragStart.ox + ((e.clientX - dragStart.x) / rect.width) * 100)));
+    tf.offsetY = Math.max(-35, Math.min(35, Math.round(dragStart.oy + ((e.clientY - dragStart.y) / rect.height) * 100)));
+    renderNow();
+  };
+  const onUp = () => { dragStart = null; };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  heroImg.onwheel = (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.06 : -0.06;
+    tf.zoom = Math.max(0.6, Math.min(1.8, +(tf.zoom + delta).toFixed(2)));
+    renderNow();
+  };
+
+  const cleanup = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  };
+  activeDialogCleanup = cleanup;
+  document.getElementById('tuneReset').onclick = () => { tf.zoom = 1; tf.offsetX = 0; tf.offsetY = 0; renderNow(); };
+  document.getElementById('tuneSave').onclick = async () => {
+    closeDialog();
+    showToast('正在保存微调后的高清套图...');
+    await renderAndSaveTemplateOnCell(key, tpl, tr.skuFields || {}, tf, true);
+    await fetchState();
+    showToast('底图位置微调已保存');
+  };
+}
+
 function bindMatrixEvents() {
   document.getElementById('btnCornerProdFolder').onclick = () => document.getElementById('folderAddProducts').click();
   document.getElementById('btnCornerSceneFolder').onclick = () => document.getElementById('folderAddScenes').click();
   document.getElementById('btnAddSceneSingle').onclick = () => document.getElementById('fileAddScenes').click();
 
   const grid = document.getElementById('matrixGrid');
+
+  // Wire template drag-and-drop onto Cells, Rows, and Columns!
+  const attachDropZone = (el, getKeys) => {
+    el.ondragover = (e) => {
+      if (!ui.draggingTemplateId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      el.classList.add('drop-over');
+    };
+    el.ondragleave = () => el.classList.remove('drop-over');
+    el.ondrop = async (e) => {
+      el.classList.remove('drop-over');
+      const tplId = ui.draggingTemplateId || e.dataTransfer.getData('text/plain');
+      if (!tplId) return;
+      e.preventDefault();
+      try {
+        await applyTemplateToKeys(tplId, getKeys());
+      } catch (err) {
+        showToast(`套版失败：${err.message}`);
+      }
+    };
+  };
+
+  grid.querySelectorAll('[data-drop-cell]').forEach(el => {
+    attachDropZone(el, () => [el.dataset.dropCell]);
+  });
+  grid.querySelectorAll('[data-drop-row]').forEach(el => {
+    const pId = el.dataset.dropRow;
+    attachDropZone(el, () => getVisibleScenes().map(s => `${pId}_${s.id}`));
+  });
+  grid.querySelectorAll('[data-drop-col]').forEach(el => {
+    const sId = el.dataset.dropCol;
+    attachDropZone(el, () => ui.state.products.map(p => `${p.id}_${sId}`));
+  });
+
   grid.querySelectorAll('.gen-cell').forEach(el => {
     const key = el.dataset.cell;
     el.onclick = (e) => {
@@ -495,12 +893,29 @@ function bindMatrixEvents() {
           const p = ui.state.products.find(x => x.id === c.productId);
           const s = ui.state.scenes.find(x => x.id === c.sceneId);
           const v = getCurrentVerObj(c);
-          downloadUrl(v.jpgUrl || v.url, `${s.id}_${s.name}_${p.id}_${p.name}_v${v.ver}.jpg`);
+          const url = getCellDisplayUrl(c);
+          const tag = c.templateRender ? `_${c.templateRender.templateShop || '套版'}` : `_v${v.ver}`;
+          downloadUrl(url, `${p.id}_${p.name}_${s.name}${tag}.jpg`);
         } else if (act === 'open-lb') {
           openLightbox(key);
+        } else if (act === 'tune-tpl') {
+          openTuneTemplateDialog(key);
+        } else if (act === 'clear-tpl') {
+          await api(`/api/cells/${encodeURIComponent(key)}/template`, 'DELETE');
+          showToast('已去掉模板，还原原成图');
+          await fetchState();
         } else if (act === 'set-ver') {
+          const c = ui.state.cells[key];
           await api(`/api/cells/${encodeURIComponent(key)}`, 'PATCH', { activeVer: Number(btn.dataset.ver) });
           await fetchState();
+          // If this cell had a template, seamlessly re-render it onto the switched version
+          if (c?.templateRender) {
+            const tpl = findTemplateById(c.templateRender.templateId);
+            if (tpl) {
+              await renderAndSaveTemplateOnCell(key, tpl, c.templateRender.skuFields || {}, c.templateRender.transform || null, true);
+              await fetchState();
+            }
+          }
         } else if (act === 'del-cell') {
           await api(`/api/cells/${encodeURIComponent(key)}`, 'PATCH', { deleted: true });
           await fetchState();
@@ -582,7 +997,7 @@ function openLightbox(key) {
   ui.lb.open = true;
   ui.lb.key = key;
   ui.lb.zoom = 100;
-  ui.lb.pinMode = true; // Ready to click directly on the product image!
+  ui.lb.pinMode = true;
   ui.lb.pins = [];
   ui.lb.editingPin = null;
   ui.focusedKey = key;
@@ -590,7 +1005,6 @@ function openLightbox(key) {
   document.getElementById('lightboxModal').classList.add('open');
   renderLightbox();
 }
-
 function closeLightbox() {
   ui.lb.open = false;
   ui.lb.editingPin = null;
@@ -635,27 +1049,22 @@ function renderPins() {
     el.onclick = (e) => {
       e.stopPropagation();
       const idx = Number(el.dataset.pinIdx);
-      const pin = ui.lb.pins[idx];
-      ui.lb.editingPin = { ...pin, editIndex: idx };
+      ui.lb.editingPin = { ...ui.lb.pins[idx], editIndex: idx };
       renderPins();
     };
   });
 
   if (ui.lb.editingPin) {
     const inp = document.getElementById('pinPopInput');
-    const pop = document.getElementById('pinPopover');
-    pop.onclick = (e) => e.stopPropagation();
+    document.getElementById('pinPopover').onclick = (e) => e.stopPropagation();
     setTimeout(() => inp?.focus(), 0);
 
     const savePin = () => {
       const text = inp.value.trim();
       if (!text) { ui.lb.editingPin = null; renderLightbox(); return; }
       const ep = ui.lb.editingPin;
-      if (ep.editIndex !== undefined) {
-        ui.lb.pins[ep.editIndex].text = text;
-      } else {
-        ui.lb.pins.push({ id: Date.now(), xPct: ep.xPct, yPct: ep.yPct, area: ep.area, text });
-      }
+      if (ep.editIndex !== undefined) ui.lb.pins[ep.editIndex].text = text;
+      else ui.lb.pins.push({ id: Date.now(), xPct: ep.xPct, yPct: ep.yPct, area: ep.area, text });
       ui.lb.editingPin = null;
       renderLightbox();
     };
@@ -700,9 +1109,9 @@ function renderLightbox() {
   document.getElementById('lbImgFrame').style.transform = `scale(${ui.lb.zoom / 100})`;
   document.getElementById('lbOrigImg').src = p.url;
   document.getElementById('lbSceneImg').src = s.url;
-  document.getElementById('lbResImg').src = v.url;
-  const sizeHint = v.jpgSizeKb ? ` · ${v.jpgSizeKb}KB` : '';
-  document.getElementById('lbResLabel').textContent = `生成成图 v${v.ver}${sizeHint}`;
+  document.getElementById('lbResImg').src = cell.templateRender ? cell.templateRender.url : v.url;
+  const tplNote = cell.templateRender ? ` · 已套${cell.templateRender.templateShop}` : '';
+  document.getElementById('lbResLabel').textContent = `生成成图 v${v.ver}${tplNote}`;
   document.getElementById('lbWhiteBgBtn').innerHTML =
     `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/></svg>` +
     (p.whiteBg ? '白底图（查看/改）' : '白底图');
@@ -736,14 +1145,27 @@ function renderLightbox() {
 }
 
 /* ================= DIALOGS ================= */
-function openDialog(title, bodyHtml, footHtml) {
+let activeDialogCleanup = null;
+function openDialog(title, bodyHtml, footHtml, opts = {}) {
+  if (activeDialogCleanup) { activeDialogCleanup(); activeDialogCleanup = null; }
+  const backdrop = document.getElementById('dialogBackdrop');
+  const card = backdrop.querySelector('.dialog-card');
+  const closeBtn = document.getElementById('dialogClose');
+  backdrop.classList.toggle('stage-open', Boolean(opts.stage));
+  if (card) {
+    card.classList.toggle('wide', Boolean(opts.wide));
+    card.classList.toggle('stage-mode', Boolean(opts.stage));
+  }
+  closeBtn.textContent = opts.stage ? '×' : '关闭';
   document.getElementById('dialogTitle').textContent = title;
   document.getElementById('dialogBody').innerHTML = bodyHtml;
   document.getElementById('dialogFoot').innerHTML = footHtml;
-  document.getElementById('dialogBackdrop').classList.add('open');
+  backdrop.classList.add('open');
 }
 function closeDialog() {
-  document.getElementById('dialogBackdrop').classList.remove('open');
+  if (activeDialogCleanup) { activeDialogCleanup(); activeDialogCleanup = null; }
+  const backdrop = document.getElementById('dialogBackdrop');
+  backdrop.classList.remove('open', 'stage-open');
 }
 
 function openWhiteBgDialog(productId) {
@@ -758,14 +1180,14 @@ function openWhiteBgDialog(productId) {
   openDialog(
     `${p.id} ${p.name} — 白底图`,
     `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
         <div>
-          <div class="field-label" style="margin-bottom:5px;">产品原图</div>
-          <img src="${p.url}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--border);" />
+          <div class="field-label" style="margin-bottom:6px;">产品原图</div>
+          <img src="${p.url}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;border:1px solid var(--border);" />
         </div>
         <div>
-          <div class="field-label" style="margin-bottom:5px;">当前白底图 ${p.whiteBg.jpgSizeKb ? `(${p.whiteBg.jpgSizeKb}KB JPG)` : ''}</div>
-          <img src="${p.whiteBg.url}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:#fff;" />
+          <div class="field-label" style="margin-bottom:6px;">当前白底图 ${p.whiteBg.jpgSizeKb ? `(${p.whiteBg.jpgSizeKb}KB JPG)` : ''}</div>
+          <img src="${p.whiteBg.url}" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;border:1px solid var(--border);background:#fff;" />
         </div>
       </div>
       <div class="field-group">
@@ -778,7 +1200,8 @@ function openWhiteBgDialog(productId) {
       <button class="btn" id="dlgUploadWb">上传替换</button>
       <button class="btn" id="dlgDlWb">下载</button>
       <button class="btn btn-primary" id="dlgRegenWb">异步重画</button>
-    `
+    `,
+    { wide: true }
   );
   document.getElementById('dlgDelWb').onclick = async () => {
     await api(`/api/products/${encodeURIComponent(p.id)}/whitebg`, 'DELETE');
@@ -848,113 +1271,8 @@ async function openExportDialog() {
   }
 }
 
-function openSettingsDialog() {
-  const c = ui.config || {};
-  const presetRows = ui.state.presets.map(pr => `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:7px;border:1px solid var(--border);background:var(--bg-input);font-size:12px;">
-      <span>${esc(pr.name)} (${pr.sceneIds.length})</span>
-      <div style="display:flex;gap:4px;">
-        <button class="btn btn-sm" data-pr-rename="${esc(pr.id)}">改名</button>
-        ${pr.id !== 'all' ? `<button class="btn btn-sm btn-danger" data-pr-del="${esc(pr.id)}">删</button>` : ''}
-      </div>
-    </div>
-  `).join('');
-
-  openDialog(
-    '设置',
-    `
-      <div class="field-group">
-        <label class="field-label">API 地址</label>
-        <input id="cfgApiUrl" class="field-input" value="${esc(c.apiUrl || '')}" />
-      </div>
-      <div class="field-group">
-        <label class="field-label">API Key（当前：${esc(c.apiKeyMasked || '未填写')}，留空不变）</label>
-        <input id="cfgApiKey" class="field-input" type="password" placeholder="粘贴新 Key" />
-      </div>
-      <div class="field-row">
-        <div class="field-group">
-          <label class="field-label">模型名称</label>
-          <input id="cfgModel" class="field-input" value="${esc(c.model || 'gpt-image-2')}" />
-        </div>
-        <div class="field-group">
-          <label class="field-label">异步并发数（建议 3~5）</label>
-          <input id="cfgConc" class="field-input" type="number" min="1" max="12" value="${c.concurrency || 3}" />
-        </div>
-      </div>
-      <div class="field-row">
-        <div class="field-group">
-          <label class="field-label">单张超时（秒）</label>
-          <input id="cfgTimeout" class="field-input" type="number" min="30" max="600" value="${Math.round((c.timeoutMs || 180000) / 1000)}" />
-        </div>
-        <div class="field-group">
-          <label class="field-label">导出 JPG 上限（KB）</label>
-          <input id="cfgMaxKb" class="field-input" type="number" min="100" max="2800" value="${c.exportMaxKb || 500}" />
-        </div>
-      </div>
-      <div class="field-group" style="padding-top:6px;border-top:1px solid var(--border);">
-        <div style="display:flex;align-items:center;justify-content:space-between;">
-          <label class="field-label">场景组管理</label>
-          <button class="btn btn-sm" id="cfgSavePreset">+ 当前列存为新组</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:5px;margin-top:4px;">${presetRows}</div>
-      </div>
-      <div style="display:flex;gap:8px;padding-top:6px;border-top:1px solid var(--border);">
-        <button class="btn btn-sm" id="cfgLoadSeed">导入本地饰品样例</button>
-        <button class="btn btn-sm btn-danger" id="cfgClearAll">清空工作台</button>
-      </div>
-    `,
-    `
-      <button class="btn" id="dlgCancelCfg">取消</button>
-      <button class="btn btn-primary" id="dlgSaveCfg">保存</button>
-    `
-  );
-
-  document.getElementById('dlgCancelCfg').onclick = closeDialog;
-  document.getElementById('dlgSaveCfg').onclick = async () => {
-    try {
-      await api('/api/config', 'POST', {
-        apiUrl: document.getElementById('cfgApiUrl').value.trim(),
-        apiKey: document.getElementById('cfgApiKey').value.trim(),
-        model: document.getElementById('cfgModel').value.trim(),
-        concurrency: Number(document.getElementById('cfgConc').value) || 3,
-        timeoutMs: (Number(document.getElementById('cfgTimeout').value) || 180) * 1000,
-        exportMaxKb: Number(document.getElementById('cfgMaxKb').value) || 500
-      });
-      closeDialog(); showToast('配置已保存'); await fetchState();
-    } catch (e) { showToast(e.message); }
-  };
-  document.getElementById('cfgSavePreset').onclick = async () => {
-    const name = prompt('场景组名称：', '常用场景组');
-    if (!name || !name.trim()) return;
-    await api('/api/presets', 'POST', { name: name.trim(), sceneIds: getVisibleScenes().map(s => s.id) });
-    await fetchState(); openSettingsDialog();
-  };
-  document.querySelectorAll('[data-pr-rename]').forEach(b => {
-    b.onclick = async () => {
-      const pr = ui.state.presets.find(x => x.id === b.dataset.prRename);
-      const nn = prompt('新名称：', pr.name);
-      if (nn && nn.trim()) { await api(`/api/presets/${encodeURIComponent(pr.id)}`, 'PATCH', { name: nn.trim() }); await fetchState(); openSettingsDialog(); }
-    };
-  });
-  document.querySelectorAll('[data-pr-del]').forEach(b => {
-    b.onclick = async () => {
-      await api(`/api/presets/${encodeURIComponent(b.dataset.prDel)}`, 'DELETE');
-      await fetchState(); openSettingsDialog();
-    };
-  });
-  document.getElementById('cfgLoadSeed').onclick = async () => {
-    try { await api('/api/workspace/seed', 'POST'); closeDialog(); showToast('已导入本地样例'); await fetchState(); }
-    catch (e) { showToast(e.message); }
-  };
-  document.getElementById('cfgClearAll').onclick = async () => {
-    if (!confirm('确认清空所有原图、场景和成图？')) return;
-    await api('/api/workspace/clear', 'POST');
-    closeDialog(); showToast('已清空工作台'); await fetchState();
-  };
-}
-
 /* ================= UPLOAD HANDLERS ================= */
-async function uploadProducts(fileList, isFolder) {
+async function uploadProducts(fileList) {
   const files = filterImageFiles(fileList);
   if (!files.length) return;
   showToast(`正在上传 ${files.length} 张原图...`);
@@ -997,6 +1315,56 @@ document.getElementById('presetSelect').onchange = async (e) => {
 
 document.getElementById('btnAddProduct').onclick = () => document.getElementById('fileAddProducts').click();
 document.getElementById('btnExport').onclick = openExportDialog;
+document.getElementById('btnToggleDrawer').onclick = () => { ui.drawerOpen = !ui.drawerOpen; renderTopbar(); };
+document.getElementById('btnCloseDrawer').onclick = () => { ui.drawerOpen = false; renderTopbar(); };
+
+document.querySelectorAll('[data-tpl-kind]').forEach(btn => {
+  btn.onclick = () => { ui.tplKind = btn.dataset.tplKind; renderDrawer(); };
+});
+
+document.getElementById('btnUploadCustomPng').onclick = () => document.getElementById('fileUploadCustomTpl').click();
+document.getElementById('fileUploadCustomTpl').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  const dataUrl = await readFileAsDataUrl(f);
+  const shopChoices = [...(ui.catalog.shops || []), '自定义'];
+  const defaultShop = ui.tplShop !== '全部' ? ui.tplShop : '恒光';
+
+  openDialog(
+    '上传自定义透明 PNG 模板',
+    `
+      <div class="dialog-hero-stage">
+        <img src="${dataUrl}" style="width:320px;height:320px;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:repeating-conic-gradient(#222 0% 25%, #16161a 0% 50%) 50% / 16px 16px;" />
+      </div>
+      <div class="field-row">
+        <div class="field-group">
+          <label class="field-label">归属店铺</label>
+          <select id="customTplShop" class="field-input">
+            ${shopChoices.map(s => `<option value="${esc(s)}" ${s === defaultShop ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label">模板名称</label>
+          <input id="customTplName" class="field-input" value="${esc(f.name.replace(/\.[^.]+$/, ''))}" />
+        </div>
+      </div>
+    `,
+    `
+      <button class="btn" id="dlgCancelCTpl">取消</button>
+      <button class="btn btn-primary" id="dlgSaveCTpl">保存模板</button>
+    `
+  );
+  document.getElementById('dlgCancelCTpl').onclick = closeDialog;
+  document.getElementById('dlgSaveCTpl').onclick = async () => {
+    const shop = document.getElementById('customTplShop').value;
+    const name = document.getElementById('customTplName').value.trim() || f.name;
+    await api('/api/templates', 'POST', { kind: ui.tplKind, shop, name, filename: f.name, dataUrl });
+    closeDialog();
+    showToast(`已添加「${shop}」自定义模板`);
+    await fetchState();
+  };
+};
 
 document.getElementById('btnRunAll').onclick = async () => {
   if (ui.stats.isBusy) {
@@ -1026,8 +1394,8 @@ document.getElementById('btnRetryFailed').onclick = async () => {
   showToast(`已重跑 ${items.length} 个失败任务`);
 };
 
-document.getElementById('fileAddProducts').onchange = async (e) => { await uploadProducts(e.target.files, false); e.target.value = ''; };
-document.getElementById('folderAddProducts').onchange = async (e) => { await uploadProducts(e.target.files, true); e.target.value = ''; };
+document.getElementById('fileAddProducts').onchange = async (e) => { await uploadProducts(e.target.files); e.target.value = ''; };
+document.getElementById('folderAddProducts').onchange = async (e) => { await uploadProducts(e.target.files); e.target.value = ''; };
 document.getElementById('fileAddScenes').onchange = async (e) => { await uploadScenes(e.target.files, false); e.target.value = ''; };
 document.getElementById('folderAddScenes').onchange = async (e) => { await uploadScenes(e.target.files, true); e.target.value = ''; };
 
@@ -1059,19 +1427,17 @@ document.getElementById('fileReplaceSingle').onchange = async (e) => {
   e.target.value = '';
 };
 
-// Lightbox controls & OpenAI-style on-image pin clicking
+// Lightbox controls & pin clicking
 document.getElementById('lbClose').onclick = closeLightbox;
 document.getElementById('lightboxModal').onclick = (e) => { if (e.target.id === 'lightboxModal') closeLightbox(); };
 document.getElementById('lbZoomIn').onclick = () => { ui.lb.zoom = Math.min(160, ui.lb.zoom + 15); renderLightbox(); };
 document.getElementById('lbZoomOut').onclick = () => { ui.lb.zoom = Math.max(70, ui.lb.zoom - 15); renderLightbox(); };
-
 document.getElementById('lbPinModeBtn').onclick = () => {
   ui.lb.pinMode = !ui.lb.pinMode;
   ui.lb.editingPin = null;
   renderPins();
   if (ui.lb.pinMode) showToast('直接在右侧生成图上点击具体位置写评论');
 };
-
 document.getElementById('pinLayer').onclick = (e) => {
   if (!ui.lb.pinMode) return;
   if (e.target.closest('.img-pin') || e.target.closest('.pin-popover')) return;
@@ -1081,23 +1447,21 @@ document.getElementById('pinLayer').onclick = (e) => {
   ui.lb.editingPin = { xPct, yPct, area: coordsToAreaLabel(xPct, yPct), text: '' };
   renderPins();
 };
-
 document.getElementById('lbDownloadBtn').onclick = (e) => {
   e.stopPropagation();
   const c = ui.state.cells[ui.lb.key];
   const p = ui.state.products.find(x => x.id === c.productId);
   const s = ui.state.scenes.find(x => x.id === c.sceneId);
   const v = getCurrentVerObj(c);
-  downloadUrl(v.jpgUrl || v.url, `${s.id}_${s.name}_${p.id}_${p.name}_v${v.ver}.jpg`);
+  const url = getCellDisplayUrl(c);
+  const tag = c.templateRender ? `_${c.templateRender.templateShop || '套版'}` : `_v${v.ver}`;
+  downloadUrl(url, `${p.id}_${p.name}_${s.name}${tag}.jpg`);
 };
-
 document.getElementById('lbWhiteBgBtn').onclick = () => {
   const c = ui.state.cells[ui.lb.key];
   if (c) openWhiteBgDialog(c.productId);
 };
-
 document.getElementById('lbRegenBtn').onclick = async () => {
-  // Auto-save any open pin popover input so the user never loses typed pin text
   if (ui.lb.editingPin) {
     const popInp = document.getElementById('pinPopInput');
     const popText = popInp ? popInp.value.trim() : '';
@@ -1119,7 +1483,6 @@ document.getElementById('lbRegenBtn').onclick = async () => {
   await api('/api/tasks/generate', 'POST', { items: [{ key, comment: mergedComment }] });
   showToast('已提交后台异步重画（原图+场景图）');
 };
-
 document.getElementById('lbCommentInput').onkeydown = (e) => {
   if (e.key === 'Enter') { e.preventDefault(); document.getElementById('lbRegenBtn').click(); }
 };
@@ -1131,7 +1494,7 @@ document.getElementById('dialogBackdrop').onclick = (e) => { if (e.target.id ===
 document.addEventListener('keydown', async (e) => {
   const tag = document.activeElement?.tagName;
   if (e.key === 'Escape') { closeDialog(); closeLightbox(); return; }
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || !ui.state) return;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !ui.state) return;
   const scenes = getVisibleScenes();
   const prods = ui.state.products;
   if (!prods.length || !scenes.length) return;
@@ -1158,4 +1521,6 @@ document.addEventListener('keydown', async (e) => {
 });
 
 // Boot
-fetchState().then(connectSSE).catch(err => showToast(`初始化失败：${err.message}`));
+Promise.all([loadCatalog(), fetchState()])
+  .then(connectSSE)
+  .catch(err => showToast(`初始化失败：${err.message}`));
