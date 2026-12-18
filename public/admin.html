@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>后台管理 — 换场景工作台</title>
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <!-- 登录遮罩（仅在设置了 ADMIN_PASSWORD 时显示） -->
+  <div class="login-overlay" id="loginOverlay" style="display:none;">
+    <div class="login-card">
+      <div class="login-title">管理后台登录</div>
+      <div class="login-sub">已开启后台保护，请输入 ADMIN_PASSWORD</div>
+      <input type="password" id="loginPwd" class="field-input" placeholder="输入后台密码" />
+      <button class="btn btn-primary" id="btnLogin" style="width:100%;height:38px;">登录</button>
+      <div class="login-err" id="loginErr"></div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand-dot" id="liveDot"></span>
+      <span class="brand-title">后台控制中心</span>
+      <span class="env-tag" id="envTag">-</span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn" href="/">← 返回工作台</a>
+    </div>
+  </header>
+
+  <main class="admin-wrap">
+    <!-- 4 个核心监控 KPI -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">当前并发 / 上限</div>
+        <div class="kpi-val" id="kpiConc">0 / 3</div>
+        <div class="kpi-sub" id="kpiRpm">限频：不限</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">等待队列</div>
+        <div class="kpi-val" id="kpiQueued">0</div>
+        <div class="kpi-sub" id="kpiQueueState">正常派发中</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">累计生成（成功 / 失败）</div>
+        <div class="kpi-val" id="kpiTotals">0 / 0</div>
+        <div class="kpi-sub" id="kpiAvg">平均耗时 --s</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">磁盘占用</div>
+        <div class="kpi-val" id="kpiDisk">0 MB</div>
+        <div class="kpi-sub" id="kpiDiskDetail">-</div>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <!-- 左栏：并发 & 队列实时控制 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span>并发与队列实时控制（立即生效，无需重启）</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm" id="btnTogglePause">暂停派发</button>
+            <button class="btn btn-sm btn-danger" id="btnStopQueued">清空排队</button>
+            <button class="btn btn-sm btn-danger" id="btnAbortAll">强制急停全部</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="slider-row">
+            <label class="field-label">最大并发数：<b id="concDisplay" style="color:#fff;font-size:15px;">3</b> 路</label>
+            <input type="range" id="cfgConcSlider" min="1" max="20" value="3" />
+          </div>
+          <div class="field-grid-3">
+            <div class="field-group">
+              <label class="field-label">并发数（1~30）</label>
+              <input type="number" id="cfgConc" class="field-input" min="1" max="30" value="3" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">每分钟限频 RPM（0=不限）</label>
+              <input type="number" id="cfgRpm" class="field-input" min="0" max="600" value="0" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">单张超时（秒）</label>
+              <input type="number" id="cfgTimeout" class="field-input" min="30" max="600" value="180" />
+            </div>
+          </div>
+          <div class="field-grid-2">
+            <div class="field-group">
+              <label class="field-label">失败自动重试次数（0~5）</label>
+              <input type="number" id="cfgRetries" class="field-input" min="0" max="5" value="2" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">导出 JPG 体积上限（KB）</label>
+              <input type="number" id="cfgMaxKb" class="field-input" min="100" max="2800" value="500" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button class="btn btn-primary" id="btnSaveQueueCfg">立即生效</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右栏：API 通道 & 部署安全配置 -->
+      <section class="panel">
+        <div class="panel-head">
+          <span>模型接口与部署安全</span>
+          <button class="btn btn-sm" id="btnTestApi">测通接口</button>
+        </div>
+        <div class="panel-body">
+          <div class="field-group">
+            <label class="field-label">API 地址</label>
+            <input id="cfgApiUrl" class="field-input" />
+          </div>
+          <div class="field-grid-2">
+            <div class="field-group">
+              <label class="field-label">模型名称</label>
+              <input id="cfgModel" class="field-input" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">API Key（当前：<span id="keyMask">-</span>）</label>
+              <input id="cfgApiKey" type="password" class="field-input" placeholder="留空保持不变" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">后台访问密码（公网部署强烈建议设置，当前：<span id="pwdState">未设</span>）</label>
+            <input id="cfgAdminPwd" type="password" class="field-input" placeholder="输入新密码（清空并保存可取消密码）" />
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span id="apiTestRes" style="font-size:11px;color:var(--text-2);"></span>
+            <button class="btn btn-primary" id="btnSaveApiCfg">保存接口配置</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 运行中 / 排队中实时任务 -->
+    <section class="panel">
+      <div class="panel-head">
+        <span>实时队列任务（运行中 + 排队中）</span>
+        <span style="font-size:11px;color:var(--text-3);">每 2 秒自动刷新</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>状态</th>
+              <th>类型</th>
+              <th>目标格位</th>
+              <th>已耗时 / 进度</th>
+              <th>重试</th>
+              <th>备注</th>
+              <th style="text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="activeBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 最近执行日志 -->
+    <section class="panel">
+      <div class="panel-head">
+        <span>最近执行日志（最多保留 80 条）</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>完成时间</th>
+              <th>格位</th>
+              <th>状态</th>
+              <th>耗时</th>
+              <th>体积（原图 → JPG）</th>
+              <th>说明 / 错误原因</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 运维与清理 -->
+    <section class="panel">
+      <div class="panel-head">
+        <span>磁盘清理与工作台维护</span>
+      </div>
+      <div class="panel-body" style="flex-direction:row;flex-wrap:wrap;gap:8px;">
+        <button class="btn" id="btnCleanExports">清理历史导出包 (exports/)</button>
+        <button class="btn" id="btnCleanUnused">清理未引用的废图文件</button>
+        <button class="btn" id="btnLoadSeed">导入本地饰品样例</button>
+        <button class="btn btn-danger" id="btnClearWorkspace">清空整个工作台</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>

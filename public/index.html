@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>换场景工作台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- 极简深色顶栏（零啰嗦文案） -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot" id="sseDot" title="后台连接状态"></span>
+        <span>换场景工作台</span>
+      </div>
+      <select class="preset-select" id="presetSelect" style="display:none;" title="切换场景组"></select>
+      <span class="stat-pill busy" id="busyPill" style="display:none;"></span>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn btn-danger" id="btnRetryFailed" style="display:none;">重跑失败 (0)</button>
+      <button class="btn btn-primary" id="btnRunAll">一键全跑</button>
+      <button class="btn" id="btnExport">按产品导出 (0)</button>
+      <a class="btn" href="/admin" target="_blank" title="打开管理后台（控制并发 / 日志 / 配置）">后台</a>
+    </div>
+  </header>
+
+  <!-- 矩阵主工作区 -->
+  <main class="workspace">
+    <div class="matrix-scroll" id="matrixScroll">
+      <div class="matrix-grid" id="matrixGrid"></div>
+      <button class="add-product-row" id="btnAddProduct">+ 新增原图</button>
+    </div>
+  </main>
+
+  <!-- 大图重绘弹窗（仅放大三图对比 · OpenAI 点图评论图钉 · 白底图） -->
+  <div class="modal-backdrop" id="lightboxModal">
+    <div class="lb-topbar">
+      <div class="lb-pill">
+        <span id="lbTitle">产品 × 场景</span>
+        <span style="opacity:0.35;">|</span>
+        <span id="lbVerTabs" style="display:inline-flex;gap:4px;"></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="lb-pill" style="gap:6px;">
+          <button id="lbZoomOut" style="padding:0 4px;">−</button>
+          <span id="lbZoomLabel" style="font-family:ui-monospace,monospace;min-width:38px;text-align:center;">100%</span>
+          <button id="lbZoomIn" style="padding:0 4px;">+</button>
+        </div>
+        <button class="lb-close" id="lbClose" title="关闭 (ESC)">×</button>
+      </div>
+    </div>
+
+    <div class="lb-stage">
+      <div class="lb-img-frame tri-mode" id="lbImgFrame">
+        <div class="lb-pane">
+          <img id="lbOrigImg" alt="产品原图" />
+          <span class="lb-pane-label">产品原图</span>
+        </div>
+        <div class="lb-pane">
+          <img id="lbSceneImg" alt="原场景图" />
+          <span class="lb-pane-label">原场景图</span>
+        </div>
+        <div class="lb-pane lb-res-pane" id="lbResPane">
+          <img id="lbResImg" alt="生成成图" />
+          <span class="lb-pane-label" id="lbResLabel">生成成图</span>
+          <button class="lb-stage-dl" id="lbDownloadBtn" title="单独下载此图">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            下载
+          </button>
+          <!-- OpenAI 风格：点图评论图钉覆盖层 -->
+          <div class="pin-layer" id="pinLayer"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lb-controls">
+      <!-- 极简悬浮工具胶囊：仅保留 添加评论 + 白底图 -->
+      <div class="lb-tools-pill">
+        <button class="lb-tool-btn" id="lbPinModeBtn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          添加评论
+        </button>
+        <button class="lb-tool-btn" id="lbWhiteBgBtn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
+          白底图
+        </button>
+      </div>
+
+      <!-- 已有图钉/历史评论标签 -->
+      <div class="lb-history-row" id="lbHistoryRow" style="display:none;"></div>
+
+      <!-- 唯一 comment 输入条 -->
+      <div class="lb-comment-bar">
+        <input class="lb-comment-input" id="lbCommentInput" placeholder="点右侧成图插评论，或直接在这里写修改意见..." />
+        <button class="lb-gen-btn" id="lbRegenBtn">重新生成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用弹窗：按列导出 / 白底图 / 设置 -->
+  <div class="dialog-backdrop" id="dialogBackdrop">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <span class="dialog-title" id="dialogTitle">标题</span>
+        <button class="btn btn-ghost btn-sm" id="dialogClose">关闭</button>
+      </div>
+      <div class="dialog-body" id="dialogBody"></div>
+      <div class="dialog-foot" id="dialogFoot"></div>
+    </div>
+  </div>
+
+  <!-- 隐藏上传器 -->
+  <input type="file" id="fileAddProducts" class="hidden-input" accept="image/*" multiple />
+  <input type="file" id="folderAddProducts" class="hidden-input" webkitdirectory directory multiple />
+  <input type="file" id="fileAddScenes" class="hidden-input" accept="image/*" multiple />
+  <input type="file" id="folderAddScenes" class="hidden-input" webkitdirectory directory multiple />
+  <input type="file" id="fileReplaceSingle" class="hidden-input" accept="image/*" />
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

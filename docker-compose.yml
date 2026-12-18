@@ -1,0 +1,16 @@
+services:
+  scene-studio:
+    build: .
+    container_name: scene-studio
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3788}:3788"
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3788"
+    volumes:
+      - ./data:/app/data
+      - ./local:/app/local
+      - ./exports:/app/exports
