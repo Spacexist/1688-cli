@@ -3,18 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>换场景工作台</title>
-  <link rel="stylesheet" href="/style.css" />
+  <title>恒光饰品 · AI 工作台</title>
+  <link rel="icon" href="/icons/icon-32.png?v=hg-1" type="image/png" sizes="32x32" />
+  <link rel="stylesheet" href="/style.css?v=hg-1" />
 </head>
 <body>
-  <!-- 极简深色顶栏（双 Tab：批量换场景 | SKU 拆分） -->
+  <!-- 极简深色顶栏（4 大链路 Tab：配件拼版 | 批量换色 | 批量换场景 | SKU 拆分） -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand">
+        <img class="brand-logo-img" src="/icons/icon-128.png?v=hg-1" alt="恒光饰品" width="24" height="24" />
+        <span>恒光饰品</span>
         <span class="brand-dot" id="sseDot" title="后台连接状态"></span>
-        <span>换场景工作台</span>
       </div>
       <nav class="main-nav-tabs" aria-label="功能模块">
+        <button class="main-nav-tab" data-main-tab="pinban" id="navTabPinban">配件拼版</button>
+        <button class="main-nav-tab" data-main-tab="recolor" id="navTabRecolor">批量换色</button>
         <button class="main-nav-tab active" data-main-tab="scene" id="navTabScene">批量换场景</button>
         <button class="main-nav-tab" data-main-tab="sku" id="navTabSku">SKU 拆分</button>
       </nav>
@@ -33,13 +37,19 @@
 
   <!-- 矩阵主工作区 + 右侧可收起「套图模板」抽屉 -->
   <main class="workspace">
-    <!-- Tab 1: 批量换场景矩阵 -->
+    <!-- Tab 1: 配件拼版 -->
+    <div class="matrix-scroll" id="pinbanScroll" style="display:none;"></div>
+
+    <!-- Tab 2: 批量换色与电镀 -->
+    <div class="matrix-scroll" id="recolorScroll" style="display:none;"></div>
+
+    <!-- Tab 3: 批量换场景矩阵 -->
     <div class="matrix-scroll" id="matrixScroll">
       <div class="matrix-grid" id="matrixGrid"></div>
       <button class="add-product-row" id="btnAddProduct">+ 新增原图</button>
     </div>
 
-    <!-- Tab 2: SKU 拆分工作台（共享 Tab 1 产品 ID，直接从批量换场景点「拆SKU」送入） -->
+    <!-- Tab 4: SKU 拆分工作台（共享产品 ID，直接从批量换场景点「拆SKU」送入） -->
     <div class="matrix-scroll" id="skuScroll" style="display:none;">
       <div class="sku-rows-wrap" id="skuRowsWrap"></div>
     </div>
@@ -144,6 +154,85 @@
     </div>
   </div>
 
+  <!-- 极简零滚动单页工作台：大图视觉中心 + 同屏电镀层/宝石 + 暗黑自研 HSV 取色器 -->
+  <div class="rcm-backdrop" id="recolorZoneModal">
+    <div class="rcm-card rcm-studio">
+      <div class="rcm-head">
+        <div class="rcm-head-left">
+          <span class="rcm-title" id="rcmTitle">调电镀 / 宝石</span>
+          <span class="rcm-sub" id="rcmSub">未标点</span>
+        </div>
+        <button class="rcm-close" id="rcmClose" title="关闭 (ESC)">×</button>
+      </div>
+      <div class="rcm-body rcm-studio-body">
+        <div class="rcm-stage-col">
+          <div class="rcm-stage" id="rcmStage" title="钢笔模式点图连电镀线；宝石模式点图标宝石">
+            <img id="rcmImg" alt="白底产品" />
+            <svg class="rcm-svg" id="rcmSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+            <div class="rcm-pins" id="rcmPins"></div>
+          </div>
+          <div class="rcm-dock">
+            <div class="rcm-tool-seg">
+              <button class="rcm-tool-btn active" id="rcmToolMetal" title="点图落锚点连线电镀">✎ 钢笔电镀</button>
+              <button class="rcm-tool-btn" id="rcmToolGem" title="点图逐颗标记宝石">● 点选宝石</button>
+            </div>
+            <div class="rcm-dock-ops">
+              <button class="btn btn-sm rcm-ai-btn" id="rcmAiDetect">AI 识位</button>
+              <button class="btn btn-sm btn-ghost" id="rcmUndoPt" style="display:none;" title="撤销上一个锚点">撤销点</button>
+              <button class="btn btn-sm btn-ghost" id="rcmClearPins" title="清空当前标记">清空</button>
+            </div>
+          </div>
+        </div>
+        <div class="rcm-right">
+          <div id="rcmPanelBody" class="rcm-panel-body"></div>
+          <div class="rcm-summary" id="rcmSummary">保持原色</div>
+        </div>
+      </div>
+      <div class="rcm-foot">
+        <button class="btn btn-sm" id="rcmSaveTpl">存为常用模板</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" id="rcmCancel">取消</button>
+          <button class="btn btn-primary" id="rcmApply">立即生成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 暗黑毛玻璃自研 HSV 取色浮层（彻底替代丑陋的系统白色调色盘） -->
+  <div class="cp-popover" id="darkColorPicker">
+    <div class="cp-sv" id="cpSvBox">
+      <div class="cp-sv-white"></div>
+      <div class="cp-sv-black"></div>
+      <div class="cp-sv-thumb" id="cpSvThumb"></div>
+    </div>
+    <div class="cp-hue" id="cpHueBar">
+      <div class="cp-hue-thumb" id="cpHueThumb"></div>
+    </div>
+    <div class="cp-foot">
+      <span class="cp-preview" id="cpPreview"></span>
+      <input class="cp-hex" id="cpHexInput" maxlength="7" spellcheck="false" />
+      <button class="btn btn-sm btn-primary" id="cpDone">确定</button>
+    </div>
+  </div>
+
+  <!-- 自定义配色列 / 配色配置弹窗 -->
+  <div class="rcm-backdrop" id="addRecolorColModal">
+    <div class="rcm-card rcm-card-sm">
+      <div class="rcm-head">
+        <span class="rcm-title" id="addRcColTitle">自定义配色列</span>
+        <button class="rcm-close" id="addRcColClose">×</button>
+      </div>
+      <div class="rcm-col-body" id="addRcColBody"></div>
+      <div class="rcm-foot" id="addRcColFoot">
+        <div></div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" id="addRcColCancel">取消</button>
+          <button class="btn btn-primary" id="addRcColConfirm">加入矩阵</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 隐藏上传器 -->
   <input type="file" id="fileAddProducts" class="hidden-input" accept="image/*" multiple />
   <input type="file" id="folderAddProducts" class="hidden-input" webkitdirectory directory multiple />
@@ -151,6 +240,8 @@
   <input type="file" id="folderAddScenes" class="hidden-input" webkitdirectory directory multiple />
   <input type="file" id="fileReplaceSingle" class="hidden-input" accept="image/*" />
   <input type="file" id="fileUploadCustomTpl" class="hidden-input" accept="image/png,image/webp,image/jpeg" />
+  <input type="file" id="fileAddPinbanPart" class="hidden-input" accept="image/*" multiple />
+  <input type="file" id="fileAddRecolorProds" class="hidden-input" accept="image/*" multiple />
 
   <div class="toast" id="toast"></div>
 

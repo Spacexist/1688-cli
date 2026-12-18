@@ -2,11 +2,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import {
   ROOT_DIR, UPLOADS_DIR, OUTPUTS_DIR, EXPORTS_DIR, DATA_DIR,
   loadConfig, saveConfig, getPublicConfig
 } from './config.mjs';
-import { WorkspaceStore, saveDataUrlToDir, convertToOptimizedJpg, getDirSizeBytes, DEFAULT_SEED_DIR } from './store.mjs';
+import { WorkspaceStore, saveDataUrlToDir, saveBufferToDir, convertToOptimizedJpg, getDirSizeBytes, DEFAULT_SEED_DIR } from './store.mjs';
 import { AsyncTaskQueue } from './queue.mjs';
 import { testApiConnectivity, testDeepSeekConnectivity } from './api-client.mjs';
 import { buildExportPlan, exportByProduct, buildSkuExportPlan, exportSkuByProduct, buildProductsBundle } from './exporter.mjs';
@@ -15,6 +17,48 @@ const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const PORT = Number(process.env.PORT || 3788);
 const HOST = process.env.HOST || '0.0.0.0';
 const STARTED_AT = Date.now();
+const SAMPLE_ZIP_PATH = process.env.SAMPLE_ZIP_PATH || 'C:\\Users\\Administrator\\Desktop\\新建文件夹.zip';
+
+function extractZipEntriesToMap(zipPath, targets) {
+  if (!fs.existsSync(zipPath)) return {};
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-seed-'));
+  try {
+    const manifestPath = path.join(tmpDir, 'manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify(targets), 'utf8');
+    const psScript = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$targets = Get-Content -LiteralPath $args[1] -Raw -Encoding UTF8 | ConvertFrom-Json
+$zip = [System.IO.Compression.ZipFile]::OpenRead($args[0])
+try {
+  foreach ($t in $targets) {
+    $want = ($t.entry -replace '/', '\\')
+    $ent = $zip.Entries | Where-Object { ($_.FullName -replace '/', '\\') -eq $want } | Select-Object -First 1
+    if ($null -ne $ent) {
+      $outPath = Join-Path $args[2] $t.outName
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($ent, $outPath, $true)
+    }
+  }
+} finally {
+  $zip.Dispose()
+}
+`;
+    const scriptPath = path.join(tmpDir, 'extract.ps1');
+    fs.writeFileSync(scriptPath, '\uFEFF' + psScript, 'utf8');
+    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, zipPath, manifestPath, tmpDir], {
+      windowsHide: true,
+      timeout: 30000
+    });
+    const out = {};
+    for (const t of targets) {
+      const p = path.join(tmpDir, t.outName);
+      if (fs.existsSync(p)) out[t.key] = fs.readFileSync(p);
+    }
+    return out;
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+}
 
 const store = new WorkspaceStore();
 const sseClients = new Set();
@@ -186,7 +230,10 @@ const server = http.createServer(async (req, res) => {
           counts: {
             products: store.state.products.length,
             scenes: store.state.scenes.length,
-            presets: store.state.presets.length
+            presets: store.state.presets.length,
+            pinbanItems: (store.state.pinbanItems || []).length,
+            recolorProducts: (store.state.recolorProducts || []).length,
+            recolorCols: (store.state.recolorCols || []).length
           }
         });
       }
@@ -266,6 +313,32 @@ const server = http.createServer(async (req, res) => {
             if (it.templateRender?.jpgFile) usedFiles.add(it.templateRender.jpgFile);
           }
         }
+        const pbParts = store.state.pinbanParts || {};
+        if (pbParts.ringFile) usedFiles.add(pbParts.ringFile);
+        for (const slot of ['main', 'mid', 'bottom']) {
+          for (const part of (pbParts[slot] || [])) {
+            if (part.file) usedFiles.add(part.file);
+          }
+        }
+        for (const it of (store.state.pinbanItems || [])) {
+          if (it.draftFile) usedFiles.add(it.draftFile);
+          for (const v of (it.versions || [])) {
+            if (v.file) usedFiles.add(v.file);
+            if (v.jpgFile) usedFiles.add(v.jpgFile);
+          }
+        }
+        for (const rp of (store.state.recolorProducts || [])) {
+          if (rp.file) usedFiles.add(rp.file);
+        }
+        for (const rcol of (store.state.recolorCols || [])) {
+          if (rcol.guideFile) usedFiles.add(rcol.guideFile);
+        }
+        for (const rc of Object.values(store.state.recolorCells || {})) {
+          for (const v of (rc.versions || [])) {
+            if (v.file) usedFiles.add(v.file);
+            if (v.jpgFile) usedFiles.add(v.jpgFile);
+          }
+        }
         let removed = 0;
         for (const dir of [UPLOADS_DIR, OUTPUTS_DIR]) {
           for (const f of fs.readdirSync(dir)) {
@@ -282,6 +355,7 @@ const server = http.createServer(async (req, res) => {
     // 3. Full workspace state & queue stats
     if (method === 'GET' && pathname === '/api/state') {
       store.ensureCells();
+      store.ensureRecolorCells();
       return sendJson(res, 200, {
         state: store.state,
         stats: queue.getStats(),
@@ -918,6 +992,466 @@ const server = http.createServer(async (req, res) => {
         broadcast({ type: 'state', stats: queue.getStats() });
         return sendJson(res, 200, { ok: true });
       }
+    }
+
+    // 11c. Accessory Pinban (配件拼版) API Routes
+    if (method === 'POST' && pathname === '/api/pinban/seed-samples') {
+      if (!fs.existsSync(SAMPLE_ZIP_PATH)) {
+        return sendJson(res, 404, { error: `未找到样例压缩包：${SAMPLE_ZIP_PATH}` });
+      }
+      const targets = [
+        { key: 'ring', entry: '新建文件夹\\拼版素材\\微信图片_20261217171736_155_31.png', outName: 'ring.png' },
+        { key: 'm1', slot: 'main', name: '五角星白钻', entry: '新建文件夹\\拼版素材\\主件\\主件 (1).png', outName: 'm1.png' },
+        { key: 'm2', slot: 'main', name: '风筝菱形钻', entry: '新建文件夹\\拼版素材\\主件\\主件 (2).png', outName: 'm2.png' },
+        { key: 'm3', slot: 'main', name: '蓝心四瓣花', entry: '新建文件夹\\拼版素材\\主件\\主件 (3).png', outName: 'm3.png' },
+        { key: 'm4', slot: 'main', name: '圆形粉钻', entry: '新建文件夹\\拼版素材\\主件\\主件 (4).png', outName: 'm4.png' },
+        { key: 'm5', slot: 'main', name: '公主方白钻', entry: '新建文件夹\\拼版素材\\主件\\主件 (5).png', outName: 'm5.png' },
+        { key: 'b1', slot: 'mid', name: '雪花粉钻爱心', entry: '新建文件夹\\拼版素材\\B件\\b (1).png', outName: 'b1.png' },
+        { key: 'b2', slot: 'mid', name: '圆钻双环', entry: '新建文件夹\\拼版素材\\B件\\b (2).png', outName: 'b2.png' },
+        { key: 'c1', slot: 'bottom', name: '极简镂空条', entry: '新建文件夹\\拼版素材\\C件\\C (1).png', outName: 'c1.png' },
+        { key: 'c2', slot: 'bottom', name: '切面水滴钻', entry: '新建文件夹\\拼版素材\\C件\\C (2).png', outName: 'c2.png' },
+        { key: 'c3', slot: 'bottom', name: '蓝紫圆钻', entry: '新建文件夹\\拼版素材\\C件\\C (3).png', outName: 'c3.png' },
+        { key: 'c4', slot: 'bottom', name: '黑心四瓣花', entry: '新建文件夹\\拼版素材\\C件\\C (4).png', outName: 'c4.png' },
+        { key: 'c5', slot: 'bottom', name: '哥特剑十字', entry: '新建文件夹\\拼版素材\\C件\\C (5).png', outName: 'c5.png' }
+      ];
+      const files = extractZipEntriesToMap(SAMPLE_ZIP_PATH, targets);
+      store.state.pinbanParts = store.state.pinbanParts || { main: [], mid: [], bottom: [], ringFile: '', ringUrl: '' };
+      const pb = store.state.pinbanParts;
+      let added = 0;
+
+      if (files.ring && !pb.ringUrl) {
+        const saved = saveBufferToDir(UPLOADS_DIR, files.ring, '.png', 'pb_ring');
+        pb.ringFile = saved.filename;
+        pb.ringUrl = `/files/uploads/${saved.filename}`;
+        added++;
+      }
+      for (const t of targets) {
+        if (!t.slot || !files[t.key]) continue;
+        if ((pb[t.slot] || []).some(x => x.name === t.name)) continue;
+        const saved = saveBufferToDir(UPLOADS_DIR, files[t.key], '.png', `pb_${t.slot}`);
+        pb[t.slot].push({
+          id: `${t.slot}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: t.name,
+          file: saved.filename,
+          url: `/files/uploads/${saved.filename}`
+        });
+        added++;
+      }
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, added, parts: pb });
+    }
+
+    if (method === 'POST' && pathname === '/api/pinban/parts') {
+      const body = await readJsonBody(req);
+      const slot = ['main', 'mid', 'bottom', 'ring'].includes(body.slot) ? body.slot : 'main';
+      const items = Array.isArray(body.items) ? body.items : (body.dataUrl ? [body] : []);
+      store.state.pinbanParts = store.state.pinbanParts || { main: [], mid: [], bottom: [], ringFile: '', ringUrl: '' };
+      const pb = store.state.pinbanParts;
+      const created = [];
+
+      for (const item of items) {
+        if (!item.dataUrl) continue;
+        const saved = saveDataUrlToDir(UPLOADS_DIR, item.dataUrl, item.filename || 'part.png', `pb_${slot}`);
+        if (slot === 'ring') {
+          pb.ringFile = saved.filename;
+          pb.ringUrl = `/files/uploads/${saved.filename}`;
+          created.push({ slot: 'ring', url: pb.ringUrl });
+        } else {
+          const name = String(item.name || item.filename || '零件').replace(/\.[^.]+$/, '').trim().slice(0, 20) || '零件';
+          const part = {
+            id: `${slot}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            file: saved.filename,
+            url: `/files/uploads/${saved.filename}`
+          };
+          pb[slot] = pb[slot] || [];
+          pb[slot].push(part);
+          created.push(part);
+        }
+      }
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, created, parts: pb });
+    }
+
+    const pbPartDelMatch = /^\/api\/pinban\/parts\/(main|mid|bottom)\/([^/]+)$/.exec(pathname);
+    if (pbPartDelMatch && method === 'DELETE') {
+      const [, slot, id] = pbPartDelMatch;
+      if (store.state.pinbanParts?.[slot]) {
+        store.state.pinbanParts[slot] = store.state.pinbanParts[slot].filter(x => x.id !== id);
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // Static route BEFORE regex!
+    if (method === 'POST' && pathname === '/api/pinban/items/generate') {
+      const body = await readJsonBody(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      return sendJson(res, 200, { ok: true, ...queue.enqueuePinbanItems(items) });
+    }
+
+    if (method === 'POST' && pathname === '/api/pinban/items') {
+      const body = await readJsonBody(req);
+      const list = Array.isArray(body.items) ? body.items : [body];
+      store.state.pinbanItems = store.state.pinbanItems || [];
+      const pb = store.state.pinbanParts || {};
+      const created = [];
+
+      for (const spec of list) {
+        const m = (pb.main || []).find(x => x.id === spec.mId);
+        const b = spec.bId && spec.bId !== 'none' ? (pb.mid || []).find(x => x.id === spec.bId) : null;
+        const c = (pb.bottom || []).find(x => x.id === spec.cId);
+        if (!m || !c) continue;
+        const id = 'PB' + String(store.state.nextPinbanSeq++).padStart(2, '0');
+        const label = [m.name, b ? b.name : null, c.name].filter(Boolean).join(' + ');
+        let draftFile = '';
+        let draftUrl = '';
+        if (spec.draftDataUrl) {
+          const savedDraft = saveDataUrlToDir(UPLOADS_DIR, spec.draftDataUrl, `${id}_draft.png`, 'pbdraft');
+          draftFile = savedDraft.filename;
+          draftUrl = `/files/uploads/${savedDraft.filename}`;
+        }
+        const item = {
+          id,
+          label,
+          mId: m.id,
+          bId: b ? b.id : 'none',
+          cId: c.id,
+          mName: m.name,
+          bName: b ? b.name : '',
+          cName: c.name,
+          mUrl: m.url,
+          bUrl: b ? b.url : '',
+          cUrl: c.url,
+          draftFile,
+          draftUrl,
+          joint1: ['direct', 'oval', 'vert'].includes(spec.joint1) ? spec.joint1 : 'direct',
+          joint2: ['direct', 'oval', 'vert'].includes(spec.joint2) ? spec.joint2 : 'vert',
+          tightness: Number.isFinite(Number(spec.tightness)) ? Number(spec.tightness) : 0,
+          metal: String(spec.metal || '银色').slice(0, 16),
+          scale: Math.max(70, Math.min(130, Number(spec.scale) || 100)),
+          status: 'idle',
+          errorMsg: '',
+          deleted: false,
+          versions: [],
+          activeVer: 0,
+          comments: []
+        };
+        store.state.pinbanItems.unshift(item);
+        created.push(item);
+      }
+
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      if (body.autoRun && created.length) {
+        queue.enqueuePinbanItems(created.map(it => ({ id: it.id })));
+      }
+      return sendJson(res, 200, { ok: true, created });
+    }
+
+    const pbToRecolorMatch = /^\/api\/pinban\/items\/([^/]+)\/to-recolor$/.exec(pathname);
+    if (pbToRecolorMatch && method === 'POST') {
+      const it = (store.state.pinbanItems || []).find(x => x.id === pbToRecolorMatch[1]);
+      if (!it || !it.versions?.length) return sendJson(res, 404, { error: '该拼版项尚无成图' });
+      const v = it.versions[it.activeVer] || it.versions[it.versions.length - 1];
+      const srcPath = store.getFilePathFromUrl(v.url);
+      if (!srcPath || !fs.existsSync(srcPath)) return sendJson(res, 404, { error: '源文件缺失' });
+      const buf = fs.readFileSync(srcPath);
+      const saved = saveBufferToDir(UPLOADS_DIR, buf, path.extname(srcPath) || '.png', 'rcprod');
+      const id = 'RC' + String(store.state.nextRecolorProdSeq++).padStart(2, '0');
+      const prod = {
+        id,
+        name: (it.label || it.id).slice(0, 24),
+        file: saved.filename,
+        url: `/files/uploads/${saved.filename}`,
+        zones: [],
+        metalZones: [],
+        detectStatus: 'idle',
+        detectError: ''
+      };
+      store.state.recolorProducts = store.state.recolorProducts || [];
+      store.state.recolorProducts.unshift(prod);
+      store.ensureRecolorCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, product: prod });
+    }
+
+    const pbToSceneMatch = /^\/api\/pinban\/items\/([^/]+)\/to-scene$/.exec(pathname);
+    if (pbToSceneMatch && method === 'POST') {
+      const it = (store.state.pinbanItems || []).find(x => x.id === pbToSceneMatch[1]);
+      if (!it || !it.versions?.length) return sendJson(res, 404, { error: '该拼版项尚无成图' });
+      const v = it.versions[it.activeVer] || it.versions[it.versions.length - 1];
+      const srcPath = store.getFilePathFromUrl(v.url);
+      if (!srcPath || !fs.existsSync(srcPath)) return sendJson(res, 404, { error: '源文件缺失' });
+      const buf = fs.readFileSync(srcPath);
+      const saved = saveBufferToDir(UPLOADS_DIR, buf, path.extname(srcPath) || '.png', 'prod');
+      const id = 'P' + String(store.state.nextProdSeq++).padStart(2, '0');
+      const prod = {
+        id,
+        name: (it.label || it.id).slice(0, 24),
+        file: saved.filename,
+        url: `/files/uploads/${saved.filename}`,
+        whiteBg: null, whiteBgStatus: 'idle', whiteBgError: '', whiteBgComments: []
+      };
+      store.state.products.unshift(prod);
+      store.ensureCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, product: prod });
+    }
+
+    const pbItemMatch = /^\/api\/pinban\/items\/([^/]+)$/.exec(pathname);
+    if (pbItemMatch) {
+      const id = pbItemMatch[1];
+      const it = (store.state.pinbanItems || []).find(x => x.id === id);
+      if (!it) return sendJson(res, 404, { error: '拼版任务不存在' });
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.deleted !== undefined) it.deleted = Boolean(body.deleted);
+        if (body.activeVer !== undefined) {
+          const idx = Number(body.activeVer);
+          if (idx >= 0 && idx < (it.versions || []).length) it.activeVer = idx;
+        }
+        if (body.removeCommentIdx !== undefined) {
+          const idx = Number(body.removeCommentIdx);
+          if (idx >= 0 && idx < (it.comments || []).length) it.comments.splice(idx, 1);
+        }
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, item: it });
+      }
+      if (method === 'DELETE') {
+        store.state.pinbanItems = (store.state.pinbanItems || []).filter(x => x.id !== id);
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    // 11d. Batch Recolor & Electroplating (批量换色) API Routes
+    if (method === 'POST' && pathname === '/api/recolor/seed-samples') {
+      if (!fs.existsSync(SAMPLE_ZIP_PATH)) {
+        return sendJson(res, 404, { error: `未找到样例压缩包：${SAMPLE_ZIP_PATH}` });
+      }
+      const targets = [
+        { key: 'rc1', name: '四瓣花耳扣', entry: '新建文件夹\\换色\\例子1\\原版.png', outName: 'rc1.png' },
+        { key: 'rc2', name: '蛇形方钻耳钉', entry: '新建文件夹\\换色\\例子2\\微信图片_20261217180826_182_31.png', outName: 'rc2.png' }
+      ];
+      const files = extractZipEntriesToMap(SAMPLE_ZIP_PATH, targets);
+      store.state.recolorProducts = store.state.recolorProducts || [];
+      const created = [];
+      for (const t of targets) {
+        if (!files[t.key]) continue;
+        if (store.state.recolorProducts.some(x => x.name === t.name)) continue;
+        const saved = saveBufferToDir(UPLOADS_DIR, files[t.key], '.png', 'rcprod');
+        const id = 'RC' + String(store.state.nextRecolorProdSeq++).padStart(2, '0');
+        const prod = {
+          id,
+          name: t.name,
+          file: saved.filename,
+          url: `/files/uploads/${saved.filename}`,
+          zones: [],
+          metalZones: [],
+          detectStatus: 'idle',
+          detectError: ''
+        };
+        store.state.recolorProducts.push(prod);
+        created.push(prod);
+      }
+      store.ensureRecolorCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, created });
+    }
+
+    if (method === 'POST' && pathname === '/api/recolor/products') {
+      const body = await readJsonBody(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      store.state.recolorProducts = store.state.recolorProducts || [];
+      const created = [];
+      for (const item of items) {
+        if (!item.dataUrl) continue;
+        const saved = saveDataUrlToDir(UPLOADS_DIR, item.dataUrl, item.filename || 'recolor.png', 'rcprod');
+        const id = 'RC' + String(store.state.nextRecolorProdSeq++).padStart(2, '0');
+        const name = String(item.name || item.filename || id).replace(/\.[^.]+$/, '').trim().slice(0, 24) || id;
+        const prod = {
+          id,
+          name,
+          file: saved.filename,
+          url: `/files/uploads/${saved.filename}`,
+          zones: [],
+          metalZones: [],
+          detectStatus: 'idle',
+          detectError: ''
+        };
+        store.state.recolorProducts.push(prod);
+        created.push(prod);
+      }
+      store.ensureRecolorCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, created });
+    }
+
+    const rcProdDetectMatch = /^\/api\/recolor\/products\/([^/]+)\/detect$/.exec(pathname);
+    if (rcProdDetectMatch && method === 'POST') {
+      return sendJson(res, 200, queue.detectRecolorProductZones(rcProdDetectMatch[1]));
+    }
+
+    const rcProdMatch = /^\/api\/recolor\/products\/([^/]+)$/.exec(pathname);
+    if (rcProdMatch) {
+      const id = rcProdMatch[1];
+      const prod = (store.state.recolorProducts || []).find(x => x.id === id);
+      if (!prod) return sendJson(res, 404, { error: '换色产品不存在' });
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.name !== undefined && String(body.name).trim()) prod.name = String(body.name).trim().slice(0, 24);
+        if (Array.isArray(body.zones)) prod.zones = body.zones;
+        if (Array.isArray(body.metalZones)) prod.metalZones = body.metalZones;
+        if (Array.isArray(body.metalPaths)) prod.metalPaths = body.metalPaths;
+        if (body.dataUrl) {
+          const saved = saveDataUrlToDir(UPLOADS_DIR, body.dataUrl, body.filename || 'rcprod.png', 'rcprod');
+          prod.file = saved.filename;
+          prod.url = `/files/uploads/${saved.filename}`;
+        }
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true, product: prod });
+      }
+      if (method === 'DELETE') {
+        store.state.recolorProducts = (store.state.recolorProducts || []).filter(x => x.id !== id);
+        for (const k of Object.keys(store.state.recolorCells || {})) {
+          if (store.state.recolorCells[k].productId === id) delete store.state.recolorCells[k];
+        }
+        store.save();
+        broadcast({ type: 'state', stats: queue.getStats() });
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/recolor/cols') {
+      const body = await readJsonBody(req);
+      store.state.recolorCols = store.state.recolorCols || [];
+      const id = 'RCC_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+      let guideFile = '';
+      let guideUrl = '';
+      if (body.guideDataUrl) {
+        const saved = saveDataUrlToDir(UPLOADS_DIR, body.guideDataUrl, 'rc_guide.png', 'rcguide');
+        guideFile = saved.filename;
+        guideUrl = `/files/uploads/${saved.filename}`;
+      }
+      const col = {
+        id,
+        name: String(body.name || '自定义配色').trim().slice(0, 26),
+        metalLabel: String(body.metalLabel || '原电镀').slice(0, 24),
+        metalSw: String(body.metalSw || 'sw-silver'),
+        dots: Array.isArray(body.dots) ? body.dots.slice(0, 6) : [],
+        multiOnly: Boolean(body.multiOnly),
+        guideFile,
+        guideUrl,
+        recipe: body.recipe || { metal: { isKeep: true }, gem: { isKeep: true }, rule: 'all' }
+      };
+      if (body.prepend) store.state.recolorCols.unshift(col);
+      else store.state.recolorCols.push(col);
+      store.ensureRecolorCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, col });
+    }
+
+    const rcColMatch = /^\/api\/recolor\/cols\/([^/]+)$/.exec(pathname);
+    if (rcColMatch && method === 'DELETE') {
+      const id = rcColMatch[1];
+      store.state.recolorCols = (store.state.recolorCols || []).filter(x => x.id !== id);
+      for (const k of Object.keys(store.state.recolorCells || {})) {
+        if (store.state.recolorCells[k].colId === id) delete store.state.recolorCells[k];
+      }
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && pathname === '/api/recolor/templates') {
+      const body = await readJsonBody(req);
+      store.state.recolorTemplates = store.state.recolorTemplates || [];
+      const tpl = {
+        id: 'RCT_' + Date.now(),
+        name: String(body.name || '我的配色模板').trim().slice(0, 24),
+        metalLabel: String(body.metalLabel || '原电镀').slice(0, 24),
+        metalSw: String(body.metalSw || 'sw-silver'),
+        dots: Array.isArray(body.dots) ? body.dots.slice(0, 6) : [],
+        multiOnly: Boolean(body.multiOnly),
+        recipe: body.recipe || {}
+      };
+      store.state.recolorTemplates.unshift(tpl);
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, template: tpl });
+    }
+
+    const rcTplMatch = /^\/api\/recolor\/templates\/([^/]+)$/.exec(pathname);
+    if (rcTplMatch && method === 'DELETE') {
+      const id = rcTplMatch[1];
+      store.state.recolorTemplates = (store.state.recolorTemplates || []).filter(x => x.id !== id);
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'POST' && pathname === '/api/recolor/generate') {
+      const body = await readJsonBody(req);
+      const items = Array.isArray(body.items) ? body.items : [];
+      return sendJson(res, 200, { ok: true, ...queue.enqueueRecolorCells(items) });
+    }
+
+    const rcCellToSceneMatch = /^\/api\/recolor\/cells\/([^/]+)\/to-scene$/.exec(pathname);
+    if (rcCellToSceneMatch && method === 'POST') {
+      const cell = store.state.recolorCells?.[rcCellToSceneMatch[1]];
+      if (!cell || !cell.versions?.length) return sendJson(res, 404, { error: '该换色格尚无成图' });
+      const v = cell.versions[cell.activeVer] || cell.versions[cell.versions.length - 1];
+      const srcPath = store.getFilePathFromUrl(v.url);
+      if (!srcPath || !fs.existsSync(srcPath)) return sendJson(res, 404, { error: '源文件缺失' });
+      const prod = (store.state.recolorProducts || []).find(x => x.id === cell.productId);
+      const col = (store.state.recolorCols || []).find(x => x.id === cell.colId);
+      const buf = fs.readFileSync(srcPath);
+      const saved = saveBufferToDir(UPLOADS_DIR, buf, path.extname(srcPath) || '.png', 'prod');
+      const id = 'P' + String(store.state.nextProdSeq++).padStart(2, '0');
+      const newProd = {
+        id,
+        name: `${prod?.name || cell.productId}_${col?.name || ''}`.slice(0, 24),
+        file: saved.filename,
+        url: `/files/uploads/${saved.filename}`,
+        whiteBg: null, whiteBgStatus: 'idle', whiteBgError: '', whiteBgComments: []
+      };
+      store.state.products.unshift(newProd);
+      store.ensureCells();
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, product: newProd });
+    }
+
+    const rcCellMatch = /^\/api\/recolor\/cells\/([^/]+)$/.exec(pathname);
+    if (rcCellMatch && method === 'PATCH') {
+      const key = rcCellMatch[1];
+      const cell = store.state.recolorCells?.[key];
+      if (!cell) return sendJson(res, 404, { error: '换色格不存在' });
+      const body = await readJsonBody(req);
+      if (body.deleted !== undefined) cell.deleted = Boolean(body.deleted);
+      if (body.activeVer !== undefined) {
+        const idx = Number(body.activeVer);
+        if (idx >= 0 && idx < (cell.versions || []).length) cell.activeVer = idx;
+      }
+      if (body.removeCommentIdx !== undefined) {
+        const idx = Number(body.removeCommentIdx);
+        if (idx >= 0 && idx < (cell.comments || []).length) cell.comments.splice(idx, 1);
+      }
+      store.save();
+      broadcast({ type: 'state', stats: queue.getStats() });
+      return sendJson(res, 200, { ok: true, cell });
     }
 
     const zipMatch = /^\/api\/export-zip\/([^/]+)$/.exec(pathname);

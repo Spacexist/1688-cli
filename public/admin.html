@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>后台管理 — 换场景工作台</title>
+  <title>后台管理 — 恒光饰品</title>
+  <link rel="icon" href="/icons/icon-32.png?v=hg-1" type="image/png" sizes="32x32" />
   <link rel="stylesheet" href="/admin.css" />
 </head>
 <body>
@@ -20,8 +21,9 @@
 
   <header class="topbar">
     <div class="topbar-left">
+      <img src="/icons/icon-128.png?v=hg-1" alt="恒光饰品" width="24" height="24" style="width:24px;height:24px;border-radius:999px;background:rgba(255,255,255,0.06);padding:2px;object-fit:contain;flex-shrink:0;" />
+      <span class="brand-title">恒光饰品 · 后台控制中心</span>
       <span class="brand-dot" id="liveDot"></span>
-      <span class="brand-title">后台控制中心</span>
       <span class="env-tag" id="envTag">-</span>
     </div>
     <div class="topbar-right">
@@ -154,10 +156,10 @@
       </section>
     </div>
 
-    <!-- 全部 4 套系统提示词热编辑（后台统一管理） -->
+    <!-- 全部 7 套系统提示词热编辑（后台统一管理） -->
     <section class="panel">
       <div class="panel-head">
-        <span>系统提示词管理（后端热生效 · 不用改代码）</span>
+        <span>系统提示词管理（全部 7 套 · 后端热生效）</span>
         <div style="display:flex;gap:6px;">
           <button class="btn btn-sm" id="btnResetPrompts">恢复全部默认</button>
           <button class="btn btn-sm btn-primary" id="btnSavePrompts">保存提示词</button>
@@ -180,6 +182,18 @@
           <div class="field-group">
             <label class="field-label">4. SKU 拆单生图提示词（支持 {{position}} {{desc}} {{unit}}）</label>
             <textarea id="promptSkuSplit" class="field-textarea"></textarea>
+          </div>
+          <div class="field-group">
+            <label class="field-label">5. 配件拼版默认提示词（支持 {{partsDesc}} {{metal}} {{scale}}）</label>
+            <textarea id="promptPinban" class="field-textarea"></textarea>
+          </div>
+          <div class="field-group">
+            <label class="field-label">6. DeepSeek 换色识位提示词（识别宝石位 + 电镀位 JSON）</label>
+            <textarea id="promptRecolorDetect" class="field-textarea"></textarea>
+          </div>
+          <div class="field-group" style="grid-column:1 / -1;">
+            <label class="field-label">7. 批量换色与电镀生图提示词（支持 {{metalInstruction}} {{gemInstruction}}）</label>
+            <textarea id="promptRecolorGen" class="field-textarea"></textarea>
           </div>
         </div>
       </div>

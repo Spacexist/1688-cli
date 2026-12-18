@@ -307,6 +307,107 @@ export async function analyzeSkuWithDeepSeek({ imagePath, prompt, signal }) {
   return { total: items.length, items };
 }
 
+/**
+ * Call DeepSeek-V4.1-Flash (`deepseek-flash`) vision multimodal API to locate every
+ * independent gemstone & metal plating zone on a white-bg jewelry photo -> strict JSON Schema.
+ */
+export async function detectRecolorZonesWithDeepSeek({ imagePath, prompt, signal }) {
+  const cfg = loadConfig();
+  if (!cfg.deepseekApiKey) {
+    throw new Error('尚未配置 DeepSeek API Key，请先到「后台」填写');
+  }
+  if (!fs.existsSync(imagePath)) {
+    throw new Error(`产品白底图不存在：${path.basename(imagePath)}`);
+  }
+
+  const dataUrl = await fileToApiDataUrl(imagePath, 1024);
+  const basePayload = {
+    model: cfg.deepseekModel || 'deepseek-flash',
+    temperature: 0.1,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: dataUrl } }
+        ]
+      }
+    ]
+  };
+
+  async function doCall(useJsonMode) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('DeepSeek 识位超时')), 90000);
+    const onAbort = () => controller.abort(new Error('任务已手动取消'));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const payload = useJsonMode ? { ...basePayload, response_format: { type: 'json_object' } } : basePayload;
+      const resp = await fetch(cfg.deepseekUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${cfg.deepseekApiKey}`
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      const rawText = await resp.text();
+      if (!resp.ok) {
+        let detail = rawText.slice(0, 220);
+        try { const j = JSON.parse(rawText); detail = j?.error?.message || j?.message || detail; } catch {}
+        const err = new Error(`DeepSeek HTTP ${resp.status}: ${detail}`);
+        err.status = resp.status;
+        throw err;
+      }
+      const data = JSON.parse(rawText);
+      const content = data?.choices?.[0]?.message?.content;
+      const textContent = Array.isArray(content) ? content.map(p => p?.text || '').join('\n') : String(content || '');
+      return parseJsonObjectLoose(textContent);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  let parsed;
+  try {
+    parsed = await doCall(true);
+  } catch (err) {
+    if (err.status === 400 && !signal?.aborted) parsed = await doCall(false);
+    else throw err;
+  }
+
+  const clampPct = (v, fb = 50) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fb;
+    return Math.max(5, Math.min(95, Math.round(n)));
+  };
+
+  const rawGems = Array.isArray(parsed?.gemZones) ? parsed.gemZones : (Array.isArray(parsed?.gems) ? parsed.gems : []);
+  const rawMetals = Array.isArray(parsed?.metalZones) ? parsed.metalZones : (Array.isArray(parsed?.metals) ? parsed.metals : []);
+
+  const zones = rawGems.slice(0, 16).map((z, idx) => ({
+    id: `G${idx + 1}`,
+    label: String(z.label || `#${idx + 1}`).trim().slice(0, 12),
+    position: String(z.position || z.label || `宝石#${idx + 1}`).trim().slice(0, 48),
+    shape: String(z.shape || '').trim().slice(0, 24),
+    current: String(z.current || '原色').trim().slice(0, 20),
+    x: clampPct(z.x, 50),
+    y: clampPct(z.y, 50)
+  }));
+
+  const metalZones = rawMetals.slice(0, 6).map((m, idx) => ({
+    id: `M${idx + 1}`,
+    label: String(m.label || `金属${idx + 1}`).trim().slice(0, 12),
+    position: String(m.position || m.label || `金属区#${idx + 1}`).trim().slice(0, 48),
+    current: String(m.current || '原电镀').trim().slice(0, 20),
+    x: clampPct(m.x, 38),
+    y: clampPct(m.y, 24)
+  }));
+
+  return { zones, metalZones };
+}
+
 export async function testDeepSeekConnectivity() {
   const cfg = loadConfig();
   if (!cfg.deepseekApiKey) throw new Error('未填写 DeepSeek API Key');

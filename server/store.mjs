@@ -185,6 +185,57 @@ export function getDirSizeBytes(dir) {
   return { bytes: total, files };
 }
 
+export const DEFAULT_RECOLOR_COLS = [
+  {
+    id: 'RC_PINK', name: '全粉钻', metalLabel: '银色', metalSw: 'sw-silver', dots: ['#f9a8d4'], multiOnly: false,
+    recipe: { metal: { isKeep: true }, gem: { name: '浅粉钻', hex: '#f9a8d4', mat: '锆石' }, rule: 'all' }
+  },
+  {
+    id: 'RC_ICE', name: '全冰蓝钻', metalLabel: '银色', metalSw: 'sw-silver', dots: ['#7dd3fc'], multiOnly: false,
+    recipe: { metal: { isKeep: true }, gem: { name: '冰蓝钻', hex: '#7dd3fc', mat: '锆石' }, rule: 'all' }
+  },
+  {
+    id: 'RC_TURQ', name: '蛋面松石', metalLabel: '银色', metalSw: 'sw-silver', dots: ['#22d3ee'], multiOnly: false,
+    recipe: { metal: { isKeep: true }, gem: { name: '绿松石蓝', hex: '#22d3ee', mat: '蛋面' }, rule: 'all' }
+  },
+  {
+    id: 'RC_GOLD_W', name: '18K金+白钻', metalLabel: '18K金', metalSw: 'sw-gold', dots: ['#f4f4f5'], multiOnly: false,
+    recipe: { metal: { name: '18K金', hex: '#e5b849', finish: '镜面抛光' }, gem: { isKeep: true }, rule: 'all' }
+  },
+  {
+    id: 'RC_GOLD_P', name: '18K金+粉钻', metalLabel: '18K金', metalSw: 'sw-gold', dots: ['#f9a8d4'], multiOnly: false,
+    recipe: { metal: { name: '18K金', hex: '#e5b849', finish: '镜面抛光' }, gem: { name: '浅粉钻', hex: '#f9a8d4', mat: '锆石' }, rule: 'all' }
+  },
+  {
+    id: 'RC_BLK_R', name: '枪黑+红钻', metalLabel: '枪黑色', metalSw: 'sw-black', dots: ['#dc2626'], multiOnly: false,
+    recipe: { metal: { name: '枪黑色', hex: '#27272a', finish: '镜面抛光' }, gem: { name: '红宝石', hex: '#dc2626', mat: '锆石' }, rule: 'all' }
+  },
+  {
+    id: 'RC_PGRAD', name: '粉白玫红渐变', metalLabel: '银色', metalSw: 'sw-silver', dots: ['#f4f4f5', '#f9a8d4', '#ec4899'], multiOnly: true,
+    recipe: {
+      metal: { isKeep: true }, rule: 'grad', mat: '锆石',
+      palette: [
+        { name: '浅粉钻', hex: '#f9a8d4', mat: '锆石' },
+        { name: '透明白钻', hex: '#f4f4f5', mat: '锆石' },
+        { name: '玫红钻', hex: '#ec4899', mat: '锆石' },
+        { name: '浅粉钻', hex: '#f9a8d4', mat: '锆石' }
+      ]
+    }
+  },
+  {
+    id: 'RC_FOUR', name: '四色多巴胺', metalLabel: '银色', metalSw: 'sw-silver', dots: ['#f9a8d4', '#a3e635', '#7dd3fc', '#f4f4f5'], multiOnly: true,
+    recipe: {
+      metal: { isKeep: true }, rule: 'contrast', mat: '锆石',
+      palette: [
+        { name: '浅粉钻', hex: '#f9a8d4', mat: '锆石' },
+        { name: '橄榄绿钻', hex: '#a3e635', mat: '锆石' },
+        { name: '天蓝钻', hex: '#7dd3fc', mat: '锆石' },
+        { name: '透明白钻', hex: '#f4f4f5', mat: '锆石' }
+      ]
+    }
+  }
+];
+
 export class WorkspaceStore {
   constructor() {
     this.state = this.loadOrInit();
@@ -199,9 +250,17 @@ export class WorkspaceStore {
       cells: {},
       customTemplates: [],
       skuGroups: [],
+      pinbanParts: { main: [], mid: [], bottom: [], ringFile: '', ringUrl: '' },
+      pinbanItems: [],
+      recolorProducts: [],
+      recolorCols: JSON.parse(JSON.stringify(DEFAULT_RECOLOR_COLS)),
+      recolorCells: {},
+      recolorTemplates: [],
       nextProdSeq: 1,
       nextSceneSeq: 1,
-      nextSkuGroupSeq: 1
+      nextSkuGroupSeq: 1,
+      nextPinbanSeq: 1,
+      nextRecolorProdSeq: 1
     };
   }
 
@@ -284,6 +343,37 @@ export class WorkspaceStore {
         }
         state.skuGroups = dedupedGroups;
 
+        // Crash recovery for Pinban & Recolor modules
+        state.pinbanParts = { main: [], mid: [], bottom: [], ringFile: '', ringUrl: '', ...(state.pinbanParts || {}) };
+        for (const it of state.pinbanItems || []) {
+          if (it.status === 'running' || it.status === 'queued') {
+            it.status = it.versions?.length ? 'done' : 'failed';
+            it.errorMsg = it.versions?.length ? '' : '服务重启中断，请点重跑';
+          }
+          delete it.startedAt;
+          delete it.attempt;
+        }
+        if (!Array.isArray(state.recolorCols) || !state.recolorCols.length) {
+          state.recolorCols = JSON.parse(JSON.stringify(DEFAULT_RECOLOR_COLS));
+          migrated = true;
+        }
+        for (const rp of state.recolorProducts || []) {
+          if (rp.detectStatus === 'analyzing') {
+            rp.detectStatus = 'idle';
+            rp.detectError = '服务重启中断，请重试 AI 识位';
+          }
+          if (!Array.isArray(rp.zones)) rp.zones = [];
+          if (!Array.isArray(rp.metalZones)) rp.metalZones = [];
+        }
+        for (const rc of Object.values(state.recolorCells || {})) {
+          if (rc.status === 'running' || rc.status === 'queued') {
+            rc.status = rc.versions?.length ? 'done' : 'failed';
+            rc.errorMsg = rc.versions?.length ? '' : '服务重启中断，请点重跑';
+          }
+          delete rc.startedAt;
+          delete rc.attempt;
+        }
+
         if (migrated) {
           this.state = state;
           this.save();
@@ -354,6 +444,22 @@ export class WorkspaceStore {
         if (!this.state.cells[key]) {
           this.state.cells[key] = {
             key, productId: p.id, sceneId: s.id,
+            status: 'idle', errorMsg: '', deleted: false,
+            versions: [], activeVer: 0, comments: []
+          };
+        }
+      }
+    }
+  }
+
+  ensureRecolorCells() {
+    this.state.recolorCells = this.state.recolorCells || {};
+    for (const p of this.state.recolorProducts || []) {
+      for (const col of this.state.recolorCols || []) {
+        const key = `${p.id}_${col.id}`;
+        if (!this.state.recolorCells[key]) {
+          this.state.recolorCells[key] = {
+            key, productId: p.id, colId: col.id,
             status: 'idle', errorMsg: '', deleted: false,
             versions: [], activeVer: 0, comments: []
           };

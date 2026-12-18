@@ -86,13 +86,25 @@ function renderOverview(d) {
       document.getElementById('promptWhiteBg').value = c.prompts.whiteBg || '';
       document.getElementById('promptSkuAnalyze').value = c.prompts.skuAnalyze || '';
       document.getElementById('promptSkuSplit').value = c.prompts.skuSplit || '';
+      document.getElementById('promptPinban').value = c.prompts.pinban || '';
+      document.getElementById('promptRecolorDetect').value = c.prompts.recolorDetect || '';
+      document.getElementById('promptRecolorGen').value = c.prompts.recolorGen || '';
     }
   }
   document.getElementById('keyMask').textContent = c.apiKeyMasked || '未填写';
   document.getElementById('dsKeyMask').textContent = c.deepseekKeyMasked || '未填写';
   document.getElementById('pwdState').textContent = c.hasAdminPassword ? '已开启密码保护' : '未设（本地开放）';
 
-  const kindLabel = (k) => k === 'whitebg' ? '白底图' : (k === 'sku_item' ? 'SKU拆单' : (k === 'sku_analyze' ? 'DeepSeek识图' : '换场景'));
+  const kindMap = {
+    scene: '换场景',
+    whitebg: '白底图',
+    sku_analyze: 'DeepSeek识图',
+    sku_item: 'SKU拆单',
+    pinban: '配件拼版',
+    recolor_detect: 'DeepSeek识位',
+    recolor: '批量换色'
+  };
+  const kindLabel = (k) => kindMap[k] || k || '换场景';
 
   // Active & Queued table
   const activeBody = document.getElementById('activeBody');
@@ -233,16 +245,19 @@ document.getElementById('btnSavePrompts').onclick = async () => {
         scene: document.getElementById('promptScene').value,
         whiteBg: document.getElementById('promptWhiteBg').value,
         skuAnalyze: document.getElementById('promptSkuAnalyze').value,
-        skuSplit: document.getElementById('promptSkuSplit').value
+        skuSplit: document.getElementById('promptSkuSplit').value,
+        pinban: document.getElementById('promptPinban').value,
+        recolorDetect: document.getElementById('promptRecolorDetect').value,
+        recolorGen: document.getElementById('promptRecolorGen').value
       }
     });
-    showToast('4 套提示词已保存并立即生效');
+    showToast('7 套提示词已保存并立即生效');
     refresh();
   } catch (e) { showToast(e.message); }
 };
 
 document.getElementById('btnResetPrompts').onclick = async () => {
-  if (!confirm('确认将 4 套提示词全部恢复为默认模板？')) return;
+  if (!confirm('确认将全部 7 套提示词恢复为默认模板？')) return;
   try {
     const res = await api('/api/admin/config', 'POST', { resetPrompts: true });
     const p = res.config.prompts;
@@ -250,6 +265,9 @@ document.getElementById('btnResetPrompts').onclick = async () => {
     document.getElementById('promptWhiteBg').value = p.whiteBg || '';
     document.getElementById('promptSkuAnalyze').value = p.skuAnalyze || '';
     document.getElementById('promptSkuSplit').value = p.skuSplit || '';
+    document.getElementById('promptPinban').value = p.pinban || '';
+    document.getElementById('promptRecolorDetect').value = p.recolorDetect || '';
+    document.getElementById('promptRecolorGen').value = p.recolorGen || '';
     showToast('已恢复全部默认提示词');
     refresh();
   } catch (e) { showToast(e.message); }

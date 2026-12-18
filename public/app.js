@@ -1,4 +1,15 @@
 import { renderTemplateToDataUrl } from '/template-engine.js';
+import {
+  initStudioExtra,
+  renderPinbanWorkspace,
+  renderRecolorWorkspace,
+  syncRecolorModalIfOpen,
+  closeExtraModals,
+  handleRunAllPinban,
+  handleRunAllRecolor,
+  handleRetryFailedPinban,
+  handleRetryFailedRecolor
+} from '/studio-extra.js';
 
 const DL_ICON = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 const RING_R = 24;
@@ -232,7 +243,8 @@ function connectSSE() {
 
   // Safety fallback poll when queue or DeepSeek analysis is active
   setInterval(() => {
-    const analyzing = (ui.state?.skuGroups || []).some(g => g.status === 'analyzing');
+    const analyzing = (ui.state?.skuGroups || []).some(g => g.status === 'analyzing')
+      || (ui.state?.recolorProducts || []).some(p => p.detectStatus === 'analyzing');
     if (ui.stats?.isBusy || analyzing) fetchState().catch(() => {});
   }, 5000);
 
@@ -249,6 +261,16 @@ function connectSSE() {
       const { item } = findSkuItem(gid, iid);
       if (!item || item.status !== 'running') return;
       updateRingDom(wrap, item);
+    });
+    document.querySelectorAll('[data-ring-pb]').forEach(wrap => {
+      const it = (ui.state.pinbanItems || []).find(x => x.id === wrap.dataset.ringPb);
+      if (!it || it.status !== 'running') return;
+      updateRingDom(wrap, it);
+    });
+    document.querySelectorAll('[data-ring-rc]').forEach(wrap => {
+      const cell = ui.state.recolorCells?.[wrap.dataset.ringRc];
+      if (!cell || cell.status !== 'running') return;
+      updateRingDom(wrap, cell);
     });
     document.querySelectorAll('[data-ring-wb]').forEach(wrap => {
       const p = ui.state.products.find(x => x.id === wrap.dataset.ringWb);
@@ -280,23 +302,37 @@ function updateRingDom(wrap, obj) {
 function renderAll() {
   if (!ui.state) return;
   renderTopbar();
-  if (ui.mainTab === 'scene') {
-    document.getElementById('matrixScroll').style.display = 'block';
-    document.getElementById('skuScroll').style.display = 'none';
+  document.getElementById('pinbanScroll').style.display = ui.mainTab === 'pinban' ? 'block' : 'none';
+  document.getElementById('recolorScroll').style.display = ui.mainTab === 'recolor' ? 'block' : 'none';
+  document.getElementById('matrixScroll').style.display = ui.mainTab === 'scene' ? 'block' : 'none';
+  document.getElementById('skuScroll').style.display = ui.mainTab === 'sku' ? 'block' : 'none';
+
+  if (ui.mainTab === 'pinban') {
+    renderPinbanWorkspace();
+  } else if (ui.mainTab === 'recolor') {
+    renderRecolorWorkspace();
+  } else if (ui.mainTab === 'scene') {
     renderMatrix();
   } else {
-    document.getElementById('matrixScroll').style.display = 'none';
-    document.getElementById('skuScroll').style.display = 'block';
     renderSkuWorkspace();
   }
   renderDrawer();
+  syncRecolorModalIfOpen();
   if (ui.lb.open) renderLightbox();
 }
 
 function renderTopbar() {
+  const pbCount = (ui.state.pinbanItems || []).filter(x => !x.deleted).length;
+  const rcCount = (ui.state.recolorProducts || []).length;
   const skuGroupCount = (ui.state.skuGroups || []).length;
+
+  document.getElementById('navTabPinban').classList.toggle('active', ui.mainTab === 'pinban');
+  document.getElementById('navTabRecolor').classList.toggle('active', ui.mainTab === 'recolor');
   document.getElementById('navTabScene').classList.toggle('active', ui.mainTab === 'scene');
   document.getElementById('navTabSku').classList.toggle('active', ui.mainTab === 'sku');
+
+  document.getElementById('navTabPinban').textContent = pbCount ? `配件拼版 (${pbCount})` : '配件拼版';
+  document.getElementById('navTabRecolor').textContent = rcCount ? `批量换色 (${rcCount})` : '批量换色';
   document.getElementById('navTabSku').textContent = skuGroupCount ? `SKU 拆分 (${skuGroupCount})` : 'SKU 拆分';
 
   const sel = document.getElementById('presetSelect');
@@ -332,7 +368,19 @@ function renderTopbar() {
   const readySku = allSkuItems.filter(it => !it.deleted && it.status === 'done').length;
   const totalExportReady = readyMain + wbCount + readySku;
 
-  if (ui.mainTab === 'scene') {
+  if (ui.mainTab === 'pinban') {
+    const failedPb = (ui.state.pinbanItems || []).filter(x => !x.deleted && x.status === 'failed').length;
+    runBtn.textContent = ui.stats.isBusy ? `急停 (${ui.stats.queued})` : '一键跑拼版';
+    runBtn.className = ui.stats.isBusy ? 'btn btn-danger' : 'btn btn-primary';
+    retryBtn.style.display = failedPb > 0 ? 'inline-flex' : 'none';
+    retryBtn.textContent = `重跑失败 (${failedPb})`;
+  } else if (ui.mainTab === 'recolor') {
+    const failedRc = Object.values(ui.state.recolorCells || []).filter(c => !c.deleted && c.status === 'failed').length;
+    runBtn.textContent = ui.stats.isBusy ? `急停 (${ui.stats.queued})` : '一键全换色';
+    runBtn.className = ui.stats.isBusy ? 'btn btn-danger' : 'btn btn-primary';
+    retryBtn.style.display = failedRc > 0 ? 'inline-flex' : 'none';
+    retryBtn.textContent = `重跑失败 (${failedRc})`;
+  } else if (ui.mainTab === 'scene') {
     const failedCount = cells.filter(c => c.status === 'failed' && !c.deleted).length;
     runBtn.textContent = ui.stats.isBusy ? `急停 (${ui.stats.queued})` : '一键全跑';
     runBtn.className = ui.stats.isBusy ? 'btn btn-danger' : 'btn btn-primary';
@@ -349,8 +397,10 @@ function renderTopbar() {
 
   const drawer = document.getElementById('tplDrawer');
   const toggleBtn = document.getElementById('btnToggleDrawer');
-  drawer.classList.toggle('collapsed', !ui.drawerOpen);
-  toggleBtn.classList.toggle('active-drawer', ui.drawerOpen);
+  const allowDrawer = ui.mainTab === 'scene' || ui.mainTab === 'sku';
+  toggleBtn.style.display = allowDrawer ? 'inline-flex' : 'none';
+  drawer.classList.toggle('collapsed', !(allowDrawer && ui.drawerOpen));
+  toggleBtn.classList.toggle('active-drawer', allowDrawer && ui.drawerOpen);
 }
 
 /* ================= RIGHT TEMPLATE DRAWER ================= */
@@ -622,27 +672,29 @@ function renderMatrix() {
   bindMatrixEvents();
 }
 
-function renderProgressCellHtml(cls, cellAttr, ringAttr, obj, cancelAttr) {
+function renderProgressCellInner(ringAttr, obj, cancelAttr) {
   const isRunning = obj.status === 'running';
   const { pct, sec, slow } = isRunning ? calcRingProgress(obj.startedAt, ui.stats?.avgSec) : { pct: 0, sec: 0, slow: false };
   const offset = (RING_C * (1 - pct / 100)).toFixed(1);
   const retryTag = obj.attempt > 1 ? `重试 ${obj.attempt}/${obj.maxAttempts} · ` : '';
   return `
-    <div class="${cls}" ${cellAttr}>
-      <button class="ring-cancel" ${cancelAttr} title="取消">取消</button>
-      <div class="cell-state-box" ${ringAttr}>
-        <div class="ring-wrap">
-          <svg class="ring-svg" viewBox="0 0 58 58">
-            <circle class="ring-track" cx="29" cy="29" r="${RING_R}"/>
-            <circle class="ring-bar ${isRunning ? (slow ? 'slow' : '') : 'queued'}" cx="29" cy="29" r="${RING_R}"
-              ${isRunning ? `stroke-dasharray="${RING_C}" stroke-dashoffset="${offset}"` : ''}/>
-          </svg>
-          <span class="ring-pct">${isRunning ? `${pct}%` : '排队'}</span>
-        </div>
-        <div class="ring-meta">${isRunning ? (slow ? `${retryTag}${sec}s 仍在生成` : `${retryTag}${sec}s`) : (ui.stats.paused ? '后台已暂停' : '等待并发空位')}</div>
+    <button class="ring-cancel" ${cancelAttr} title="取消">取消</button>
+    <div class="cell-state-box" ${ringAttr}>
+      <div class="ring-wrap">
+        <svg class="ring-svg" viewBox="0 0 58 58">
+          <circle class="ring-track" cx="29" cy="29" r="${RING_R}"/>
+          <circle class="ring-bar ${isRunning ? (slow ? 'slow' : '') : 'queued'}" cx="29" cy="29" r="${RING_R}"
+            ${isRunning ? `stroke-dasharray="${RING_C}" stroke-dashoffset="${offset}"` : ''}/>
+        </svg>
+        <span class="ring-pct">${isRunning ? `${pct}%` : '排队'}</span>
       </div>
+      <div class="ring-meta">${isRunning ? (slow ? `${retryTag}${sec}s 仍在生成` : `${retryTag}${sec}s`) : (ui.stats.paused ? '后台已暂停' : '等待并发空位')}</div>
     </div>
   `;
+}
+
+function renderProgressCellHtml(cls, cellAttr, ringAttr, obj, cancelAttr) {
+  return `<div class="${cls}" ${cellAttr}>${renderProgressCellInner(ringAttr, obj, cancelAttr)}</div>`;
 }
 
 /* ================= TAB 2: SKU SPLIT WORKBENCH ================= */
@@ -1340,6 +1392,18 @@ function openSkuLightbox(groupId, itemId) {
   document.getElementById('lightboxModal').classList.add('open');
   renderLightbox();
 }
+function openPinbanLightbox(id) {
+  ui.lb = { open: true, mode: 'pinban', key: id, groupId: null, itemId: null, zoom: 100, pinMode: true, pins: [], editingPin: null };
+  document.getElementById('lbCommentInput').value = '';
+  document.getElementById('lightboxModal').classList.add('open');
+  renderLightbox();
+}
+function openRecolorLightbox(key) {
+  ui.lb = { open: true, mode: 'recolor', key, groupId: null, itemId: null, zoom: 100, pinMode: true, pins: [], editingPin: null };
+  document.getElementById('lbCommentInput').value = '';
+  document.getElementById('lightboxModal').classList.add('open');
+  renderLightbox();
+}
 function closeLightbox() {
   ui.lb.open = false;
   ui.lb.editingPin = null;
@@ -1426,6 +1490,32 @@ function renderLightbox() {
     frame.className = 'lb-img-frame duo-mode';
     scenePane.style.display = 'none';
     wbBtn.style.display = 'none';
+  } else if (ui.lb.mode === 'pinban') {
+    const it = (ui.state?.pinbanItems || []).find(x => x.id === ui.lb.key);
+    if (!it || !it.versions?.length) { closeLightbox(); return; }
+    obj = it;
+    title = `${it.id} 配件拼版 · ${it.label}`;
+    origUrl = it.draftUrl || it.mUrl || it.cUrl;
+    origLabel = it.draftUrl ? '实时预拼底图' : `主件：${it.mName || '零件'}`;
+    sceneUrl = '';
+    versions = it.versions;
+    frame.className = 'lb-img-frame duo-mode';
+    scenePane.style.display = 'none';
+    wbBtn.style.display = 'none';
+  } else if (ui.lb.mode === 'recolor') {
+    const cell = ui.state?.recolorCells?.[ui.lb.key];
+    if (!cell || !cell.versions?.length) { closeLightbox(); return; }
+    const p = (ui.state.recolorProducts || []).find(x => x.id === cell.productId);
+    const col = (ui.state.recolorCols || []).find(x => x.id === cell.colId);
+    obj = cell;
+    title = `${p?.id || ''} ${p?.name || ''} × ${col?.name || ''}`;
+    origUrl = p?.url || '';
+    origLabel = '白底原款';
+    sceneUrl = '';
+    versions = cell.versions;
+    frame.className = 'lb-img-frame duo-mode';
+    scenePane.style.display = 'none';
+    wbBtn.style.display = 'none';
   } else {
     const cell = ui.state?.cells?.[ui.lb.key];
     if (!cell || !cell.versions?.length) { closeLightbox(); return; }
@@ -1452,7 +1542,8 @@ function renderLightbox() {
   if (sceneUrl) document.getElementById('lbSceneImg').src = sceneUrl;
   document.getElementById('lbResImg').src = obj.templateRender ? obj.templateRender.url : v.url;
   const tplNote = obj.templateRender ? ` · 已套${obj.templateRender.templateShop}` : '';
-  document.getElementById('lbResLabel').textContent = `${ui.lb.mode === 'sku' ? '拆分单品' : '生成成图'} v${v.ver}${tplNote}`;
+  const resTag = ui.lb.mode === 'sku' ? '拆分单品' : (ui.lb.mode === 'pinban' ? '拼版成图' : (ui.lb.mode === 'recolor' ? '换色成图' : '生成成图'));
+  document.getElementById('lbResLabel').textContent = `${resTag} v${v.ver}${tplNote}`;
 
   const verWrap = document.getElementById('lbVerTabs');
   verWrap.innerHTML = versions.map((verObj, idx) => `
@@ -1463,6 +1554,10 @@ function renderLightbox() {
       const idx = Number(b.dataset.lbVer);
       if (ui.lb.mode === 'sku') {
         await api(`/api/sku/groups/${encodeURIComponent(ui.lb.groupId)}/items/${encodeURIComponent(ui.lb.itemId)}`, 'PATCH', { activeVer: idx });
+      } else if (ui.lb.mode === 'pinban') {
+        await api(`/api/pinban/items/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { activeVer: idx });
+      } else if (ui.lb.mode === 'recolor') {
+        await api(`/api/recolor/cells/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { activeVer: idx });
       } else {
         await api(`/api/cells/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { activeVer: idx });
       }
@@ -1484,6 +1579,10 @@ function renderLightbox() {
         const idx = Number(b.dataset.lbDelc);
         if (ui.lb.mode === 'sku') {
           await api(`/api/sku/groups/${encodeURIComponent(ui.lb.groupId)}/items/${encodeURIComponent(ui.lb.itemId)}`, 'PATCH', { removeCommentIdx: idx });
+        } else if (ui.lb.mode === 'pinban') {
+          await api(`/api/pinban/items/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { removeCommentIdx: idx });
+        } else if (ui.lb.mode === 'recolor') {
+          await api(`/api/recolor/cells/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { removeCommentIdx: idx });
         } else {
           await api(`/api/cells/${encodeURIComponent(ui.lb.key)}`, 'PATCH', { removeCommentIdx: idx });
         }
@@ -1697,6 +1796,14 @@ document.getElementById('btnRunAll').onclick = async () => {
     await api('/api/tasks/stop', 'POST', { abortInFlight: false });
     return;
   }
+  if (ui.mainTab === 'pinban') {
+    await handleRunAllPinban();
+    return;
+  }
+  if (ui.mainTab === 'recolor') {
+    await handleRunAllRecolor();
+    return;
+  }
   if (ui.mainTab === 'sku') {
     const groups = (ui.state.skuGroups || []).filter(g => g.status === 'idle' || g.status === 'failed' || !(g.items?.length));
     if (!groups.length) return showToast('当前合照均已拆分，可点单行「重新拆 SKU」');
@@ -1717,6 +1824,14 @@ document.getElementById('btnRunAll').onclick = async () => {
 };
 
 document.getElementById('btnRetryFailed').onclick = async () => {
+  if (ui.mainTab === 'pinban') {
+    await handleRetryFailedPinban();
+    return;
+  }
+  if (ui.mainTab === 'recolor') {
+    await handleRetryFailedRecolor();
+    return;
+  }
   if (ui.mainTab === 'sku') {
     let cnt = 0;
     for (const g of (ui.state.skuGroups || [])) {
@@ -1785,6 +1900,16 @@ document.getElementById('lbDownloadBtn').onclick = (e) => {
     const { group, item } = findSkuItem(ui.lb.groupId, ui.lb.itemId);
     const tag = item.templateRender ? `_${item.templateRender.templateShop || '套版'}` : '';
     downloadUrl(getDisplayUrl(item), `${group.id}_${group.name}_${item.skuName}${tag}.jpg`);
+  } else if (ui.lb.mode === 'pinban') {
+    const it = (ui.state.pinbanItems || []).find(x => x.id === ui.lb.key);
+    const v = getCurrentVerObj(it);
+    if (v) downloadUrl(v.jpgUrl || v.url, `${it.id}_${it.label}_v${v.ver}.jpg`);
+  } else if (ui.lb.mode === 'recolor') {
+    const c = ui.state.recolorCells?.[ui.lb.key];
+    const p = (ui.state.recolorProducts || []).find(x => x.id === c?.productId);
+    const col = (ui.state.recolorCols || []).find(x => x.id === c?.colId);
+    const v = getCurrentVerObj(c);
+    if (v) downloadUrl(v.jpgUrl || v.url, `${p?.id || 'RC'}_${p?.name || ''}_${col?.name || ''}_v${v.ver}.jpg`);
   } else {
     const c = ui.state.cells[ui.lb.key];
     const p = ui.state.products.find(x => x.id === c.productId);
@@ -1824,6 +1949,12 @@ document.getElementById('lbRegenBtn').onclick = async () => {
   if (mode === 'sku') {
     await api(`/api/sku/groups/${encodeURIComponent(gid)}/items/${encodeURIComponent(iid)}/generate`, 'POST', { comment: mergedComment });
     showToast('已提交该 SKU 异步重画（只传原合照图）');
+  } else if (mode === 'pinban') {
+    await api('/api/pinban/items/generate', 'POST', { items: [{ id: key, comment: mergedComment }] });
+    showToast('已提交配件拼版异步重画');
+  } else if (mode === 'recolor') {
+    await api('/api/recolor/generate', 'POST', { items: [{ key, comment: mergedComment }] });
+    showToast('已提交换色异步重画');
   } else {
     await api('/api/tasks/generate', 'POST', { items: [{ key, comment: mergedComment }] });
     showToast('已提交后台异步重画（原图+场景图）');
@@ -1839,7 +1970,7 @@ document.getElementById('dialogBackdrop').onclick = (e) => { if (e.target.id ===
 // Keyboard shortcuts
 document.addEventListener('keydown', async (e) => {
   const tag = document.activeElement?.tagName;
-  if (e.key === 'Escape') { closeDialog(); closeLightbox(); return; }
+  if (e.key === 'Escape') { closeDialog(); closeLightbox(); closeExtraModals(); return; }
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !ui.state || ui.mainTab !== 'scene') return;
   const scenes = getVisibleScenes();
   const prods = ui.state.products;
@@ -1861,6 +1992,23 @@ document.addEventListener('keydown', async (e) => {
     const cell = ui.state.cells[ui.focusedKey];
     if (cell && !cell.deleted && cell.versions.length) openLightbox(cell.key);
   }
+});
+
+// Initialize extra studio modules (配件拼版 + 批量换色)
+initStudioExtra({
+  ui,
+  api,
+  esc,
+  showToast,
+  fetchState,
+  switchMainTab,
+  downloadUrl,
+  renderProgressCellInner,
+  openPinbanLightbox,
+  openRecolorLightbox,
+  DL_ICON,
+  readFileAsDataUrl,
+  filterImageFiles
 });
 
 // Boot
