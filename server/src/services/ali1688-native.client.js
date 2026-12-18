@@ -11,6 +11,7 @@ class NativeShopClient {
   constructor(router) {
     this.router = router;
     this.active = 0;
+    this.busy = new Set();
   }
 
   openCdp(shop, expected) {
@@ -18,11 +19,14 @@ class NativeShopClient {
   }
 
   async page(shop, action, options) {
+    const key = this.router.key(shop);
+    this.busy.add(key);
     this.active++;
     try {
       return await withPage(await this.openCdp(shop), action, options);
     } finally {
       this.active--;
+      this.busy.delete(key);
     }
   }
 

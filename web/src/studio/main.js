@@ -874,12 +874,18 @@ function bindEvents() {
     loadQueue().catch(() => {});
     showToast(attached ? "对照图已保存" : "套版已保存");
   }});
-  $("backOverview").onclick = async e => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  $("stSideNav").onclick = async e => {
+    const link = e.target.closest("a[href]");
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
-    if (await canNavigate()) location.assign($("backOverview").href);
+    if (link.getAttribute("aria-current") === "page") return;
+    if (await canNavigate()) location.assign(link.href);
   };
-  document.querySelector(".space-switch [aria-current]").onclick = e => e.preventDefault();
+  document.querySelector(".ov-brand-link").onclick = async e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    if (await canNavigate()) location.assign(e.currentTarget.href);
+  };
   window.addEventListener("beforeunload", e => {
     if (state.dirty || state.saving) { e.preventDefault(); e.returnValue = true; }
   });

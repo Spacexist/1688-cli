@@ -143,6 +143,12 @@ class CompetitorWatchRepository {
     this.db.prepare("UPDATE ali1688_competitor_watch SET last_error=? WHERE template_id=? AND tenant_id=? AND next_at=?")
       .run(message, row.template_id, row.tenant_id, row.next_at);
   }
+
+  defer(row, delayMs, message) {
+    const next = new Date(Date.now() + delayMs).toISOString();
+    this.db.prepare("UPDATE ali1688_competitor_watch SET next_at=?, last_error=? WHERE template_id=? AND tenant_id=? AND next_at=?")
+      .run(next, String(message || "").slice(0, 160), row.template_id, row.tenant_id, row.next_at);
+  }
 }
 
 module.exports = { CompetitorWatchRepository, publicationDate };

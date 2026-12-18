@@ -374,4 +374,8 @@ test("tenant-scoped catalog gap and defense alerts isolate workspaces across HTT
   assert.equal(tplDefault.max_pages, 1);
   assert.equal(tplDefault.include_details, false);
   assert.equal(tplDefault.ingest_to_pool, false);
+  const forcedPage = ali.createScrapeTemplate({
+    name: "固定一页", company_url: "https://rival-pages.1688.com/", share_new: true, max_pages: 5, interval_hours: 0
+  }, tenantA.user.tenant_id);
+  assert.equal(forcedPage.max_pages, 1);
 });

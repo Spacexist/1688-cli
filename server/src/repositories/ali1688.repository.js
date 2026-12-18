@@ -688,7 +688,7 @@ class Ali1688Repository {
       String(input.category || "").trim(),
       String(input.company_url || "").trim(),
       input.shop_id ? Number(input.shop_id) : null,
-      Math.max(1, Math.min(5, Number(input.max_pages || 1))),
+      input.share_new ? 1 : Math.max(1, Math.min(5, Number(input.max_pages || 1))),
       Math.max(1, Math.min(100, Number(input.max_products || 24))),
       input.include_details ? 1 : 0,
       Math.max(1, Math.min(10, Number(input.detail_limit || 5))),
@@ -706,6 +706,7 @@ class Ali1688Repository {
     const cur = this.findScrapeTemplateById(templateId, tenantId);
     if (!cur) return null;
     const now = new Date().toISOString();
+    const shareNew = patch.share_new !== undefined ? Boolean(patch.share_new) : Boolean(cur.share_new);
     this.db.prepare(
       `UPDATE ali1688_scrape_templates
        SET name = ?, category = ?, company_url = ?, shop_id = ?, max_pages = ?, max_products = ?, include_details = ?, detail_limit = ?, ingest_to_pool = ?, auto_publish_shop_ids_json = ?, notes = ?, updated_at = ?
@@ -715,7 +716,7 @@ class Ali1688Repository {
       patch.category !== undefined ? String(patch.category).trim() : cur.category,
       patch.company_url !== undefined ? String(patch.company_url).trim() : cur.company_url,
       patch.shop_id !== undefined ? (patch.shop_id ? Number(patch.shop_id) : null) : cur.shop_id,
-      patch.max_pages !== undefined ? Math.max(1, Math.min(5, Number(patch.max_pages))) : cur.max_pages,
+      shareNew ? 1 : (patch.max_pages !== undefined ? Math.max(1, Math.min(5, Number(patch.max_pages))) : cur.max_pages),
       patch.max_products !== undefined ? Math.max(1, Math.min(100, Number(patch.max_products))) : cur.max_products,
       patch.include_details !== undefined ? (patch.include_details ? 1 : 0) : (cur.include_details ? 1 : 0),
       patch.detail_limit !== undefined ? Math.max(1, Math.min(10, Number(patch.detail_limit))) : cur.detail_limit,
