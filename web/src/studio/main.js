@@ -1,5 +1,5 @@
 /** Main controller for the Obsidian Atelier StarSpace Studio Workbench (/studio). */
-import { esc, loadAppConfig } from "../shared-app/bootstrap.js";
+import { esc, loadAppConfig, readPersistedTheme, applyTheme } from "../shared-app/bootstrap.js";
 import { installShopPanels } from "./shop-panels.js";
 import { createStudioApi } from "./api.js";
 import { createReviewNote } from "./review-note.js";
@@ -232,6 +232,10 @@ function renderAgentBadge() {
 
 function renderQueue() {
   $("stQueueTotal").textContent = String(state.counts.all || 0);
+  if ($("stHealthAll")) $("stHealthAll").textContent = String(state.counts.all || 0);
+  if ($("stHealthPending")) $("stHealthPending").textContent = String(state.counts.pending || 0);
+  if ($("stHealthRework")) $("stHealthRework").textContent = String(state.counts.rework || 0);
+  if ($("stHealthApproved")) $("stHealthApproved").textContent = String(state.counts.approved || 0);
   $("queueBadge").hidden = !state.counts.all;
   $("queueBadge").textContent = state.counts.all > 99 ? "99+" : String(state.counts.all || 0);
   const filters = [
@@ -934,6 +938,11 @@ function bindEvents() {
   $("btnQueueNew").onclick = async () => { if (await canNavigate()) openNewProductModal(); };
   $("btnEmptyCreate").onclick = openNewProductModal;
   $("btnClearAll").onclick = clearAllProducts;
+  if ($("btnTheme")) {
+    $("btnTheme").onclick = () => {
+      applyTheme(document.documentElement.getAttribute("data-theme") === "obsidian" ? "alabaster" : "obsidian");
+    };
+  }
   $("btnRefresh").onclick = async () => {
     if (!await canNavigate()) return;
     const id = activeIdentity();
@@ -1479,6 +1488,7 @@ function connectLiveSse() {
 /* ==================== Bootstrap ==================== */
 
 async function bootstrap() {
+  applyTheme(readPersistedTheme());
   await loadAppConfig();
   const profile = await window.FashionClipAuth.ensureAuthenticated();
   state.profile = profile;
@@ -1486,6 +1496,8 @@ async function bootstrap() {
   const uname = String(profile?.user?.username || "Studio");
   $("stUserChar").textContent = uname.slice(0, 1).toUpperCase();
   $("stUsername").textContent = uname;
+  if ($("stSideChar")) $("stSideChar").textContent = uname.slice(0, 1).toUpperCase();
+  if ($("stSideName")) $("stSideName").textContent = uname;
 
   api = createStudioApi({
     getTenantId: () => state.tenantId,
@@ -1527,6 +1539,15 @@ async function bootstrap() {
 
   $("stBoot").hidden = true;
   $("stApp").hidden = false;
+  api.list1688Shops().then(({ shops }) => {
+    const list = shops || [];
+    const online = list.filter(s => s.login_status === "online").length;
+    const colors = ["#a58bff", "#f4c552", "#46d6ea", "#f2708f"];
+    const avs = $("stShopAvs");
+    if (avs) avs.innerHTML = list.slice(0, 4).map((shop, i) => `<span class="ov-ws-av" style="--c:${colors[i % colors.length]}" title="${String(shop.name || "").replace(/[&<>"']/g, "")}">${String(shop.name || "店").slice(0, 1)}<i class="${shop.login_status === "online" ? "" : "err"}"></i></span>`).join("");
+    if ($("stShopCardName")) $("stShopCardName").textContent = list.length === 1 ? (list[0].name || "店铺矩阵") : `店铺矩阵 · ${list.length} 店`;
+    if ($("stShopCardMeta")) $("stShopCardMeta").textContent = list.length ? `${online} 在线` : "尚未接入店铺";
+  }).catch(() => {});
   shopControllers=installShopPanels({state,notes,showToast,saveBeforePublish:saveOnly,reloadProduct:(p,id)=>openProduct(p,id)});
   if (matchMedia("(max-width: 960px)").matches) setMobilePane();
 }

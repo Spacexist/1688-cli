@@ -1,5 +1,6 @@
 import { safeUrl } from "./api.js";
 import { esc, fmtNum, store } from "./store.js";
+import { pageHead } from "./page-head.js";
 
 export function studioLink(product) {
   const query = new URLSearchParams({ platform: product.platform, id: product.platform_id });
@@ -16,6 +17,7 @@ export function renderProductsView() {
   const filtered = list;
 
   return `
+    ${pageHead("08", "GOODS", "商品档案", `共 ${fmtNum(s.total)} 款。可筛选就绪度和风险，再进入精编。`)}
     <section class="ov-card">
       <div class="ov-toolbar">
         <div class="ov-row wrap">

@@ -41,6 +41,41 @@ function loadClassicScript(src) {
   });
 }
 
+function syncShopCard(onlineShops, totalShops, warnShops) {
+  const nameEl = document.getElementById("ovShopCardName");
+  const metaEl = document.getElementById("ovShopCardMeta");
+  const gmvEl = document.getElementById("ovShopCardGmv");
+  const ordersEl = document.getElementById("ovShopCardOrders");
+  const subEl = document.getElementById("ovShopCardSub");
+  const avsEl = document.getElementById("ovShopAvs");
+  if (!nameEl) return;
+  const shops = store.shops || [];
+  const colors = ["#a58bff", "#f4c552", "#46d6ea", "#f2708f"];
+  if (avsEl) {
+    avsEl.innerHTML = shops.slice(0, 4).map((shop, i) => {
+      const label = String(shop.name || "店").slice(0, 1);
+      const bad = shop.login_status !== "online";
+      return `<span class="ov-ws-av" style="--c:${colors[i % colors.length]}" title="${esc(shop.name || "")}">${esc(label)}<i class="${bad ? "err" : ""}"></i></span>`;
+    }).join("");
+  }
+  nameEl.textContent = totalShops === 1 ? (shops[0]?.name || "店铺矩阵") : `店铺矩阵 · ${totalShops} 店`;
+  if (metaEl) {
+    metaEl.innerHTML = totalShops
+      ? `${onlineShops} 在线${warnShops ? ` · <em>${totalShops - onlineShops} 需处理</em>` : ""}`
+      : "尚未接入店铺";
+  }
+  const live = store.opsOverview?.cockpit?.sycm?.live_today || store.trafficOverview?.live_today || null;
+  const summary = store.opsOverview?.summary || store.trafficOverview?.summary || {};
+  const liveUseful = Boolean(live && (Number(live.gmv) > 0 || Number(live.orders) > 0));
+  const gmv = liveUseful ? live.gmv : summary.gmv;
+  const orders = liveUseful ? live.orders : summary.order_count;
+  if (ordersEl) ordersEl.textContent = orders == null ? "—" : `${Number(orders).toLocaleString("zh-CN")} 单`;
+  if (gmvEl) gmvEl.textContent = gmv == null ? "—" : `¥${Number(gmv).toLocaleString("zh-CN", { maximumFractionDigits: 1 })}`;
+  if (subEl) subEl.textContent = liveUseful ? "今日实时成交" : (summary.gmv != null ? `近 ${store.trafficDays || 7} 日成交` : "同步生意参谋后显示成交");
+  const labEl = document.getElementById("ovShopCardLab");
+  if (labEl) labEl.textContent = liveUseful ? "今日实时" : `近 ${store.trafficDays || 7} 日`;
+}
+
 function syncChrome() {
   const shell = document.getElementById("ovApp");
   if (shell) shell.classList.remove("is-collapsed");
@@ -50,8 +85,13 @@ function syncChrome() {
   const meta = NAV_META[store.activeNav] || NAV_META.dashboard;
   const titleEl = document.getElementById("ovPageTitle");
   const subEl = document.getElementById("ovPageSub");
+  const crumbEl = document.getElementById("ovCrumbGroup");
   if (titleEl) titleEl.textContent = meta.title;
   if (subEl) subEl.textContent = meta.sub;
+  if (crumbEl) {
+    crumbEl.textContent = ["derivations", "scene-swap"].includes(store.activeNav) ? "生产"
+      : store.activeNav === "publish" ? "店铺" : "看盘";
+  }
 
   document.querySelectorAll("[data-nav]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.nav === store.activeNav);
@@ -67,10 +107,12 @@ function syncChrome() {
   const planEl = document.getElementById("ovPlanBadge");
   if (planEl) planEl.textContent = "1688 经营台";
   const userChar = document.getElementById("ovUserChar");
+  const userName = document.getElementById("ovUserName");
   if (userChar && u.username) {
     userChar.textContent = String(u.username).slice(0, 1).toUpperCase();
     userChar.title = u.username;
   }
+  if (userName && u.username) userName.textContent = u.username;
 
   const totalShops = store.shops.length;
   const onlineShops = store.shops.filter(s => s.login_status === "online").length;
@@ -81,6 +123,7 @@ function syncChrome() {
   if(pill) pill.hidden=browsing();
   if (sDot) sDot.className = "ov-dot" + (totalShops && onlineShops === totalShops ? " ok" : warnShops ? " warn" : "");
   if (sTxt) sTxt.textContent = totalShops ? `${onlineShops}/${totalShops} 店在线` : "接入 1688 店铺";
+  syncShopCard(onlineShops, totalShops, warnShops);
   const syncBtn = document.getElementById("btnOvSyncAll");
   if (syncBtn) {
     syncBtn.hidden = !totalShops || ["seller","traffic","sourcing","derivations","scene-swap"].includes(store.activeNav);
@@ -748,6 +791,14 @@ function bindEvents() {
     await ingestSceneSwapFiles(kind, e.dataTransfer?.files);
   });
 
+  main?.addEventListener("keydown", e => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const shop = e.target.closest("[data-drill-shop]");
+    if (!shop) return;
+    e.preventDefault();
+    shop.click();
+  });
+
   main?.addEventListener("click", async e => {
     const goNav = e.target.closest("[data-go-nav]");
     if (goNav) { navigate(goNav.dataset.goNav); return; }
@@ -1090,6 +1141,12 @@ function bindEvents() {
       store.sceneSwap.draftProducts = [];
       store.sceneSwap.draftScenes = [];
       renderActiveView();
+      return;
+    }
+    if (e.target.closest("[data-sw-open]")) {
+      store.sceneSwap.launcherOpen = true;
+      renderActiveView();
+      document.querySelector(".sw-launcher-fold")?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (e.target.closest("[data-sw-refresh]")) {

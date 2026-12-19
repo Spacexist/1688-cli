@@ -7,11 +7,12 @@
   <title>星绘空间 · 经营总览</title>
   <link rel="icon" href="./icon.ico" type="image/x-icon">
   <link rel="icon" href="./icons/icon-32.png" type="image/png" sizes="32x32">
-  <link rel="stylesheet" href="./overview.css?v=ov-10">
+  <link rel="stylesheet" href="./overview.css?v=sw-1">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="./src/ali1688/publish.css">
   <link rel="stylesheet" href="./src/overview/seller.css">
-  <link rel="stylesheet" href="./src/overview/arrivals.css">
+  <link rel="stylesheet" href="./src/overview/arrivals.css?v=rd-2">
+  <link rel="stylesheet" href="./anodized.css?v=tb-2">
 </head>
 <body>
   <div id="ovBoot" class="ov-boot" role="status">
@@ -26,40 +27,63 @@
       <div class="ov-side-brand">
         <a class="ov-brand-link" href="/overview#dashboard" data-nav="dashboard" title="星绘空间">
           <span class="ov-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 64 64" fill="none">
+            <svg viewBox="0 0 38 38" fill="none">
+              <circle cx="19" cy="19" r="15" stroke="url(#ovBrandGrad)" stroke-width="2.2"/>
+              <circle cx="19" cy="19" r="6.5" fill="#f4f2ed"/>
               <defs>
-                <linearGradient id="ovBrandGrad" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#ff8c4e"/>
-                  <stop offset="48%" stop-color="#e05b7d"/>
-                  <stop offset="100%" stop-color="#7b62f6"/>
+                <linearGradient id="ovBrandGrad" x1="4" y1="4" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#f4c552"/>
+                  <stop offset="34%" stop-color="#f2708f"/>
+                  <stop offset="66%" stop-color="#9a7bff"/>
+                  <stop offset="100%" stop-color="#46d6ea"/>
                 </linearGradient>
               </defs>
-              <rect width="64" height="64" rx="16" fill="url(#ovBrandGrad)"/>
-              <path d="M44.5 23.2a19.5 8.5 -26 1 1 -8.5 -5.8" stroke="rgba(255,248,244,0.92)" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-              <path d="M29.8 14.5C31.2 25.2 35.8 29.8 46.5 31.2C35.8 32.6 31.2 37.2 29.8 47.9C28.4 37.2 23.8 32.6 13.1 31.2C23.8 29.8 28.4 25.2 29.8 14.5Z" fill="#fffdfb"/>
-              <path d="M46.8 12.2C47.4 16.4 49.1 18.1 53.3 18.7C49.1 19.3 47.4 21 46.8 25.2C46.2 21 44.5 19.3 40.3 18.7C44.5 18.1 46.2 16.4 46.8 12.2Z" fill="#fff0b8"/>
             </svg>
           </span>
-          <span class="ov-brand-txt"><strong>星绘空间</strong></span>
+          <span class="ov-brand-txt"><strong>星绘空间</strong><small>1688 经营台</small></span>
         </a>
       </div>
+      <a class="ov-ws" href="/overview#publish" data-nav="publish" title="打开多店管理">
+        <div class="ov-ws-top">
+          <div class="ov-ws-avs" id="ovShopAvs"></div>
+          <div class="ov-ws-txt"><b id="ovShopCardName">店铺矩阵</b><span id="ovShopCardMeta">尚未接入店铺</span></div>
+        </div>
+        <div class="ov-ws-live">
+          <div class="ov-ws-live-row"><span class="ov-ws-lab"><i class="ov-live-dot"></i><span id="ovShopCardLab">成交</span></span><span class="ov-mono" id="ovShopCardOrders">—</span></div>
+          <div class="ov-ws-big" id="ovShopCardGmv">—</div>
+          <div class="ov-ws-sub" id="ovShopCardSub">同步生意参谋后显示今日成交</div>
+        </div>
+      </a>
       <nav id="ovSideNav" class="ov-nav" aria-label="工作区">
-        <a class="ov-nav-item" id="ovSwMain" href="/overview#dashboard" data-nav="dashboard" aria-current="page"><span class="ov-nav-text">经营总览</span></a>
-        <a class="ov-nav-item" id="ovSwComp" href="/overview#sourcing" data-nav="sourcing"><span class="ov-nav-text">盯竞品</span></a>
-        <a class="ov-nav-item" id="ovSwDeriv" href="/overview#derivations" data-nav="derivations"><span class="ov-nav-text">爆款衍生</span></a>
-        <a class="ov-nav-item" id="ovSwSwap" href="/overview#scene-swap" data-nav="scene-swap"><span class="ov-nav-text">批量换场景</span></a>
-        <a class="ov-nav-item" href="/studio"><span class="ov-nav-text">商品精编</span></a>
-        <a class="ov-nav-item" id="ovSwShops" href="/overview#publish" data-nav="publish"><span class="ov-nav-text">多店管理</span></a>
+        <div class="ov-nav-group">
+          <div class="ov-nav-label"><i>01</i>看盘</div>
+          <a class="ov-nav-item" id="ovSwMain" href="/overview#dashboard" data-nav="dashboard" aria-current="page"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span><span class="ov-nav-text">经营总览</span></a>
+          <a class="ov-nav-item" id="ovSwComp" href="/overview#sourcing" data-nav="sourcing"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg></span><span class="ov-nav-text">盯竞品</span></a>
+        </div>
+        <div class="ov-nav-group">
+          <div class="ov-nav-label"><i>02</i>生产</div>
+          <a class="ov-nav-item" id="ovSwDeriv" href="/overview#derivations" data-nav="derivations"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><path d="M6 4v6a4 4 0 0 0 4 4h8"/><path d="M14 10l4 4-4 4"/><path d="M6 20v-4"/></svg></span><span class="ov-nav-text">爆款衍生</span></a>
+          <a class="ov-nav-item" id="ovSwSwap" href="/overview#scene-swap" data-nav="scene-swap"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-4 4-2-2-5 5"/></svg></span><span class="ov-nav-text">批量换场景</span></a>
+          <a class="ov-nav-item" href="/studio"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16v12H4z"/><path d="M8 7V5h8v2"/><path d="M9 12h6"/></svg></span><span class="ov-nav-text">商品精编</span></a>
+        </div>
+        <div class="ov-nav-group">
+          <div class="ov-nav-label"><i>03</i>店铺</div>
+          <a class="ov-nav-item" id="ovSwShops" href="/overview#publish" data-nav="publish"><span class="ov-nav-ic"><svg class="ico" viewBox="0 0 24 24"><path d="M4 10h16v10H4z"/><path d="M3 10 5 4h14l2 6"/><path d="M9 20v-6h6v6"/></svg></span><span class="ov-nav-text">多店管理</span></a>
+        </div>
       </nav>
+      <div class="ov-side-foot">
+        <span id="ovUserChar" class="ov-avatar">S</span>
+        <div class="ov-me-txt"><b id="ovUserName">账号</b><span>已登录</span></div>
+      </div>
     </aside>
     <div class="ov-workspace">
       <header class="ov-topbar">
         <div class="ov-top-left">
-          <h1 id="ovPageTitle" class="ov-page-title">经营总览</h1>
-          <div class="ov-global-search">
-            <svg class="ico ico-sm ov-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="ovGlobalSearch" type="search" placeholder="搜索…">
-          </div>
+          <div class="ov-crumb"><span id="ovCrumbGroup">看盘</span><span>/</span><h1 id="ovPageTitle" class="ov-page-title">经营总览</h1></div>
+        </div>
+        <div class="ov-global-search">
+          <svg class="ico ico-sm ov-search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="ovGlobalSearch" type="search" placeholder="搜索商品 / 页面">
         </div>
 
         <div class="ov-top-right">
@@ -77,7 +101,6 @@
           <button id="btnOvTheme" class="ov-ico-btn" type="button" title="切换主题">
             <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
-          <span id="ovUserChar" class="ov-avatar">S</span>
         </div>
       </header>
 
@@ -96,6 +119,6 @@
 
   <div id="ovToastStack" class="ov-toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./src/overview/main.js?v=ov-13"></script>
+  <script type="module" src="./src/overview/main.js?v=ov-27"></script>
 </body>
 </html>

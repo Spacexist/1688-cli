@@ -80,7 +80,7 @@
 .matrix-work .ov-card { min-width:0; }
 @media(max-width:700px) {
   .matrix-work .pub-panel button,.matrix-work .ov-btn-sm,.matrix-sku input,.matrix-work .pub-fields input,
-  .ov-tpl-card [data-shop-login],.ov-tpl-card .ov-btn-sm { min-height:44px; }
+  .ov-tpl-card [data-shop-login],.ov-tpl-card .ov-btn-sm,.sh-board-card .ov-btn-sm { min-height:44px; }
   .matrix-sku > span { flex-basis:100%; }
   .matrix-rows { max-height:56vh; }
 }

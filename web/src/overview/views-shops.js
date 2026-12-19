@@ -2,6 +2,7 @@ import { renderPublisher } from "../ali1688/publish.js";
 import { categoryLabel, categoryOptions, shopCategory } from "../ali1688/categories.js";
 import { safeUrl } from "./api.js";
 import { esc, fmtNum, fmtTime, store } from "./store.js";
+import { pageHead } from "./page-head.js";
 
 function statusMeta(st) {
   const s = String(st || "unknown");
@@ -22,75 +23,134 @@ function taskBadge(status) {
   return '<span class="ov-badge info">执行中</span>';
 }
 
+function sourceLabel(source) {
+  if (source === "seller") return "卖家";
+  if (source === "traffic") return "流量";
+  return "竞品";
+}
+
+function shopPoll(shop) {
+  return shop.polling || { data: { enabled: false, hours: 0 }, template: { enabled: false, hours: 0 }, competitors_count: 0, paused_sources: [] };
+}
+
+function albumText(cfg) {
+  const name = String(cfg.album_name || "").trim();
+  const used = Number(cfg.album_used || 0);
+  const cap = Number(cfg.album_capacity ?? 500);
+  if (!name) return "未设置";
+  return `${name} · ${used}/${cap}`;
+}
+
 export function renderPublishMatrixView() {
   const shops = store.shops || [];
+  const online = shops.filter(s => s.login_status === "online").length;
+  const needLogin = shops.filter(s => s.login_status !== "online").length;
+  const pausedShops = shops.filter(s => (shopPoll(s).paused_sources || []).length);
+  const pollOn = shops.filter(s => {
+    const poll = shopPoll(s);
+    return Boolean(poll.data?.enabled || poll.template?.enabled);
+  }).length;
+  const competitors = shops.reduce((sum, s) => sum + Number(shopPoll(s).competitors_count || 0), 0);
+  const bound = shops.filter(s => s.cdp).length;
+  const pausedNames = pausedShops.map(s => s.name).filter(Boolean);
+  const briefing = !shops.length
+    ? "还没有接入 1688 店铺。添加后可用浏览器登录或粘贴 Cookie，登录状态、发品模板和相册都在这里维护。"
+    : `当前 <b>${fmtNum(shops.length)}</b> 家店铺，在线 <b>${fmtNum(online)}</b> 家。${needLogin ? `另有 <b>${fmtNum(needLogin)}</b> 家待登录。` : "全部店铺已在线。"}${pausedNames.length ? ` <b>${esc(pausedNames.join("、"))}</b> 采集已暂停，请先浏览器登录或导入 Cookie，再刷新状态。` : "采集通道正常。"}${competitors ? ` 已盯竞品 <b>${fmtNum(competitors)}</b> 家。` : ""}`;
 
   return `
-    <!-- Multi-Shop Isolated CDP Session Management (ports, freight & private albums auto-managed) -->
-    <section class="ov-card">
-      <div class="ov-card-head">
-        <div>
-          <h2 class="ov-card-title">多店管理 · ${shops.length} 家</h2>
-        </div>
-        <div class="ov-row">
-          <button class="ov-btn-secondary ov-btn-sm" type="button" data-act="new-shop-modal">+ 添加 1688 店铺</button>
+    ${pageHead("06", "SHOPS", "多店管理", shops.length ? `${fmtNum(shops.length)} 家店铺。登录状态、发品模板和相册都在这里维护。` : "添加 1688 店铺后，可在这里维护登录、模板和相册。", `<button class="ov-btn-secondary ov-btn-sm" type="button" data-act="new-shop-modal">+ 添加 1688 店铺</button>`)}
+    <section class="sh-hero" aria-label="多店管理概况">
+      <div class="sh-hero-l">
+        <div class="ov-hero-lab"><i class="ov-live-dot"></i>店铺矩阵</div>
+        <div class="sh-hero-num ov-spectrum">${fmtNum(shops.length)}<small>家</small></div>
+        <div class="ov-hero-meta">
+          <span><small>在线</small><b>${fmtNum(online)}</b></span>
+          <span><small>待登录</small><b>${fmtNum(needLogin)}</b></span>
+          <span><small>采集暂停</small><b>${fmtNum(pausedShops.length)}</b></span>
+          <span><small>已盯竞品</small><b>${fmtNum(competitors)}</b></span>
         </div>
       </div>
-
-      ${shops.length ? `
-        <div class="ov-tpl-grid">
-          ${shops.map(s => {
-            const st = statusMeta(s.login_status);
-            const cfg = s.publish_config || {};
-            const poll = s.polling || { data: { enabled: false, hours: 0 }, template: { enabled: false, hours: 0 }, competitors_count: 0, paused_sources: [] };
-            const pausedSources = Array.isArray(poll.paused_sources) ? poll.paused_sources : [];
-            const pausedNeedsLogin = pausedSources.some(x => x.awaiting_login) || s.login_status !== "online";
-            const autoPollOn = Boolean(poll.data?.enabled || poll.template?.enabled);
-            return `
-              <div class="ov-tpl-card">
-                <div class="ov-row between">
-                  <div class="ov-row" style="min-width:0;">
-                    <span class="ov-dot" style="background:${esc(cfg.accent_color || "#e58352")};width:9px;height:9px;"></span>
-                    <div style="min-width:0;">
-                      <div class="ov-ellipsis" style="font-weight:700;">${esc(s.name)}</div>
-                      <div style="font-size:11px;color:var(--text-3);">${esc(s.login_username || "未登录")} · ${s.verified_at ? `更新于 ${fmtTime(s.verified_at)}` : "首次登录自动分配独立浏览器"}</div>
-                    </div>
-                  </div>
-                  <span class="ov-badge ${st.cls}">${esc(st.text)}</span>
-                </div>
-
-                ${pausedSources.length ? `
-                  <div class="matrix-alert" style="margin:2px 0;padding:7px 9px;border-radius:8px;font-size:11.5px;line-height:1.45;">
-                    采集已暂停（${esc(pausedSources.map(x => x.source === "seller" ? "卖家" : x.source === "traffic" ? "流量" : "竞品").join("/"))}）：${pausedNeedsLogin ? "请先点「浏览器登录」或「导入 Cookie」，再点「刷新状态」自动恢复" : "请点「刷新状态」自动恢复采集"}
-                  </div>
-                ` : ""}
-
-                <div class="shop-poll-strip">
-                  <div class="shop-poll-row">
-                    <span>后台自动轮询 <b>1h 经营 · 3h 竞品 · 24h 运费</b></span>
-                    <div class="shop-poll-ops">
-                      <button type="button" class="ov-btn-secondary ov-btn-sm ${autoPollOn ? "is-poll-on" : ""}" data-shop-poll-all="${s.id}" data-enabled="${autoPollOn ? "1" : "0"}">${autoPollOn ? "自动中" : "开启"}</button>
-                      <button type="button" class="ov-btn-secondary ov-btn-sm" data-shop-sync-data="${s.id}">立即同步</button>
-                    </div>
-                  </div>
-                  <div class="shop-poll-meta">
-                    <span>已盯竞品 ${Number(poll.competitors_count || 0)} 家 · 后台静默拉起无头浏览器（免手动开窗）</span>
-                    ${poll.data?.last_error || poll.template?.last_error ? `<span class="is-warn">${esc(poll.data?.last_error || poll.template?.last_error)}</span>` : poll.data?.next_at ? `<span>下次 ${fmtTime(poll.data.next_at)}</span>` : ""}
+      <div class="sh-hero-r">
+        <div class="ov-ai-badge">店铺提示</div>
+        <p class="ov-ai-text">${briefing}</p>
+        <div class="ov-ai-actions">
+          <button type="button" class="ov-btn-primary" data-act="new-shop-modal">+ 添加 1688 店铺</button>
+          <button type="button" class="ov-btn-secondary" data-go-nav="dashboard">去经营总览</button>
+        </div>
+      </div>
+    </section>
+    <section class="sh-health" aria-label="店铺健康">
+      <div><span>接入店铺</span><strong>${fmtNum(shops.length)}</strong><em>${bound ? `${fmtNum(bound)} 家已分配独立浏览器` : "等待添加店铺"}</em></div>
+      <div><span>在线店铺</span><strong>${fmtNum(online)}</strong><em>${online ? "可同步经营与发品" : "登录后才能采集"}</em></div>
+      <div><span>自动轮询</span><strong>${fmtNum(pollOn)}</strong><em>${pollOn ? "后台静默拉起无头浏览器" : "尚未开启自动轮询"}</em></div>
+      <div><span>采集暂停</span><strong>${fmtNum(pausedShops.length)}</strong><em>${pausedShops.length ? "先登录再刷新状态" : "暂无暂停"}</em></div>
+    </section>
+    ${shops.length ? `
+      <div class="sh-board">
+        ${shops.map(s => {
+          const st = statusMeta(s.login_status);
+          const cfg = s.publish_config || {};
+          const poll = shopPoll(s);
+          const pausedSources = Array.isArray(poll.paused_sources) ? poll.paused_sources : [];
+          const pausedNeedsLogin = pausedSources.some(x => x.awaiting_login) || s.login_status !== "online";
+          const autoPollOn = Boolean(poll.data?.enabled || poll.template?.enabled);
+          const cat = categoryLabel(shopCategory(s)) || "未确认类目";
+          const browser = s.cdp?.port ? `端口 ${s.cdp.port}` : "首次登录后分配";
+          const checked = s.verified_at ? `核验 ${fmtTime(s.verified_at)}` : s.last_checked_at ? `检查 ${fmtTime(s.last_checked_at)}` : "尚未核验";
+          return `
+            <article class="ov-tpl-card sh-board-card">
+              <div class="sh-board-head">
+                <div class="sh-board-id">
+                  <span class="ov-dot" style="background:${esc(cfg.accent_color || "#e58352")};width:10px;height:10px;"></span>
+                  <div>
+                    <strong class="ov-ellipsis">${esc(s.name)}</strong>
+                    <small>${esc(s.login_username || "未登录")} · ${esc(checked)}</small>
                   </div>
                 </div>
+                <span class="ov-badge ${st.cls}">${esc(st.text)}</span>
+              </div>
 
-                <div class="ov-row wrap" style="justify-content:flex-end;gap:6px;border-top:1px solid var(--border);padding-top:9px;margin-top:auto;">
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">导入 Cookie</button>
-                  <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">刷新状态</button>
-                  <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
+              ${pausedSources.length ? `
+                <div class="matrix-alert sh-alert">
+                  采集已暂停（${esc(pausedSources.map(x => sourceLabel(x.source)).join("/"))}）：${pausedNeedsLogin ? "请先点「浏览器登录」或「导入 Cookie」，再点「刷新状态」自动恢复" : "请点「刷新状态」自动恢复采集"}
+                </div>
+              ` : ""}
+
+              <div class="sh-facts">
+                <div><span>默认类目</span><b>${esc(cat)}</b></div>
+                <div><span>不公开相册</span><b>${esc(albumText(cfg))}</b></div>
+                <div><span>主图套版</span><b>${esc(cfg.template_shop || "未绑定")}</b></div>
+                <div><span>独立浏览器</span><b>${esc(browser)}</b></div>
+                <div><span>运费模板</span><b>${esc(cfg.freight_template || "未同步")}</b></div>
+                <div><span>已盯竞品</span><b>${fmtNum(poll.competitors_count || 0)} 家</b></div>
+              </div>
+
+              <div class="shop-poll-strip">
+                <div class="shop-poll-row">
+                  <span>后台自动轮询 <b>1h 经营 · 3h 竞品 · 24h 运费</b></span>
+                  <div class="shop-poll-ops">
+                    <button type="button" class="ov-btn-secondary ov-btn-sm ${autoPollOn ? "is-poll-on" : ""}" data-shop-poll-all="${s.id}" data-enabled="${autoPollOn ? "1" : "0"}">${autoPollOn ? "自动中" : "开启"}</button>
+                    <button type="button" class="ov-btn-secondary ov-btn-sm" data-shop-sync-data="${s.id}">立即同步</button>
+                  </div>
+                </div>
+                <div class="shop-poll-meta">
+                  <span>经营 ${poll.data?.enabled ? "1h" : "关"} · 模板 ${poll.template?.enabled ? "24h" : "关"} · 后台静默拉起无头浏览器</span>
+                  ${poll.data?.last_error || poll.template?.last_error ? `<span class="is-warn">${esc(poll.data?.last_error || poll.template?.last_error)}</span>` : poll.template?.next_at || poll.data?.next_at ? `<span>下次 ${fmtTime(poll.template?.next_at || poll.data.next_at)}</span>` : ""}
                 </div>
               </div>
-            `;
-          }).join("")}
-        </div>
-      ` : '<div class="ov-empty">暂无 1688 店铺，点右上角「+ 添加 1688 店铺」，支持扫码登录或粘贴 Cookie</div>'}
-    </section>
+
+              <div class="sh-board-ops">
+                <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-cfg="${s.id}">发品模板</button>
+                <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-login="${s.id}">浏览器登录</button>
+                <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-ck="${s.id}">导入 Cookie</button>
+                <button class="ov-btn-secondary ov-btn-sm" type="button" data-shop-check="${s.id}">刷新状态</button>
+                <button class="ov-btn-secondary ov-btn-sm ov-btn-danger" type="button" data-shop-del="${s.id}">删</button>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    ` : `<div class="ov-empty sh-empty"><strong>暂无 1688 店铺</strong><p>点右上角「+ 添加 1688 店铺」，支持扫码登录或粘贴 Cookie。</p><button type="button" class="ov-btn-primary" data-act="new-shop-modal">+ 添加 1688 店铺</button></div>`}
   `;
 }
 
@@ -205,6 +265,7 @@ export function renderTrafficView() {
   const totalNew = compCal.reduce((a, c) => a + Number(c.count || 0), 0);
 
   return `
+    ${pageHead("07", "TRAFFIC", "流量明细", `近 ${store.trafficDays} 日展现、访客和成交。可按店铺筛选后同步生意参谋。`)}
     ${lt ? `
       <section class="ov-live-bar">
         <div class="ov-row wrap" style="gap:16px;">

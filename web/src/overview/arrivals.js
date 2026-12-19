@@ -1,5 +1,6 @@
 import { api, apiBase } from "./api.js";
 import { store, esc } from "./store.js";
+import { pageHead } from "./page-head.js";
 
 const filters = { period: "recent", date_from: "", date_to: "", signal: "all", source: "", q: "", page: 1 };
 let current = null, error = "", request = 0, reading;
@@ -161,17 +162,61 @@ export function renderArrivals() {
   const customRange = Boolean(date_from || date_to);
   const hasFilters = Boolean(source || q || customRange || period !== "recent" || signal !== "all");
   const tabCount = key => key === "7d" ? (range_counts.d7 ?? "") : key === "30d" ? (range_counts.d30 ?? "") : (counts[key] ?? 0);
+  const libraryTotal = Number(counts.history || 0);
+  const recentCount = Number(counts.recent || 0);
+  const d7 = Number(range_counts.d7 || 0);
+  const d30 = Number(range_counts.d30 || 0);
+  const sourceCount = sources.length;
+  const gapCount = Number(signals?.gap || 0);
+  const pulseCount = Number(signals?.pulse || 0);
+  const threatCount = Number(signals?.threat || 0);
+  const resonanceCount = Number(signals?.resonance || 0);
+  const briefing = !libraryTotal
+    ? "还没有入库的竞品新品。贴上 1688 店铺链接后，采集完成会自动出现在这里。"
+    : recentCount
+      ? `近两天入库 <b>${recentCount}</b> 款。当前结果 <b>${total}</b> 款，本店缺口 <b>${gapCount}</b>，异动脉冲 <b>${pulseCount}</b>${threatCount ? `，同款预警 <b>${threatCount}</b>` : ""}。`
+      : `近两天暂无新入库。库内共 <b>${libraryTotal}</b> 款，近 7 天 <b>${d7}</b> 款，监控来源 <b>${sourceCount}</b> 家。${gapCount ? `当前筛选下本店缺口 <b>${gapCount}</b> 款。` : "可先查看全部，再决定是否跟进。"}`;
 
-  return `<div class="ar-panel">
-    <header class="ar-head">
-      <div>
-        <h1>竞品新品库 <sup>${total}</sup></h1>
-      </div>
-      <div class="ov-row" style="gap:8px;">
+  return `${pageHead("02", "RADAR", "盯竞品", `竞品新品库 ${libraryTotal} 款，当前结果 ${total} 款。采集完成后新品会自动入库。`, `<div class="ov-row" style="gap:8px;">
         <button type="button" class="ov-btn-primary ov-btn-sm" data-act="open-tpl-modal">+ 贴链接监控（3h）</button>
         <button type="button" class="ov-btn-secondary ov-btn-sm" data-ar-manage>管理已监控竞品</button>
+      </div>`)}
+    <section class="ar-hero" aria-label="竞品雷达概况">
+      <div class="ar-hero-l">
+        <div class="ov-hero-lab"><i class="ov-live-dot"></i>竞品新品库</div>
+        <div class="ar-hero-num ov-spectrum">${libraryTotal}<small>款</small></div>
+        <div class="ov-hero-meta">
+          <span><small>近 2 天</small><b>${recentCount}</b></span>
+          <span><small>近 7 天</small><b>${d7}</b></span>
+          <span><small>近 30 天</small><b>${d30}</b></span>
+          <span><small>监控来源</small><b>${sourceCount}</b></span>
+          <span><small>当前结果</small><b>${total}</b></span>
+        </div>
       </div>
-    </header>
+      <div class="ar-hero-r">
+        <div class="ov-ai-badge">雷达提示</div>
+        <p class="ov-ai-text">${briefing}</p>
+        <div class="ov-ai-actions">
+          ${libraryTotal && !items.length ? `<button type="button" class="ov-btn-primary" data-ar-clear>查看全部 ${libraryTotal} 款</button>` : ""}
+          <button type="button" class="ov-btn-secondary" data-act="open-tpl-modal">贴链接监控</button>
+          <button type="button" class="ov-btn-soft" data-ar-manage>管理已监控竞品</button>
+        </div>
+      </div>
+    </section>
+    ${signals ? `<div class="ar-health-lab">当前筛选信号</div>
+    <section class="ar-health" role="group" aria-label="雷达信号筛选">
+      ${signalTabs.map(([key, label]) => {
+        const count = signals[key] ?? 0;
+        const hint = key === "resonance" ? "跨店同款" : key === "pulse" ? "价量主图变动" : key === "gap" ? "本店尚未覆盖" : key === "threat" ? "与本店同款" : "当前筛选全部";
+        const tone = key === "resonance" ? " is-res" : key === "pulse" ? " is-pulse" : key === "threat" ? " is-threat" : key === "gap" ? " is-gap" : "";
+        return `<button type="button" class="ar-health-card${tone}" data-ar-signal="${key}" aria-pressed="${signal === key}">
+          <span>${label}</span>
+          <strong>${count}</strong>
+          <em>${hint}</em>
+        </button>`;
+      }).join("")}
+    </section>` : ""}
+    <div class="ar-panel">
     <div class="ar-tools">
       <div class="ar-tabs" role="group" aria-label="入库时间">
         ${periods.map(([key, label]) => `<button type="button" data-ar-period="${key}" aria-pressed="${!customRange && period === key}">${label}${tabCount(key) !== "" ? ` <b>${tabCount(key)}</b>` : ""}</button>`).join("")}
@@ -189,21 +234,20 @@ export function renderArrivals() {
         </select>
       </div>
     </div>
-    ${signals ? `<div class="ar-signals" role="group" aria-label="雷达信号筛选">
-      ${signalTabs.map(([key, label]) => {
-        const count = signals[key] ?? 0;
-        const tone = key === "resonance" ? " is-res" : key === "pulse" ? " is-pulse" : key === "threat" ? " is-threat" : key === "gap" ? " is-gap" : "";
-        return `<button type="button" class="ar-sig-btn${tone}" data-ar-signal="${key}" aria-pressed="${signal === key}">${label} <b>${count}</b></button>`;
-      }).join("")}
-    </div>` : ""}
     ${q ? `<button type="button" class="ar-key" data-ar-clear>搜索「${esc(q)}」 ×</button>` : ""}
   </div>
   ${!error ? renderResonanceStrip(clusters) : ""}
   ${error ? `<div class="ov-empty">${esc(error)} <button class="ov-btn-secondary" data-ar-page="${page}">重试</button></div>` :
-    items.length ? `<section class="ar-grid" aria-label="竞对商品">${items.map(productCard).join("")}</section>` :
-      `<div class="ov-empty ar-empty"><strong>${hasFilters ? "当前条件下暂无匹配新品" : "近两天暂无新品"}</strong>
-      <p>${hasFilters ? "切换时间范围或清除筛选条件" : "采集完成后新品将自动入库展示"}</p>
-      <button type="button" class="ov-btn-secondary" data-ar-clear>查看全部</button></div>`}
+    items.length ? `<section class="ar-grid${items.length <= 2 ? " is-few" : ""}" aria-label="竞对商品">${items.map(productCard).join("")}</section>` :
+      `<div class="ov-empty ar-empty">
+        <div class="ar-empty-mark" aria-hidden="true"></div>
+        <strong>${hasFilters ? "当前条件下暂无匹配新品" : "近两天暂无新品"}</strong>
+        <p>${libraryTotal ? `库内仍有 ${libraryTotal} 款，近 7 天 ${d7} 款。可查看全部，或继续监控新店。` : (hasFilters ? "切换时间范围或清除筛选条件" : "采集完成后新品将自动入库展示")}</p>
+        <div class="ov-ai-actions">
+          <button type="button" class="ov-btn-primary" data-ar-clear>查看全部</button>
+          <button type="button" class="ov-btn-secondary" data-ar-manage>管理已监控竞品</button>
+        </div>
+      </div>`}
   ${pages > 1 ? `<div class="ar-pages"><button class="ov-btn-secondary" data-ar-page="${page - 1}" ${page === 1 ? "disabled" : ""}>上一页</button>
      ${page} / ${pages}<button class="ov-btn-secondary" data-ar-page="${page + 1}" ${page >= pages ? "disabled" : ""}>下一页</button></div>` : ""}`;
 }

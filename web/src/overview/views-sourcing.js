@@ -1,5 +1,6 @@
 import { safeUrl } from "./api.js";
 import { esc, fmtNum, fmtTime, store } from "./store.js";
+import { pageHead } from "./page-head.js";
 
 function jobStatusBadge(status) {
   const s = String(status || "");
@@ -45,6 +46,7 @@ export function renderSourcingView() {
   };
 
   return `
+    ${pageHead("02", "RADAR", "监控竞品", "公开新品全站可见。采集账号、备注和任务仅工作区可见。")}
     <div class="ar-manage"><button type="button" class="ov-btn-secondary" data-ar-return>← 共享新品</button>
       <span>公开新品全站可见 · 采集账号、备注和任务仅工作区可见</span></div>
     <section class="ov-card">

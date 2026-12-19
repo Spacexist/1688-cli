@@ -1,4 +1,5 @@
 import { esc, fmtNum, fmtTime, store } from "./store.js";
+import { pageHead } from "./page-head.js";
 
 const state = store.seller;
 const icon = path => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -170,6 +171,7 @@ export function renderSeller() {
     ${archive || state.summaryError ? "" : `<button class="ov-btn-primary" ${action("sync")} ${busy ? "disabled" : ""}>${busy?"正在同步…":"同步卖家数据"}</button>`}</div>
   </div>`;
   return `<div class="sl-page">
+    ${pageHead("09", "SELLER", "卖家工作台", "按店查看待发货、库存和分时走势。")}
     ${id ? header : ""}
     ${state.summaryError ? `<div class="ov-empty" role="alert">${esc(state.summaryError)}</div>` : ""}
     ${state.summaryError ? "" : !s ? `<section class="ov-card sl-empty"><span class="sl-icon">${box}</span>

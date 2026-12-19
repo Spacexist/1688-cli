@@ -778,20 +778,19 @@ a { color: inherit; }
 }
 .drv-del-btn:hover { border-color: var(--danger-bd); color: var(--danger); background: var(--danger-bg); }
 .drv-src-box {
-  width: 124px; height: 124px; border-radius: 8px; overflow: hidden;
+  width: 100%; aspect-ratio: 1; border-radius: 12px; overflow: hidden;
   border: 1px solid var(--border); background: var(--bg-input); cursor: zoom-in;
   display: grid; place-items: center; color: var(--text-3); font-size: 11.5px;
 }
 .drv-src-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .drv-src-title {
-  margin-top: 6px; width: 124px; font-size: 11.5px; color: var(--text-2);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-top: 8px; font-size: 11.5px; color: var(--text-3); text-align: center;
 }
 .drv-slots-grid {
-  display: grid; grid-template-columns: repeat(var(--cols, 5), 118px); gap: 8px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px;
 }
 .drv-slot {
-  position: relative; width: 118px; height: 118px; border-radius: 8px; overflow: hidden;
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 12px; overflow: hidden;
   border: 1px solid var(--border); background: var(--bg-input); cursor: pointer;
   display: grid; place-items: center; transition: border-color .15s;
 }
@@ -812,7 +811,7 @@ a { color: inherit; }
 .drv-count-cell .ok strong { color: var(--ok); }
 .drv-count-cell .pick strong { color: var(--text-1); }
 .drv-prompt-box {
-  max-height: 124px; overflow: auto; padding: 8px 10px; border-radius: 8px;
+  max-height: 88px; overflow: auto; padding: 10px 12px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--bg-input);
   font-size: 12px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap;
 }
@@ -900,13 +899,14 @@ a { color: inherit; }
 .sw-prod-td { width: 154px; }
 .sw-row-btns { display: grid; gap: 5px; margin-top: 7px; width: 124px; }
 .sw-row-btns button { width: 100%; justify-content: center; }
-.sw-promote-btn { width: 124px; justify-content: center; }
+.sw-promote-btn { min-width: 124px; justify-content: center; }
 .sw-cell { width: 152px; }
 .sw-tile {
-  position: relative; width: 132px; height: 132px; border-radius: 9px; overflow: hidden;
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 12px; overflow: hidden;
   border: 1px solid var(--border); background: var(--bg-input); cursor: zoom-in;
   display: grid; place-items: center; transition: border-color .15s;
 }
+.sw-tile.is-empty { border-style: dashed; cursor: default; color: var(--text-3); }
 .sw-tile:hover { border-color: var(--border-strong); }
 .sw-tile.is-picked { border-color: #fafafa; box-shadow: inset 0 0 0 1px #fafafa; }
 .sw-tile.is-failed { border-color: var(--danger-bd); cursor: default; }
